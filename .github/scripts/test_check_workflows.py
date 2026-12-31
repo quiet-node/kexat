@@ -260,22 +260,141 @@ def hermetic_env():
     return env
 
 
+# The eight checks are one template: one condition and time limit, the two commits, the script as the base commit has it and its call.
+CHECK_STEP = """\
+      - name: {name}
+        if: ${{{{ !cancelled() && steps.python.outcome == 'success' }}}}
+        timeout-minutes: 5
+        env:
+{event}          BASE: ${{{{ needs.range.outputs.base }}}}
+          HEAD: ${{{{ needs.range.outputs.head }}}}
+          SCRIPT: .github/scripts/{script}
+        run: |
+{guard}          if ! git cat-file -e "$BASE^{{commit}}" || ! git cat-file -e "$HEAD^{{commit}}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          if git cat-file -e "$BASE:$SCRIPT" 2>/dev/null; then
+            echo "Running $SCRIPT as the base commit $BASE has it."
+            git cat-file blob "$BASE:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          else
+            echo "Running $SCRIPT as the head commit $HEAD has it: the file is absent at the base commit (first introduction)."
+            git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          fi
+          module=.github/scripts/log_text.py
+          from="$BASE"
+          git cat-file -e "$BASE:$module" 2>/dev/null || from="$HEAD"
+          if [ "$from" = "$BASE" ] && ! git cat-file -e "$BASE:$SCRIPT" 2>/dev/null && [ "$(git rev-parse --verify -q "$BASE:$module")" != "$(git rev-parse --verify -q "$HEAD:$module")" ]; then
+            echo "::error::$SCRIPT is not in the base commit, and $module differs between the base and the head commit: merge the change of the module first, or take the base branch in."
+            exit 1
+          fi
+          echo "Taking $module as the commit $from has it."
+          git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
+          python3 -I "$RUNNER_TEMP/check.py" {call}
+"""
+BOTH = '"$BASE" "$HEAD"'
+PR_GUARD = """\
+          if [ "$EVENT" != pull_request ]; then
+            echo "A push to main has no pull request description to check."
+            exit 0
+          fi
+"""
+CHECKS = (
+    ("Check that a harness change stands alone", "harness_paths.py", BOTH),
+    ("Check commit messages and sign-offs", "check_commits.py", BOTH),
+    ("Scan the added lines and messages for secrets", "check_secrets.py", BOTH),
+    ("Lint the added lines", "lint_text.py", BOTH),
+    ("Check the pull request description and class", "check_pr_body.py", '"$GITHUB_EVENT_PATH" ' + BOTH),
+    ("Check that no gate evidence is removed or weakened", "check_gate_evidence.py", BOTH),
+    ("Check the workflows and the Keel pin", "check_workflows.py", '"$HEAD"'),
+    ("Check that every entry is a regular file", "check_file_modes.py", '"$HEAD"'),
+)
+# The checkout and the Python assert have no condition: every check reads the checkout, and its condition reads the assert's outcome.
+CHECKS_JOB = (
+    "    name: checks\n    needs: range\n    runs-on: ubuntu-24.04\n    timeout-minutes: 45\n    steps:\n"
+    + FIRST_STEPS.replace("      - name: Assert the python3 version\n", "      - name: Assert the python3 version\n        id: python\n")
+    + "".join(
+        CHECK_STEP.format(
+            name=name,
+            script=script,
+            call=call,
+            event="          EVENT: ${{ github.event_name }}\n" if script == "check_pr_body.py" else "",
+            guard=PR_GUARD if script == "check_pr_body.py" else "",
+        )
+        for name, script, call in CHECKS
+    )
+).rstrip("\n")
+
+
+# The one required check of the branch rules. Without "if: always()" GitHub would skip it when a needed job fails, and a skipped check counts as passed.
+REQUIRED_JOB = """\
+    name: required
+    if: always()
+    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, rust]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every needed job succeeded
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          jq -e 'length == 7 and all(. == "success")' <<< "$RESULTS\""""
+
 ENV = hermetic_env()
 
 
-def lints_of_packages(root):
-    """Map the manifest of each member of the workspace at root to its [lints] table, or None without one.
+def members_of_workspace(root):
+    """Return what Cargo says of each member of the workspace at root.
 
     Cargo names the members, so a package that joins as a path dependency counts, in any folder.
     It runs outside the checkout, where rustup takes the installed toolchain and fetches none.
     """
     command = ["cargo", "metadata", "--no-deps", "--offline", "--format-version", "1", "--manifest-path", str(root.resolve() / "Cargo.toml")]
     listed = subprocess.run(command, cwd=root.resolve().anchor, env=ENV, capture_output=True, check=True, timeout=60).stdout
-    manifests = sorted(Path(package["manifest_path"]) for package in json.loads(listed)["packages"])
+    return json.loads(listed)["packages"]
+
+
+def lints_of_packages(root):
+    """Map the manifest of each member of the workspace at root to its [lints] table, or None without one."""
+    manifests = sorted(Path(package["manifest_path"]) for package in members_of_workspace(root))
     return {
         manifest.relative_to(root.resolve()).as_posix(): tomllib.loads(manifest.read_text(encoding="utf-8")).get("lints")
         for manifest in manifests
     }
+
+
+# The one source of outside crates: the lock entry of any other package names code that the workspace would have to hold.
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+
+
+def packages_outside_workspace(root):
+    """List each tracked manifest of a package and each local package of Cargo.lock that is no member of the workspace at root.
+
+    Cargo.lock gives no source for a package that it takes from a path, whatever table names the path, and no registry crate is needed to read it.
+    The rust job builds with --locked, which refuses a lock file that does not match the manifests. It still takes an entry written by hand
+    as [root], or with the path as its source, so only an entry of crates.io is taken as an outside one, and another table is listed.
+    """
+    members = members_of_workspace(root)
+    manifests = {Path(package["manifest_path"]) for package in members}
+    # The root manifest excludes fuzz/ on purpose, and no code of experiments/ is part of the product.
+    command = ["git", "ls-files", "-z", "--", ":(glob)**/Cargo.toml", ":(exclude)experiments/", ":(exclude)fuzz/"]
+    tracked = subprocess.run(command, cwd=root, env=ENV, capture_output=True, check=True, timeout=60).stdout.decode("utf-8").split("\0")[:-1]
+    others = [name for name in tracked if root.resolve() / name not in manifests]
+    # Cargo still reads [project], the old name of [package].
+    outside = [name for name in others if {"package", "project"} & tomllib.loads(root.joinpath(name).read_text(encoding="utf-8")).keys()]
+    lock = tomllib.loads(root.joinpath("Cargo.lock").read_text(encoding="utf-8"))
+    outside += [f"Cargo.lock [{table}]" for table in sorted(lock.keys() - {"version", "package", "patch"})]
+    known = {(member["name"], member["version"]) for member in members}
+    # Name and version speak for a member only where the entry has no source: a foreign package chooses its own.
+    local = [(package["name"], package["version"]) for package in lock["package"] if package.get("source") != CRATES_IO and ("source" in package or (package["name"], package["version"]) not in known)]
+    return outside + sorted(" ".join(package) for package in local)
+
+
+def write_packages(root, files):
+    """Write the manifests in files below root, each with an empty library beside it."""
+    for name, text in files.items():
+        source = Path(root, name).parent / "src"
+        source.mkdir(parents=True, exist_ok=True)
+        source.joinpath("lib.rs").touch()
+        Path(root, name).write_text(text, encoding="utf-8")
 
 
 class Repo:
@@ -544,6 +663,13 @@ class HarnessTest(unittest.TestCase):
         self.assertIn("experiment-tests", needs)
         self.assertEqual(sorted([*needs, "required"]), sorted(names))
         self.assertIn(f"jq -e 'length == {len(needs)} and all(. == \"success\")'", required)
+        self.assertEqual(re.sub(r"(?m)^(?: {0,6}#[ -~]*| *)\n", "", required).rstrip("\n"), REQUIRED_JOB)
+
+    def test_the_checks_job_holds_these_lines_alone(self):
+        """Anything more or less could hide a check or take away its weight: a condition, continue-on-error, a shell, a right of the job or another script."""
+        lines = re.sub(r"(?m)^(?: {0,6}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
+        job = re.split(r"\n  (?=[^\s#])", lines.split("\n  checks:\n")[1])[0]
+        self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), CHECKS_JOB)
 
     def test_the_jobs_of_the_experiment_code_hold_these_lines_alone(self):
         # A comment or a blank line does not end a YAML mapping. Inside a script "#" may be no comment, so only a line above that depth goes.
@@ -684,15 +810,61 @@ class HarnessTest(unittest.TestCase):
             "experiments/c/Cargo.toml": package.format("c"),
         }
         with tempfile.TemporaryDirectory() as root:
-            for name, text in files.items():
-                source = Path(root, name).parent / "src"
-                source.mkdir(parents=True, exist_ok=True)
-                source.joinpath("lib.rs").touch()
-                Path(root, name).write_text(text, encoding="utf-8")
+            write_packages(root, files)
             self.assertEqual(
                 lints_of_packages(Path(root)),
                 {"crates/a/Cargo.toml": {"workspace": True}, "crates/a/b/Cargo.toml": None, "experiments/c/Cargo.toml": None},
             )
+
+    def test_no_package_is_outside_the_workspace(self):
+        """The lint levels reach members alone, so any other package would be built without them."""
+        self.assertEqual(packages_outside_workspace(HARNESS.parents[2]), [])
+
+    def test_a_package_outside_the_workspace_is_found(self):
+        """Each case adds its text to the files of a valid workspace, which the first case leaves as they are."""
+        package = '[package]\nname = "{}"\nversion = "{}.0.0"\n'
+        valid = {
+            "Cargo.toml": '[workspace]\nmembers = ["crates/*"]\nexclude = ["crates/x", "experiments", "fuzz"]\n',
+            "crates/a/Cargo.toml": package.format("a", 1) + '[dependencies]\nb = { path = "../b" }\n',
+            "crates/b/Cargo.toml": package.format("b", 1),
+            "experiments/b/Cargo.toml": package.format("b", 2),
+            "fuzz/Cargo.toml": package.format("f", 1),
+            "../o/Cargo.toml": package.format("o", 1),
+        }
+        member, experiment, fuzz = "crates/a/Cargo.toml", '{ path = "../../experiments/b", package = "b" }\n', '{ path = "../../fuzz" }\n'
+        cases = (
+            ("valid", {}, []),
+            ("excluded", {"crates/x/Cargo.toml": package.format("x", 1)}, ["crates/x/Cargo.toml"]),
+            ("below a member", {"crates/a/fuzz/Cargo.toml": package.format("x", 1)}, ["crates/a/fuzz/Cargo.toml"]),
+            ("folder named experiments below a member", {"crates/a/experiments/Cargo.toml": package.format("x", 1)}, ["crates/a/experiments/Cargo.toml"]),
+            ("old table name", {"x/Cargo.toml": '[project]\nname = "x"\n'}, ["x/Cargo.toml"]),
+            ("dependency with the name of a member", {member: "c = " + experiment}, ["b 2.0.0"]),
+            ("build dependency", {member: "[build-dependencies]\nf = " + fuzz}, ["f 1.0.0"]),
+            ("development dependency", {member: "[dev-dependencies]\nf = " + fuzz}, ["f 1.0.0"]),
+            ("dependency of one target", {member: "[target.'cfg(windows)'.dependencies]\nf = " + fuzz}, ["f 1.0.0"]),
+            ("inherited", {"Cargo.toml": '[workspace.dependencies]\nf = { path = "fuzz" }\n', member: "f.workspace = true\n"}, ["f 1.0.0"]),
+            ("patch", {"Cargo.toml": '[patch.crates-io]\nf = { path = "fuzz" }\n', member: 'f = "1"\n'}, ["f 1.0.0"]),
+            ("outside the repository", {member: 'o = { path = "../../../o" }\n'}, ["o 1.0.0"]),
+        )
+        # Lock files edited by hand: an entry as no manifest writes it.
+        dependency = {member: "f = " + fuzz}
+        entry = '\n[[package]]\nname = "{}"\nversion = "1.0.0"\nsource = "{}"\n'
+        edited = (
+            ("entry renamed to root", dependency, lambda lock: lock.replace('[[package]]\nname = "f"', '[root]\nname = "f"'), ["Cargo.lock [root]"]),
+            ("entry with a path as its source", dependency, lambda lock: lock.replace('name = "f"\nversion = "1.0.0"\n', 'name = "f"\nversion = "1.0.0"\nsource = "path+file:///x/fuzz"\n'), ["f 1.0.0"]),
+            ("crate of crates.io", {}, lambda lock: lock + entry.format("z", CRATES_IO), []),
+            ("git package with the name of a member", {}, lambda lock: lock + entry.format("b", "git+https://example.invalid/b#0"), ["b 1.0.0"]),
+            ("other registry with the name of a member", {}, lambda lock: lock + entry.format("b", "registry+https://example.invalid/index"), ["b 1.0.0"]),
+        )
+        for name, added, edit, expected in [(name, added, str, expected) for name, added, expected in cases] + list(edited):
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder, "repository")
+                write_packages(root, {file: valid.get(file, "") + added.get(file, "") for file in {**valid, **added}})
+                for command in (["cargo", "generate-lockfile", "--offline"], ["git", "init", "-q"], ["git", "add", "-A"]):
+                    subprocess.run(command, cwd=root, env=ENV, capture_output=True, check=True, timeout=60)
+                lock = root / "Cargo.lock"
+                lock.write_text(edit(lock.read_text(encoding="utf-8")), encoding="utf-8")
+                self.assertEqual(packages_outside_workspace(root), expected)
 
     def test_the_lint_levels_and_the_freedom_of_test_code_are_these_alone(self):
         """A level that is dropped or lowered, or a further freedom for test code, fails here."""

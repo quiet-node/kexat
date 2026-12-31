@@ -1,0 +1,4853 @@
+{
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
+ "sources": [
+  "ADR 0059, amendment of 2026-12-23 (the import set hash), with its note of 2026-12-30. It names the label import-set/v1",
+  "ADR 0059, amendment of 2026-12-28 (website names are never converted), point 3",
+  "ADR 0016, amendment of 2026-12-13, rule 8 with its note of 2026-12-30",
+  "ADR 0059, amendment of 2026-12-28 (the host bytes of an import row), items 1 and 2",
+  "ADR 0059, amendment of 2026-12-27 (an import replaces only what the owner ticks), items 3 and 5",
+  "ADR 0045, amendment of 2026-12-22 (byte layout of the TOTP seed record), items 1 to 3"
+ ],
+ "vectors": [
+  {
+   "name": "a login and an API key with every field that their kinds allow",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+     },
+     {
+      "kind": 1,
+      "export_item_id": "item-0002",
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": null,
+      "expected_version_id": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000020301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000001c0c1c2c3c4c5c6c7c8c9cacbcccdcecf0101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200001c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+   "digest": "5b76a199cb9573e554a42cfa9345c0d4e349c61c510525f85a748843ef521348"
+  },
+  {
+   "name": "a login with no optional field and an API key with only its export item id absent",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": null,
+      "name": "Example shop",
+      "host": null,
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     },
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "console.example",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000203000000000c4578616d706c652073686f70000000000000000001000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+   "digest": "80ca535e5d310f0ba7077751ad3af1503a70ed6a7fbb1b9dbe583f345e342927"
+  },
+  {
+   "name": "a login with no optional field and an API key with neither an export item id nor an expected version id",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": null,
+      "name": "Example shop",
+      "host": null,
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     },
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "console.example",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000203000000000c4578616d706c652073686f70000000000000000001000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "digest": "8840eb80b36cd7e9c863ae07ec20b937c4ed7c209df2627b9f90d7f5926962c0"
+  },
+  {
+   "name": "two rows",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     },
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "console.example",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000020301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f50515253540000000001000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "digest": "3c28eb1a1391f9b1a5fb4d207c8fa83e2371f6416fab345d0373519689f172cf"
+  },
+  {
+   "name": "the same two rows in the other order",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "console.example",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     },
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000201000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c65000301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "0d51d8c26dd8cd75fd14d02b1053cc70ce4f873579d19d4ed2aa73d16d2fdec8"
+  },
+  {
+   "name": "the same two rows sent in two chunks of one row",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     },
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "console.example",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ],
+    "rows_of_each_chunk": [
+     1,
+     1
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000020301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f50515253540000000001000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "digest": "3c28eb1a1391f9b1a5fb4d207c8fa83e2371f6416fab345d0373519689f172cf"
+  },
+  {
+   "name": "login with an expected version id",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000001c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+   "digest": "fbce4e07693ef52c10caa3759cff9a602867746254f4607d62ad3a43fcdc23a7"
+  },
+  {
+   "name": "login without an expected version id",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "03aa887223e057c4e93ab1b3e7cfd7df77031972bfd3015f151c60c100c47e7c"
+  },
+  {
+   "name": "API key with an expected version id",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": "item-0002",
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": null,
+      "expected_version_id": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200001c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+   "digest": "104e7c023b51af6f4b9eea5289fa39fbef57ea041fbff55389f21bd43fe95ee2"
+  },
+  {
+   "name": "API key without an expected version id",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": "item-0002",
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "digest": "43d22d1267cac8ba49ba76d70a9008067aac9290d3c0bdc45bcde11f0ad19b1d"
+  },
+  {
+   "name": "API key without an export item id and with an expected version id",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "console.example",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf"
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+   "digest": "690d01675f549e1f37d7fe9a2746c45024b805b9cf15df7c6183b8bb121570e6"
+  },
+  {
+   "name": "name and exported username with letters outside ASCII",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Cafe\u0301 \u00c9",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "console.example",
+        "port": 443
+       },
+       "username": "\u00c9ve@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000943616665cc8120c389010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb010000000cc3897665406578616d706c6500",
+   "fingerprint_values": {
+    "kind": 1,
+    "host": {
+     "host": "console.example",
+     "port": 443
+    },
+    "username": "\u00c9ve@example"
+   },
+   "digest": "a14214afe12d8bae4a940bbc3444b642729cd9911759292e3b36c435bf7a450d"
+  },
+  {
+   "name": "API key without an export item id, the file gives a host that names a port",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "console.example",
+        "port": 8443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000020fb010000000f6d6164652e7570406578616d706c6500",
+   "digest": "34ae76e93d67acc5dbf1f135d8d7eeebe904a2a4c6cf953f41ec80af729b6fac"
+  },
+  {
+   "name": "API key without an export item id, the file gives a host that names no port",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "console.example",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "digest": "e98d7c1755d09a53c87ac2bf81bd0170ac3e8c40212b3334673dde4108ebfbc7"
+  },
+  {
+   "name": "API key without an export item id, the file gives no host",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": null,
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200100010000000f6d6164652e7570406578616d706c6500",
+   "digest": "4620e5de1cdaf24d0aa58993711bbab8e452e757c9bb9f92893f64e16963e77e"
+  },
+  {
+   "name": "API key without an export item id, the file gives a host and no username",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "console.example",
+        "port": 443
+       },
+       "username": null
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb0000",
+   "digest": "3bb7c5d85a1080490c5663648c1b0c7b348a29a555693becd6fe4f59ab334b35"
+  },
+  {
+   "name": "API key without an export item id, the file gives neither a host nor a username",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": null,
+       "username": null
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001000000",
+   "digest": "309ac2a7d96f499f7844b6895cdd8cb15c45fed1c31f230623d03a270a926376"
+  },
+  {
+   "name": "login with the host a",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "a",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c01000000016100000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "df31450b2288671e8402460886925b77e0dd37d52c27566fdf898d8b584ab953"
+  },
+  {
+   "name": "login with the host aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c01000000fd6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161612e6262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262622e6363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363632e6464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646400000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "0e1aac29d4d558c1510de81d3e93c448c4b292d646f3769e1a526e04f4dff37f"
+  },
+  {
+   "name": "login with the host a_b.example",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "a_b.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000b615f622e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "5327f65f27bc235ff10537970508e8531dfe7757b832b701aed5a0febd27b2b6"
+  },
+  {
+   "name": "login with the host _dmarc.example",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "_dmarc.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000e5f646d6172632e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "0691a3193dae1c6d50be08c6f060e887e67d545abc85629a0ec9dac689c2fd9a"
+  },
+  {
+   "name": "login with the host a_.example",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "a_.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000a615f2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "8647cadb24e1bfa798dda72af854c0d446acd6ade43ae97c6cbdaf1aa1aa3c5f"
+  },
+  {
+   "name": "login with the host _.example",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "_.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c01000000095f2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "3a26680c9c5af7b9191c897714e05a6bd00107a86d4486e210de694147f03a89"
+  },
+  {
+   "name": "login with the host 1.example",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "1.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c0100000009312e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "64141f5c202d7a1a6b8eb897186871825818019553626b7fa32627373da02d6f"
+  },
+  {
+   "name": "login with the host example.1a",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "example.1a",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000a6578616d706c652e316100000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "5244fe30684e1791382920ff5bf7dda92ee1142fcc8839f19f0c6580e545ef42"
+  },
+  {
+   "name": "login with the host example.0xg",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "example.0xg",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000b6578616d706c652e30786700000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "d3104a8512ba5a45a9e8b6c12b76331bd9636010f7326a8f610c3fc4bcf96c61"
+  },
+  {
+   "name": "login with the host 0x1f.example",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "0x1f.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c307831662e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "f2958221bf9a21201707b12d04469640975ec76f06c06e3ed794d0b73a8c9baf"
+  },
+  {
+   "name": "login with the host xn--strae-oqa.de",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "xn--strae-oqa.de",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c0100000010786e2d2d73747261652d6f71612e646500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "78308b72025381427311b44ff2a8237cafd74b363df7a125447cfa7fee513d07"
+  },
+  {
+   "name": "login with the host 192.0.2.7",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "192.0.2.7",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c01000000093139322e302e322e3700000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "ce1b0424f825f741ec6e5f530dbe1177b33bcbf1e736f2d461d16611e74e016a"
+  },
+  {
+   "name": "login with the host 255.255.255.255",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "255.255.255.255",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000f3235352e3235352e3235352e32353500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "cd0245ba5b78176e89d1472a821fa9a9d53fd782b63a0bf238e3134cb2844ae1"
+  },
+  {
+   "name": "login with the host [1:0:0:2::3]",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "[1:0:0:2::3]",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c5b313a303a303a323a3a335d00000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "073da218236e8e97172f8fdbb3e280e49885d38d4452975b228b866ab7a36338"
+  },
+  {
+   "name": "login with the host [1::2:3:0:0:4]",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "[1::2:3:0:0:4]",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000e5b313a3a323a333a303a303a345d00000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "5010d265f47385dd0b4395de7bf2fc367518b6fe4c1f141a8c05768566c52e97"
+  },
+  {
+   "name": "login with the host [2001:db8::7]",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "[2001:db8::7]",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000d5b323030313a6462383a3a375d00000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "788c9f1d387ba4349decdcc68de882fc5990683f38686d148c148898d1811cf2"
+  },
+  {
+   "name": "login with the host [::]",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "[::]",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c01000000045b3a3a5d00000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "569c654a9053927218a127baf8feb6c0a84bf74bc25bfec522a29f21c2ae9daf"
+  },
+  {
+   "name": "login with the host [::1]",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "[::1]",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c01000000055b3a3a315d00000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "f3b7ee768e0ccb57dc00745570d38be78f9993ba936f7c85c383d83c522b8bf9"
+  },
+  {
+   "name": "login with the host [::ffff:c000:207]",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "[::ffff:c000:207]",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c01000000115b3a3a666666663a633030303a3230375d00000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "ede899c99ba8a718f15664a7fb99f8d00a9c8983e1877635b45fb0e651355dec"
+  },
+  {
+   "name": "port 1 of the host",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 1
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c650000000000000001010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "ff7f71b4d1a5838040ffe484ca6356785c8acdd95525644b0a2ed790c45fb31d"
+  },
+  {
+   "name": "port 1 of the exported host",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "console.example",
+        "port": 1
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c650000000000000001010000000f6d6164652e7570406578616d706c6500",
+   "digest": "81be4ee73ce491fdf893dcdfba95cfa40c6099535ac9ad8e03e5b5292ceed534"
+  },
+  {
+   "name": "port 65535 of the host",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 65535
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c65000000000000ffff010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "4adf232f6b6977537b60058ba66ca60a95f6d5be09dd68933aeca4ee067693b0"
+  },
+  {
+   "name": "port 65535 of the exported host",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "console.example",
+        "port": 65535
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c65000000000000ffff010000000f6d6164652e7570406578616d706c6500",
+   "digest": "cc8118acb4e173c7199f40bf0a25f43a8578eb5743165fdff1977dbfe5638011"
+  },
+  {
+   "name": "login with a password that is not UTF-8",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "ff00c328",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c650100000004ff00c3280100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "15f78170e4bd10ef17dc6c780521b221d5d022be62b5958a0461388a89f1714f"
+  },
+  {
+   "name": "API key with a value that is not UTF-8",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": "item-0002",
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "ff00c32841424344",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb0000000100000008ff00c32841424344010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "digest": "33ba13ac7ffa0c84189ad40b35973719e3d589c86ffd92713314e71ca0a1ae85"
+  },
+  {
+   "name": "login whose username is missing in the file",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": null,
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ],
+    "username_in_the_file": null
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb0001000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "c511a54f47c5791164dcf019aa777ce193cefbf0daacaac55781af97b783e65e"
+  },
+  {
+   "name": "login whose username is empty in the file",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": null,
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ],
+    "username_in_the_file": ""
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb0001000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "c511a54f47c5791164dcf019aa777ce193cefbf0daacaac55781af97b783e65e"
+  },
+  {
+   "name": "login without an export item id, the file has GitHub.example as its host",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": null,
+      "name": "Example mail",
+      "host": {
+       "host": "github.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ],
+    "host_in_the_file": "GitHub.example"
+   },
+   "bytes": "696d706f72742d7365742f7631000000000103000000000c4578616d706c65206d61696c010000000e6769746875622e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "fingerprint_values": {
+    "kind": 3,
+    "host": {
+     "host": "github.example",
+     "port": 443
+    },
+    "username": "made.up@example"
+   },
+   "digest": "6f074e73a31ba9ef22b4c9c164d4318bda808231c0e6d1e0480b905544d94edd"
+  },
+  {
+   "name": "API key without an export item id, the file has a host with a space and control bytes",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": " a/b\tc\u0000\u007f:8443",
+        "port": 443
+       },
+       "username": null
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000d20612f620963007f3a3834343300000000000001bb0000",
+   "digest": "78a44ed598b5669e38df21fdb79d7b280dbc998eed3a8bf1fc4b7db6c6885d1d"
+  },
+  {
+   "name": "API key without an export item id, the file has GitHub.example as its host",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "GitHub.example",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000e4769744875622e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "fingerprint_values": {
+    "kind": 1,
+    "host": {
+     "host": "github.example",
+     "port": 443
+    },
+    "username": "made.up@example"
+   },
+   "digest": "3fb946f8d1db5caba29783950d9f45605d41782081235e846aa44250c8793cb4"
+  },
+  {
+   "name": "export item id of 1 byte",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "export_item_id",
+     "repeated_byte": "78",
+     "count": 1
+    }
+   },
+   "bytes": "696d706f72742d7365742f76310000000001030100000001780000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "9437cece2c77c311ad77cb58eb9468b2354a8b7af76cc6780a63dfa98ffde11c"
+  },
+  {
+   "name": "export item id of 65536 bytes",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "export_item_id",
+     "repeated_byte": "78",
+     "count": 65536
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65686,
+    "sha256": "4903af875f81a5fe4af96aa32b33c1d6ae37b3ae0c22b41528e60a1b2e03c5b9"
+   },
+   "digest": "4903af875f81a5fe4af96aa32b33c1d6ae37b3ae0c22b41528e60a1b2e03c5b9"
+  },
+  {
+   "name": "name of 1 byte",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "name",
+     "repeated_byte": "78",
+     "count": 1
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000178010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "e7733d4b38e1f89ead23cd87ae37658d6694737ab119c1f575f7dbda7cca3be0"
+  },
+  {
+   "name": "name of 65536 bytes",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "name",
+     "repeated_byte": "78",
+     "count": 65536
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65683,
+    "sha256": "56a4eb63acd5196063c93550c14d05edc46c850a7358e0c6baea963ea4fc5dc8"
+   },
+   "digest": "56a4eb63acd5196063c93550c14d05edc46c850a7358e0c6baea963ea4fc5dc8"
+  },
+  {
+   "name": "username of 1 byte",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "username",
+     "repeated_byte": "78",
+     "count": 1
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb01000000017801000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "c484d236e1a0ef84b158b95be38736efbf0c928c0d61ac91003ed0bdbc346dc4"
+  },
+  {
+   "name": "username of 65536 bytes",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "username",
+     "repeated_byte": "78",
+     "count": 65536
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65680,
+    "sha256": "802408ae84b2749cc8961bdc6d4a3cfb7b975a3f5817c1a7c8c67957dfeb653a"
+   },
+   "digest": "802408ae84b2749cc8961bdc6d4a3cfb7b975a3f5817c1a7c8c67957dfeb653a"
+  },
+  {
+   "name": "password of 1 byte",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "password",
+     "repeated_byte": "78",
+     "count": 1
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c650100000001780100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "digest": "48a7bf074556aa509073147c0388ed979b15bd41add4edeb66bff576937527e5"
+  },
+  {
+   "name": "password of 65536 bytes",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "password",
+     "repeated_byte": "78",
+     "count": 65536
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65679,
+    "sha256": "0e45bbc87f2e776580bb13b88068d0d955fdff7c9fd24f03814db856a3db3c17"
+   },
+   "digest": "0e45bbc87f2e776580bb13b88068d0d955fdff7c9fd24f03814db856a3db3c17"
+  },
+  {
+   "name": "API key value of 8 bytes",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": "item-0002",
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "api_key",
+     "repeated_byte": "78",
+     "count": 8
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000087878787878787878010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "digest": "12acef348538d58f1cfb6607eb69a8686a7f98951b7e76f23cafe766614b8e62"
+  },
+  {
+   "name": "API key value of 65536 bytes",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": "item-0002",
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "api_key",
+     "repeated_byte": "78",
+     "count": 65536
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65647,
+    "sha256": "8f2578d43a1f744603b74e45d551789f26d9315be7e08ed4505b9681b217323b"
+   },
+   "digest": "8f2578d43a1f744603b74e45d551789f26d9315be7e08ed4505b9681b217323b"
+  },
+  {
+   "name": "header name of 1 byte",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": "item-0002",
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "header.name",
+     "repeated_byte": "78",
+     "count": 1
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d3030303101000000017800000007426561726572200000",
+   "digest": "6d2c189022ced088b25d393ebe320775ce712dd214fd32168d6fca39f671de85"
+  },
+  {
+   "name": "header name of 64 bytes",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": "item-0002",
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "header.name",
+     "repeated_byte": "78",
+     "count": 64
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d3030303101000000407878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787800000007426561726572200000",
+   "digest": "c6cf0d1708ce322478bc3edde22930446d2ed01771fb18589367c719a075abe0"
+  },
+  {
+   "name": "header prefix of 0 bytes",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": "item-0002",
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "header.prefix",
+     "repeated_byte": "78",
+     "count": 0
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000000000",
+   "digest": "62680724be03b73ea81c82d021a6e2ede377f99b088101ef39cf585656d45548"
+  },
+  {
+   "name": "header prefix of 32 bytes",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": "item-0002",
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "header.prefix",
+     "repeated_byte": "78",
+     "count": 32
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e0000002078787878787878787878787878787878787878787878787878787878787878780000",
+   "digest": "87f7430152f28f25e14de31f9ea8d4976f4a982408faddf78d0a4b6988a75c57"
+  },
+  {
+   "name": "exported username of 1 byte",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": null,
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": {
+      "host": {
+       "host": "console.example",
+       "port": 443
+      },
+      "username": "made.up@example"
+     },
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "exported.username",
+     "repeated_byte": "78",
+     "count": 1
+    }
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb01000000017800",
+   "digest": "9db942865b61aa7330169e4b016a12f96f1e5964bf60f6c9b67624f099e47d37"
+  },
+  {
+   "name": "exported username of 65536 bytes",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": null,
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": {
+      "host": {
+       "host": "console.example",
+       "port": 443
+      },
+      "username": "made.up@example"
+     },
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "exported.username",
+     "repeated_byte": "78",
+     "count": 65536
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65687,
+    "sha256": "17b84de9eb4c78409d2d275b61b20f359c5b200ad2889cd0db88a44e3ea30223"
+   },
+   "digest": "17b84de9eb4c78409d2d275b61b20f359c5b200ad2889cd0db88a44e3ea30223"
+  },
+  {
+   "name": "exported host of 1 byte",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "x",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200101000000017800000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "digest": "a803de3fa6307d2e63c5f778e4179b8d80e567ccc69f613f29ec32c609cea8f8"
+  },
+  {
+   "name": "exported host of 253 bytes",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200101000000fd6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161612e6262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262622e6363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363632e6464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646400000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "digest": "a94437584902c6b0ad1f80cff00cd61f3311e3e2235046d52af43445a9fe4c3e"
+  },
+  {
+   "name": "exported host of 253 bytes in one label",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200101000000fd7878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787800000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "digest": "416bf92cc4dd5d0d96ae82b3a54af52896b9f90359ceb8c9d6541e144522e44a"
+  },
+  {
+   "name": "seed record of 25 bytes",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e0000000a4142434445464748494a",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000019010106000000000000001e0000000a4142434445464748494a00000000",
+   "digest": "119147178e8ed275409d9e77cd0a2565cdd44021cddcf4bf9b0970f95114e078"
+  },
+  {
+   "name": "seed record of 79 bytes",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f7264010000004f010106000000000000001e000000404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f8000000000",
+   "digest": "4537d0dfcd09a4716a03678a5b0cedb9fce5988438b15170e564ae1d10e89b6b"
+  },
+  {
+   "name": "2,000 rows, the starting value of the limit",
+   "inputs": {
+    "rows": "logins with the name login 1 and the export item id item 1, then 2 and so on, and nothing else",
+    "count": 2000
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 71804,
+    "sha256": "af72ebd8650577315f8137016eefcf731913f916ef9b3744c0e8b045a8118832"
+   },
+   "digest": "af72ebd8650577315f8137016eefcf731913f916ef9b3744c0e8b045a8118832"
+  }
+ ],
+ "refusals": [
+  {
+   "name": "export item id of 0 bytes, as values",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "export_item_id",
+     "repeated_byte": "78",
+     "count": 0
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000000000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "export item id of 0 bytes, as bytes",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "export_item_id",
+     "repeated_byte": "78",
+     "count": 0
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000000000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "export item id of 65537 bytes, as values",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "export_item_id",
+     "repeated_byte": "78",
+     "count": 65537
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65687,
+    "sha256": "2b804875c7fa2700c6268f6849dca56825fe9e04ff2f050539dc08cceb221abb"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "export item id of 65537 bytes, as bytes",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "export_item_id",
+     "repeated_byte": "78",
+     "count": 65537
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65687,
+    "sha256": "2b804875c7fa2700c6268f6849dca56825fe9e04ff2f050539dc08cceb221abb"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "name of 0 bytes, as values",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "name",
+     "repeated_byte": "78",
+     "count": 0
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d3030303100000000010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "name of 0 bytes, as bytes",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "name",
+     "repeated_byte": "78",
+     "count": 0
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d3030303100000000010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "name of 65537 bytes, as values",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "name",
+     "repeated_byte": "78",
+     "count": 65537
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65684,
+    "sha256": "0936017ef8af215b93070622317a9576116b5083f4f583b7ba4dc7cda3d6b33a"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "name of 65537 bytes, as bytes",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "name",
+     "repeated_byte": "78",
+     "count": 65537
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65684,
+    "sha256": "0936017ef8af215b93070622317a9576116b5083f4f583b7ba4dc7cda3d6b33a"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "username of 0 bytes, as values",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "username",
+     "repeated_byte": "78",
+     "count": 0
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000001000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "username of 0 bytes, as bytes",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "username",
+     "repeated_byte": "78",
+     "count": 0
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000001000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "username of 65537 bytes, as values",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "username",
+     "repeated_byte": "78",
+     "count": 65537
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65681,
+    "sha256": "78b4bb78785eec40b335ccaca1f7c333b778768623bd8f8fed5950684ad646a5"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "username of 65537 bytes, as bytes",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "username",
+     "repeated_byte": "78",
+     "count": 65537
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65681,
+    "sha256": "78b4bb78785eec40b335ccaca1f7c333b778768623bd8f8fed5950684ad646a5"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "password of 0 bytes, as values",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "password",
+     "repeated_byte": "78",
+     "count": 0
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000000100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "password of 0 bytes, as bytes",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "password",
+     "repeated_byte": "78",
+     "count": 0
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000000100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "password of 65537 bytes, as values",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "password",
+     "repeated_byte": "78",
+     "count": 65537
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65680,
+    "sha256": "84c6167c135aed3b84c7aef086fcbdda429fb202012141f514338fec7c13341f"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "password of 65537 bytes, as bytes",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "password",
+     "repeated_byte": "78",
+     "count": 65537
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65680,
+    "sha256": "84c6167c135aed3b84c7aef086fcbdda429fb202012141f514338fec7c13341f"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "API key value of 7 bytes, as values",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": "item-0002",
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "api_key",
+     "repeated_byte": "78",
+     "count": 7
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb000000010000000778787878787878010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "API key value of 7 bytes, as bytes",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": "item-0002",
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "api_key",
+     "repeated_byte": "78",
+     "count": 7
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb000000010000000778787878787878010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "API key value of 65537 bytes, as values",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": "item-0002",
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "api_key",
+     "repeated_byte": "78",
+     "count": 65537
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65648,
+    "sha256": "2009fc8dade0b9048322a45f2d63937a7b74bb63538609d7e99ae2f70c5971f5"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "API key value of 65537 bytes, as bytes",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": "item-0002",
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "api_key",
+     "repeated_byte": "78",
+     "count": 65537
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65648,
+    "sha256": "2009fc8dade0b9048322a45f2d63937a7b74bb63538609d7e99ae2f70c5971f5"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "header name of 0 bytes, as values",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": "item-0002",
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "header.name",
+     "repeated_byte": "78",
+     "count": 0
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000000000007426561726572200000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "header name of 0 bytes, as bytes",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": "item-0002",
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "header.name",
+     "repeated_byte": "78",
+     "count": 0
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000000000007426561726572200000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "header name of 65 bytes, as values",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": "item-0002",
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "header.name",
+     "repeated_byte": "78",
+     "count": 65
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d303030310100000041787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787800000007426561726572200000",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "header name of 65 bytes, as bytes",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": "item-0002",
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "header.name",
+     "repeated_byte": "78",
+     "count": 65
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d303030310100000041787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787800000007426561726572200000",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "header prefix of 33 bytes, as values",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": "item-0002",
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "header.prefix",
+     "repeated_byte": "78",
+     "count": 33
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000217878787878787878787878787878787878787878787878787878787878787878780000",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "header prefix of 33 bytes, as bytes",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": "item-0002",
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "header.prefix",
+     "repeated_byte": "78",
+     "count": 33
+    }
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000217878787878787878787878787878787878787878787878787878787878787878780000",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "exported username of 0 bytes, as values",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": null,
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": {
+      "host": {
+       "host": "console.example",
+       "port": 443
+      },
+      "username": "made.up@example"
+     },
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "exported.username",
+     "repeated_byte": "78",
+     "count": 0
+    }
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb010000000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "exported username of 0 bytes, as bytes",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": null,
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": {
+      "host": {
+       "host": "console.example",
+       "port": 443
+      },
+      "username": "made.up@example"
+     },
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "exported.username",
+     "repeated_byte": "78",
+     "count": 0
+    }
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb010000000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "exported username of 65537 bytes, as values",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": null,
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": {
+      "host": {
+       "host": "console.example",
+       "port": 443
+      },
+      "username": "made.up@example"
+     },
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "exported.username",
+     "repeated_byte": "78",
+     "count": 65537
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65688,
+    "sha256": "186d0d360d7c6302d1a9a3ed46a7c7c6de5483e1dbfa42fad8915bebf602325d"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "exported username of 65537 bytes, as bytes",
+   "inputs": {
+    "row": {
+     "kind": 1,
+     "export_item_id": null,
+     "name": "Example API",
+     "host": {
+      "host": "api.example",
+      "port": 443
+     },
+     "username": null,
+     "password": null,
+     "seed_record": null,
+     "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+     "header": {
+      "name": "Authorization",
+      "prefix": "Bearer "
+     },
+     "exported": {
+      "host": {
+       "host": "console.example",
+       "port": 443
+      },
+      "username": "made.up@example"
+     },
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "exported.username",
+     "repeated_byte": "78",
+     "count": 65537
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65688,
+    "sha256": "186d0d360d7c6302d1a9a3ed46a7c7c6de5483e1dbfa42fad8915bebf602325d"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "exported host of 0 bytes",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000000000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "exported host of 254 bytes",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200101000000fe6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161612e6262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262622e6363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363632e646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646400000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "exported host of 254 bytes in one label",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200101000000fe787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787800000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "name of 65,537 bytes in 32,769 characters, as values",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "name",
+     "repeated_text": "\u00e9",
+     "count": 32768,
+     "then": "x"
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65684,
+    "sha256": "c521522df30acdb69495040b3e40cca0952b2aa36114bea60c901495bef6e76d"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "name of 65,537 bytes in 32,769 characters, as bytes",
+   "inputs": {
+    "row": {
+     "kind": 3,
+     "export_item_id": "item-0001",
+     "name": "Example mail",
+     "host": {
+      "host": "mail.example",
+      "port": 443
+     },
+     "username": "made.up@example",
+     "password": "6d6164652d75702070617373776f7264",
+     "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+     "api_key": null,
+     "header": null,
+     "exported": null,
+     "expected_version_id": null
+    },
+    "changed": {
+     "field": "name",
+     "repeated_text": "\u00e9",
+     "count": 32768,
+     "then": "x"
+    }
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 65684,
+    "sha256": "c521522df30acdb69495040b3e40cca0952b2aa36114bea60c901495bef6e76d"
+   },
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "seed record of 24 bytes",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e00000009414243444546474849",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000018010106000000000000001e0000000941424344454647484900000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "seed record of 80 bytes",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000414142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f8081",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000050010106000000000000001e000000414142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808100000000",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "0 rows",
+   "inputs": {
+    "rows": []
+   },
+   "bytes": "696d706f72742d7365742f76310000000000",
+   "refused_by": "under_count_minimum"
+  },
+  {
+   "name": "2,001 rows while the limit is 2,000, as values",
+   "inputs": {
+    "rows": "logins with the name login 1 and the export item id item 1, then 2 and so on, and nothing else",
+    "count": 2001
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 71841,
+    "sha256": "924bbd734e6bced594ea05ce408482eec1c4983333f7f243d45a4faf22c4f883"
+   },
+   "refused_by": "over_count_cap"
+  },
+  {
+   "name": "2,001 rows while the limit is 2,000, as bytes",
+   "inputs": {
+    "rows": "logins with the name login 1 and the export item id item 1, then 2 and so on, and nothing else",
+    "count": 2001
+   },
+   "bytes": {
+    "rule": "The bytes of a set of the rows that the inputs describe.",
+    "size": 71841,
+    "sha256": "924bbd734e6bced594ea05ce408482eec1c4983333f7f243d45a4faf22c4f883"
+   },
+   "refused_by": "over_count_cap"
+  },
+  {
+   "name": "kind 0 with the fields of a login",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 0,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010001000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "kind 0 with the fields of an API key",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 0,
+      "export_item_id": "item-0002",
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010001000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "kind 2 with the fields of a login",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 2,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010201000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "kind 2 with the fields of an API key",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 2,
+      "export_item_id": "item-0002",
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010201000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "kind 4 with the fields of a login",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 4,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010401000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "kind 4 with the fields of an API key",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 4,
+      "export_item_id": "item-0002",
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010401000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "kind 8 with the fields of a login",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 8,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010801000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "kind 8 with the fields of an API key",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 8,
+      "export_item_id": "item-0002",
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010801000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "refused_by": "bad_enumeration"
+  },
+  {
+   "name": "port 0 of the host",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 0
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c650000000000000000010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "out_of_range"
+  },
+  {
+   "name": "port 65536 of the host",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 65536
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c650000000000010000010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "out_of_range"
+  },
+  {
+   "name": "port 0 of the exported host",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "console.example",
+        "port": 0
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c650000000000000000010000000f6d6164652e7570406578616d706c6500",
+   "refused_by": "out_of_range"
+  },
+  {
+   "name": "port 65536 of the exported host",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "console.example",
+        "port": 65536
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c650000000000010000010000000f6d6164652e7570406578616d706c6500",
+   "refused_by": "out_of_range"
+  },
+  {
+   "name": "host of 0 bytes",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000000000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "under_length_minimum"
+  },
+  {
+   "name": "host of 254 bytes",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c01000000fe6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161612e6262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262622e6363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363632e646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646400000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "over_length_cap"
+  },
+  {
+   "name": "host with a capital letter",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "Example.com",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000b4578616d706c652e636f6d00000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "host with a letter outside ASCII",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "ex\u00e4mple.com",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6578c3a46d706c652e636f6d00000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "host with an empty label",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "a..example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000a612e2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "host with a period at its end",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "example.com.",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6578616d706c652e636f6d2e00000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "host with a label that begins with a hyphen",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "-a.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000a2d612e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "host with a label that ends with a hyphen",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "a-.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000a612d2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "host with a label of 64 bytes",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c0100000048616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161612e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "host whose last label is a number",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "example.1",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c01000000096578616d706c652e3100000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "host whose last label is a hexadecimal number",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "example.0x1f",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6578616d706c652e3078316600000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "host whose last label is 0x",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "example.0x",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000a6578616d706c652e307800000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "IPv6 host with a capital letter",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "[2001:DB8::7]",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000d5b323030313a4442383a3a375d00000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "IPv4 host with a number over 255",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "192.0.2.256",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000b3139322e302e322e32353600000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "IPv4 host with one number",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "192",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000331393200000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "IPv4 host with three numbers",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "192.0.2",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c01000000073139322e302e3200000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "IPv4 host with five numbers",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "192.0.2.7.1",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000b3139322e302e322e372e3100000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "IPv4 host with a digit outside ASCII",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "192.0.2.\u0661",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000a3139322e302e322ed9a100000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "IPv6 host with one zero group left out",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "[2001:db8::1:1:1:1:1]",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c01000000155b323030313a6462383a3a313a313a313a313a315d00000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "IPv6 host with an IPv4 part",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "[::ffff:192.0.2.7]",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c01000000125b3a3a666666663a3139322e302e322e375d00000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "IPv4 host with a leading zero",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "192.0.2.07",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000a3139322e302e322e303700000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "IPv6 host with the second of two equal runs of zero groups left out",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "[1:0:0:2:3::4]",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000e5b313a303a303a323a333a3a345d00000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "IPv6 host with a zone",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "[fe80::1%en0]",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000d5b666538303a3a3125656e305d00000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "IPv6 host without brackets",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "2001:db8::7",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000b323030313a6462383a3a3700000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "IPv6 host that is not in its shortest form",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "[2001:db8:0:0::7]",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c01000000115b323030313a6462383a303a303a3a375d00000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "exported host with a letter outside ASCII",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "ex\u00e4mple.com",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000c6578c3a46d706c652e636f6d00000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "refused_by": "host_form"
+  },
+  {
+   "name": "25 zero bytes as the seed record",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "00000000000000000000000000000000000000000000000000",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f726401000000190000000000000000000000000000000000000000000000000000000000",
+   "refused_by": "seed_record_form"
+  },
+  {
+   "name": "a seed record of version 2",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "020106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023020106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "seed_record_form"
+  },
+  {
+   "name": "expected version id of zero bytes",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": null,
+      "expected_version_id": "00000000000000000000000000000000"
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f50515253540000000100000000000000000000000000000000",
+   "refused_by": "zero_identifier"
+  },
+  {
+   "name": "login with the field api_key",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535401000000146d6164652d75702d6170692d6b65792d30303031000000",
+   "refused_by": "row_presence"
+  },
+  {
+   "name": "login with the field header",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "refused_by": "row_presence"
+  },
+  {
+   "name": "login with the field exported",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 3,
+      "export_item_id": "item-0001",
+      "name": "Example mail",
+      "host": {
+       "host": "mail.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": null,
+      "header": null,
+      "exported": {
+       "host": {
+        "host": "console.example",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354000001010000000f636f6e736f6c652e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "refused_by": "row_presence"
+  },
+  {
+   "name": "API key without the field host",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": "item-0002",
+      "name": "Example API",
+      "host": null,
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c65204150490000000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "refused_by": "row_presence"
+  },
+  {
+   "name": "API key without the field api_key",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": "item-0002",
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": null,
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000000010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "refused_by": "row_presence"
+  },
+  {
+   "name": "API key without the field header",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": "item-0002",
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": null,
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031000000",
+   "refused_by": "row_presence"
+  },
+  {
+   "name": "API key with the field username",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": "item-0002",
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": "made.up@example",
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c65000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "refused_by": "row_presence"
+  },
+  {
+   "name": "API key with the field password",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": "item-0002",
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": "6d6164652d75702070617373776f7264",
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb0001000000106d6164652d75702070617373776f72640001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "refused_by": "row_presence"
+  },
+  {
+   "name": "API key with the field seed_record",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": "item-0002",
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": "010106000000000000001e000000144142434445464748494a4b4c4d4e4f5051525354",
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535401000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "refused_by": "row_presence"
+  },
+  {
+   "name": "API key with an export item id and the exported host and username",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": "item-0002",
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": {
+       "host": {
+        "host": "console.example",
+        "port": 443
+       },
+       "username": "made.up@example"
+      },
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "refused_by": "row_presence"
+  },
+  {
+   "name": "API key with neither",
+   "inputs": {
+    "rows": [
+     {
+      "kind": 1,
+      "export_item_id": null,
+      "name": "Example API",
+      "host": {
+       "host": "api.example",
+       "port": 443
+      },
+      "username": null,
+      "password": null,
+      "seed_record": null,
+      "api_key": "6d6164652d75702d6170692d6b65792d30303031",
+      "header": {
+       "name": "Authorization",
+       "prefix": "Bearer "
+      },
+      "exported": null,
+      "expected_version_id": null
+     }
+    ]
+   },
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "refused_by": "row_presence"
+  },
+  {
+   "name": "presence byte 0x02 of the export item id",
+   "bytes": "696d706f72742d7365742f763100000000010302000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000001c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+   "refused_by": "bad_presence_byte"
+  },
+  {
+   "name": "presence byte 0x02 of the host",
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c020000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000001c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+   "refused_by": "bad_presence_byte"
+  },
+  {
+   "name": "presence byte 0x02 of the username",
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb020000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000001c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+   "refused_by": "bad_presence_byte"
+  },
+  {
+   "name": "presence byte 0x02 of the password",
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6502000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000001c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+   "refused_by": "bad_presence_byte"
+  },
+  {
+   "name": "presence byte 0x02 of the seed record",
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640200000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000001c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+   "refused_by": "bad_presence_byte"
+  },
+  {
+   "name": "presence byte 0x02 of the API key value",
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000002000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "refused_by": "bad_presence_byte"
+  },
+  {
+   "name": "presence byte 0x02 of the header",
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031020000000d417574686f72697a6174696f6e00000007426561726572200000",
+   "refused_by": "bad_presence_byte"
+  },
+  {
+   "name": "presence byte 0x02 of the exported host and username",
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722002010000000f636f6e736f6c652e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "refused_by": "bad_presence_byte"
+  },
+  {
+   "name": "presence byte 0x02 of the exported host",
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001020000000f636f6e736f6c652e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "refused_by": "bad_presence_byte"
+  },
+  {
+   "name": "presence byte 0x02 of the exported username",
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb020000000f6d6164652e7570406578616d706c6500",
+   "refused_by": "bad_presence_byte"
+  },
+  {
+   "name": "presence byte 0x02 of the expected version id",
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000002c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+   "refused_by": "bad_presence_byte"
+  },
+  {
+   "name": "invalid UTF-8 in the export item id",
+   "bytes": "696d706f72742d7365742f76310000000001030100000007ff6e76616c69640000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "invalid UTF-8 in the name",
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d3030303100000007ff6e76616c6964010000000c6d61696c2e6578616d706c6500000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "invalid UTF-8 in the host",
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c0100000007ff6e76616c696400000000000001bb010000000f6d6164652e7570406578616d706c6501000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "invalid UTF-8 in the username",
+   "bytes": "696d706f72742d7365742f763100000000010301000000096974656d2d303030310000000c4578616d706c65206d61696c010000000c6d61696c2e6578616d706c6500000000000001bb0100000007ff6e76616c696401000000106d6164652d75702070617373776f72640100000023010106000000000000001e000000144142434445464748494a4b4c4d4e4f505152535400000000",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "invalid UTF-8 in the header name",
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d303030310100000007ff6e76616c696400000007426561726572200000",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "invalid UTF-8 in the header prefix",
+   "bytes": "696d706f72742d7365742f763100000000010101000000096974656d2d303030320000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e00000007ff6e76616c69640000",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "invalid UTF-8 in the exported host",
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e0000000742656172657220010100000007ff6e76616c696400000000000001bb010000000f6d6164652e7570406578616d706c6500",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "invalid UTF-8 in the exported username",
+   "bytes": "696d706f72742d7365742f7631000000000101000000000b4578616d706c6520415049010000000b6170692e6578616d706c6500000000000001bb00000001000000146d6164652d75702d6170692d6b65792d30303031010000000d417574686f72697a6174696f6e000000074265617265722001010000000f636f6e736f6c652e6578616d706c6500000000000001bb0100000007ff6e76616c696400",
+   "refused_by": "not_utf8"
+  },
+  {
+   "name": "cut by one byte",
+   "bytes": "696d706f72742d7365742f7631000000000103000000000c4578616d706c652073686f7000000000000000",
+   "refused_by": "truncated"
+  },
+  {
+   "name": "one byte added",
+   "bytes": "696d706f72742d7365742f7631000000000103000000000c4578616d706c652073686f70000000000000000000",
+   "refused_by": "trailing_bytes"
+  },
+  {
+   "name": "label with /v2",
+   "bytes": "696d706f72742d7365742f7632000000000103000000000c4578616d706c652073686f700000000000000000",
+   "refused_by": "wrong_label"
+  }
+ ],
+ "checks": {
+  "truncated": "The bytes end before the field does.",
+  "trailing_bytes": "Bytes are left over after the last field.",
+  "wrong_label": "The bytes do not begin with the encoded label.",
+  "out_of_range": "The integer is outside the range of its field.",
+  "bad_enumeration": "The value is not in the table of its field.",
+  "bad_presence_byte": "The presence byte is neither 0x00 nor 0x01.",
+  "over_length_cap": "The length is over the cap of its field.",
+  "under_length_minimum": "The length is under the minimum of its field.",
+  "over_count_cap": "The count of elements is over the cap of the list.",
+  "not_utf8": "The bytes of a text are not valid UTF-8.",
+  "zero_identifier": "The identifier is 16 zero bytes, which the core never issues.",
+  "under_count_minimum": "The set holds no row.",
+  "row_presence": "The row holds a field that its kind does not allow, or lacks one that it needs.",
+  "host_form": "The host is not in the stored form, or an exported host has a byte outside ASCII.",
+  "seed_record_form": "The bytes are not a TOTP seed record."
+ },
+ "not_made": [
+  {
+   "name": "the bytes of the import fingerprint",
+   "reason": "No record gives them a layout. The values that enter it are listed."
+  },
+  {
+   "name": "a final message whose digest differs in one byte commits nothing",
+   "reason": "It is a test of the running core and has no bytes to compare."
+  },
+  {
+   "name": "two rows with one import fingerprint",
+   "reason": "The core refuses them by its rows, not by the set hash."
+  }
+ ]
+}
