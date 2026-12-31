@@ -44,7 +44,7 @@ class PrePushHookTest(unittest.TestCase):
 
     def git(self, *args, check=True, cwd=None):
         """Run git, in the clone unless another folder is given, and return the finished process."""
-        return subprocess.run(["git", *args], cwd=cwd or self.root, env=self.env, capture_output=True, text=True, check=check, timeout=120)
+        return subprocess.run(["git", *args], cwd=cwd or self.root, env=self.env, capture_output=True, text=True, errors="surrogateescape", check=check, timeout=120)
 
     def commit(self, text, message=GOOD, name="notes.md"):
         """Write one file and commit everything."""
@@ -124,6 +124,14 @@ class PrePushHookTest(unittest.TestCase):
             with self.subTest(title):
                 self.commit(f"{number} {TOKEN}\n", GOOD.replace("add a line", title))
                 self.refused(f"check_secrets.py stopped the push to refs/heads/new{number}", f"HEAD^{{/{title}}}:refs/heads/new{number}")
+
+    def test_a_ref_name_that_is_not_utf_8_is_read(self):
+        """Git takes any bytes in a name, and the locale of the author must not matter."""
+        self.env["LC_ALL"] = "C.UTF-8"
+        self.commit("two\n")
+        self.pushed("work:refs/heads/caf\udce9")
+        self.commit("three\n", "docs: add a line")
+        self.refused("check_commits.py stopped the push to refs/heads/caf\udce9", "work:refs/heads/caf\udce9")
 
     def test_a_replaced_commit_is_judged_as_it_is_pushed(self):
         """`git replace` shows another commit in this clone, and the push still sends the first one."""
