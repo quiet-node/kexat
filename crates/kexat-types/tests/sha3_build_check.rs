@@ -6,31 +6,30 @@
 use std::path::Path;
 use std::process::Command;
 
-/// Compiles this crate as it is and once without `sha3`: only the second build stops, and with the
-/// message of the check.
+/// The message of the check. It names the record that keeps the check in place.
+const MESSAGE: &str = "the compiler does not set `sha3` for Apple silicon: do not remove this check, raise it as a question (ADR 0045, rule 1)";
+
+/// Compiles this crate with the features that the compiler sets by itself and once without `sha3`:
+/// only the second build stops, and with the message of the check.
 #[test]
 fn a_build_without_sha3_stops() {
-    let compile = |target_feature: &str| {
+    let compile = |codegen_options: &[&str]| {
         Command::new("rustc")
             .args(["--edition=2024", "--crate-type=lib", "--emit=metadata"])
-            .args([
-                "-C",
-                target_feature,
-                "--out-dir",
-                env!("CARGO_TARGET_TMPDIR"),
-            ])
+            .args(["--target", "aarch64-apple-darwin"])
+            .args(["--out-dir", env!("CARGO_TARGET_TMPDIR")])
+            .args(codegen_options)
             .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs"))
             .output()
             .expect("rustc starts")
     };
 
-    assert!(compile("target-feature=+sha3").status.success());
+    let accepted = compile(&[]);
+    let message = String::from_utf8_lossy(&accepted.stderr);
+    assert!(accepted.status.success(), "{message}");
 
-    let refused = compile("target-feature=-sha3");
+    let refused = compile(&["-C", "target-feature=-sha3"]);
     assert!(!refused.status.success());
     let message = String::from_utf8_lossy(&refused.stderr);
-    assert!(
-        message.contains("the compiler does not set `sha3`"),
-        "{message}"
-    );
+    assert!(message.contains(MESSAGE), "{message}");
 }
