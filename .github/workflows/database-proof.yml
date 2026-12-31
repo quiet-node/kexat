@@ -1,0 +1,53 @@
+# Throwaway: builds SQLCipher with the flags of ADR 0013 and opens one database with a made-up key. Runs on this branch only and never merges.
+name: database-proof
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+cache-mode: none
+concurrency:
+  group: database-proof
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  linux:
+    if: github.head_ref == 'chore/520-database-proof' && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_NET_OFFLINE: true
+    steps: &steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install --profile minimal --no-self-update
+      - name: Compare the lock file and the manifests with the package list
+        run: |
+          # The two lines are what the check on main has to learn before a real pull request. Any other line ends the job.
+          python3 -I .github/scripts/check_allowlist.py > "$RUNNER_TEMP/found" || true
+          printf '::error::"%s"\n' 'crates/kexat-store/Cargo.toml: it may not name rusqlite under dependencies' '.cargo/config.toml: it holds more or less than the waiting time' | diff - "$RUNNER_TEMP/found"
+      - name: Fetch the packages with the written lock file
+        run: |
+          mkdir "$RUNNER_TEMP/cargo-home"
+          CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh cargo fetch --locked
+          git diff --exit-code
+      - name: Check the fetched packages
+        run: |
+          python3 -I .github/scripts/check_fetched.py "$RUNNER_TEMP"/cargo-home/registry/src/*
+          bash .github/scripts/start_cargo.sh cargo metadata --locked --all-features --format-version 1 | python3 -I .github/scripts/check_fetched.py graph
+          bash .github/scripts/start_cargo.sh cargo tree --workspace --locked --prefix none --format "{p} [{f}]" | python3 -I .github/scripts/check_allowlist.py build
+      - name: Build
+        run: bash .github/scripts/start_cargo.sh cargo build --locked -p kexat-store
+      - name: Open the database
+        run: bash .github/scripts/start_cargo.sh cargo test --locked -p kexat-store -- --nocapture
+  macos:
+    needs: linux
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      CARGO_NET_OFFLINE: true
+    steps: *steps

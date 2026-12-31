@@ -2,3 +2,7 @@
 [registry]
 global-min-publish-age = "21 days"
 # This file also applies to a spike that starts Cargo inside the checkout. Such a spike runs from a copy outside the checkout.
+
+# Throwaway proof: what the C source of SQLCipher is compiled with (ADR 0013).
+[env]
+LIBSQLITE3_FLAGS = "-USQLITE_TEMP_STORE -DSQLITE_TEMP_STORE=3 -DSQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init -USQLITE_ENABLE_LOAD_EXTENSION -DSQLITE_OMIT_LOAD_EXTENSION -USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB"
