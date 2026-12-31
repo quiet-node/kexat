@@ -92,6 +92,17 @@ class CheckItemsTest(unittest.TestCase):
                 self.assertEqual(self.one(f"kexat_a::f\t{kind}\tp::g\tp"), 1)
                 self.assertEqual(self.run_check({}, LIST.replace("call p::g", f"{kind} p::g"))[0], 2)
 
+    def test_a_function_of_c_needs_a_row_with_its_signature(self):
+        declared = 'extern acl_free: unsafe extern "C" fn(*mut core::ffi::c_void) -> i32'
+        text = LIST.replace('"call p::other"', f"'{declared}'")
+        use = declared.replace("extern ", "extern\t", 1) + "\t"
+        cases = {"kexat_a::h\t" + use: 0, "kexat_a::f\t" + use: 1, "kexat_a::h\t" + use.replace("-> i32", "-> u32"): 1,
+                 "kexat_a::h\t" + use.replace("acl_free", "acl_get_entry"): 1}
+        for record, code in cases.items():
+            with self.subTest(record):
+                self.assertEqual(self.run_check({"kexat_a.lib": record + "\nend\n"}, text)[0], code)
+        self.assertEqual(self.run_check({"kexat_b.lib": f"kexat_a::h\t{use}\nend\n"}, text, ("kexat_b.lib",))[0], 1)
+
     def test_an_open_package_passes_apart_from_its_refused_calls(self):
         cases = {"call\tq::good\tq": 0, "call\tq::bad\tq": 1, "call\tq::good\tq p": 1, "unreadable\tq::good\tq": 1, "extern\tq\t": 1,
                  "variant\tr::Code::Busy\tr": 0, "call\tq::good::<r::Code>\tq r": 0, "call\tr::good\tr": 1, "call\tr::good::<r::Code>\tq r": 1, "type\tr::Coded\tr": 1}
