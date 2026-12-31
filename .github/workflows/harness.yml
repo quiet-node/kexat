@@ -12,7 +12,7 @@
 #
 # The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047 item 7; required there for harness_paths.py, applied here to every check). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
 #
-# Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25), and by the job rust, which lets rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
+# Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25), by the job rust, which lets rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2), and by the job seal-check, which downloads one Ubuntu package by its SHA-256 (ADR 0054, amendment of 2026-12-31); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
 #
 # Local test command: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 name: Harness
@@ -608,11 +608,49 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+  # The check of the two seals of 0.1 with libsodium, a second library (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendment of 2026-12-31). It downloads one Ubuntu package, compares its size and SHA-256 before any byte of it is used, unpacks it into a temporary folder and installs nothing. The archive drops a version when a newer one replaces it; the snapshot service keeps it. A new version is a new pin: the values come from the signed index of the archive, and they change here and in that ADR.
+  seal-check:
+    name: seal-check
+    needs: range
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PACKAGE: pool/main/libs/libsodium/libsodium23_1.0.18-1ubuntu0.24.04.1_amd64.deb
+      PACKAGE_SIZE: "161290"
+      PACKAGE_SHA256: 74d6f8fbd65f7f71b6f4f4223bef5fb57c1c14cd4e9ce788ead2b88e8c3ee236
+      LIBRARY: usr/lib/x86_64-linux-gnu/libsodium.so.23.3.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Download the package and check it
+        run: |
+          deb="$RUNNER_TEMP/libsodium.deb"
+          get() { curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 60 --max-filesize "$PACKAGE_SIZE" --output "$deb" "$1/$PACKAGE"; }
+          get https://archive.ubuntu.com/ubuntu || get https://snapshot.ubuntu.com/ubuntu/20261230T000000Z
+          test "$(stat -c %s "$deb")" = "$PACKAGE_SIZE" || { echo "::error::The package does not have its pinned size."; exit 1; }
+          printf '%s  %s\n' "$PACKAGE_SHA256" "$deb" | sha256sum --check --strict -
+      - name: Unpack the package
+        run: dpkg-deb --extract "$RUNNER_TEMP/libsodium.deb" "$RUNNER_TEMP/libsodium"
+      - name: Check the two seals
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+          SCRIPT: .github/scripts/seal_known_answers.py
+        run: |
+          git cat-file -e "$BASE^{commit}"
+          from="$BASE"
+          git cat-file -e "$BASE:$SCRIPT" 2>/dev/null || from="$HEAD"
+          echo "Running $SCRIPT as the commit $from has it. The base commit is $BASE; the head commit's copy runs only when the base has none (first introduction)."
+          git show "$from:$SCRIPT" > "$RUNNER_TEMP/seal_known_answers.py"
+          python3 -I "$RUNNER_TEMP/seal_known_answers.py" "$RUNNER_TEMP/libsodium/$LIBRARY" .
+
   # The one check the branch ruleset on main requires (ADR 0047 item 1, PD-97; see the header). It always runs and passes only when every job it needs succeeded, so a failed, cancelled or skipped job fails it. The length test stops an empty result list from passing.
   required:
     name: required
     if: always()
-    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, rust]
+    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, rust, seal-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -621,4 +659,4 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 7 and all(. == "success")' <<< "$RESULTS"
+          jq -e 'length == 8 and all(. == "success")' <<< "$RESULTS"
