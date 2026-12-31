@@ -18,4 +18,4 @@ Issues are welcome. To report a security problem, follow [SECURITY.md](SECURITY.
 
 ## Licence
 
-Contributions are licensed under the [AGPL-3.0](LICENSE). Under the CLA (PD-122), an outside contributor keeps their copyright and grants a licence broad enough for paid and closed licences, with no payment owed.
+Contributions are licensed under the [AGPL-3.0](LICENSE), version 3 only (`AGPL-3.0-only`). Under the CLA (PD-122), an outside contributor keeps their copyright and grants a licence broad enough for paid and closed licences, with no payment owed.
