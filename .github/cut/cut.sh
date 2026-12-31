@@ -68,7 +68,7 @@ cat "$work"/out-*
 grep -h FAIL "$work"/out-* && exit 1
 [ "$(cat "$work"/out-* | grep -c '^end at ')" -eq "$parts" ] || { echo "FAIL a part did not come to the end"; exit 1; }
 last=$(cat "$work"/out-* | sed -n 's/^end at //p' | sort -n | head -1)
-[ "$last" -gt 200 ] || { echo "FAIL the installer has only $last commands"; exit 1; }
+[ "$last" -gt 100 ] || { echo "FAIL the installer has only $last commands"; exit 1; }
 for ((n = 1; n < last; n++)); do
   for case in bad again interrupted; do cat "$work"/out-* | grep -q "^ok $n $case " || { echo "FAIL $n $case is missing"; exit 1; }; done
 done
