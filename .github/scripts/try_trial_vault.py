@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Tries the two programs of Kexat 0.0.1 from the outside: setup, use, hard kills, damage and leaks.
 
-Usage: python3 -I -B try_trial_vault.py KEXAT KEXATD
+Usage: python3 -I -B try_trial_vault.py KEXAT KEXATD [CASE ...]
 
+With names of cases, only these run, after the two that make a vault with logins.
 It prints one line for each case, `pass NAME` or `FAIL NAME: reason`, and exits 1 after a failure.
 Every name and password is made in the run and marked. The programs get a new empty folder as HOME,
 which is removed at the end. It runs on a GitHub-hosted Mac only.
@@ -777,7 +778,7 @@ def setup_clears_what_a_killed_one_left(vault):
 
 
 def setup_never_writes_through_a_link(vault):
-    """A link named `data.new` leads elsewhere. `setup` may refuse it or remove the link."""
+    """A link named `data.new` leads elsewhere. `setup` may remove the link, or refuse it like a file of another."""
     vault.stop()
     other = Vault(vault.kexat, vault.kexatd, tempfile.mkdtemp(prefix="o", dir=vault.home))
     target = other.home / "elsewhere"
@@ -788,11 +789,13 @@ def setup_never_writes_through_a_link(vault):
     (other.folder / "data.new").symlink_to(target)
     before = target.stat().st_mode, contents(target)
     code, _, _ = other.run("setup")
-    expect(code in (0, REFUSED), "`setup` with a link named data.new ended with {}".format(code))
     expect((target.stat().st_mode, contents(target)) == before, "`setup` wrote through a link named data.new")
+    expect(code in (0, STORAGE_ERROR), "`setup` with a link named data.new ended with {}".format(code))
     if code == 0:
         no_unfinished_vault(other)
         expect(not other.data.is_symlink(), "`setup` made `data` a link")
+    else:
+        expect(not os.path.lexists(other.data), "a refused `setup` made `data`")
     other.run("stop")
     other.wait_for_end()
     shutil.rmtree(other.home)
@@ -1091,6 +1094,16 @@ CASES = [
 ]
 
 
+def clean_up(vault):
+    """Ends what a failed case left running and removes its folders, so that the next case fails for a reason of its own."""
+    # Without this the next case shows what is wrong, so an error here does not end the run.
+    with contextlib.suppress(Failed, OSError):
+        vault.kill()
+        for folder in vault.home.glob("o*"):
+            shutil.rmtree(folder)
+        vault.run("start")
+
+
 def run_cases(vault, cases):
     """Runs the cases in their order and returns the names of the failed ones."""
     failed = []
@@ -1103,6 +1116,7 @@ def run_cases(vault, cases):
             reason = str(error) if isinstance(error, Failed) else "error of the test: " + type(error).__name__
             print("FAIL {}: {}".format(case.__name__, reason), flush=True)
             failed.append(case.__name__)
+            clean_up(vault)
         else:
             print("pass {} ({:.1f} s)".format(case.__name__, time.monotonic() - start), flush=True)
     return failed
@@ -1111,19 +1125,22 @@ def run_cases(vault, cases):
 def main(arguments):
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted" or sys.platform != "darwin":
         sys.exit("This test runs on a GitHub-hosted Mac only.")
-    if len(arguments) != 2:
+    named = {case.__name__: case for case in CASES}
+    if len(arguments) < 2 or not named.keys() >= set(arguments[2:]):
         sys.exit(__doc__)
-    kexat, kexatd = (pathlib.Path(path).resolve(strict=True) for path in arguments)
+    first = [setup_makes_an_empty_vault, logins_are_saved_and_shown]
+    cases = first + [named[name] for name in arguments[2:] if named[name] not in first] if arguments[2:] else CASES
+    kexat, kexatd = (pathlib.Path(path).resolve(strict=True) for path in arguments[:2])
     os.umask(0)
     # A short path: the address of a socket on macOS has at most 103 bytes.
     home = pathlib.Path(tempfile.mkdtemp(prefix="k", dir=os.environ["RUNNER_TEMP"]))
     vault = Vault(kexat, kexatd, home)
     try:
-        failed = run_cases(vault, CASES)
+        failed = run_cases(vault, cases)
     finally:
         vault.kill()
         shutil.rmtree(home)
-    print("{} of {} cases failed".format(len(failed), len(CASES)))
+    print("{} of {} cases failed".format(len(failed), len(cases)))
     return bool(failed)
 
 

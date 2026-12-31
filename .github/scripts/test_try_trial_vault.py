@@ -619,6 +619,16 @@ class TrialVaultTest(unittest.TestCase):
         failed, output = self.run_cases("slow setup", (SETUP, trial.setups_at_the_same_time_make_one_vault), SHORT)
         self.assertEqual(failed, [], output)
 
+    def test_a_failed_case_does_not_fail_the_next_ones(self):
+        def leaves_a_vault_running(vault):
+            vault.stop()
+            trial.Vault(vault.kexat, vault.kexatd, tempfile.mkdtemp(prefix="o", dir=vault.home)).ok("setup")
+            raise trial.Failed("made up")
+
+        cases = (*SAVED, leaves_a_vault_running, trial.a_stop_and_a_start_keep_everything, trial.nothing_is_left_outside_the_folder)
+        failed, output = self.run_cases("", cases, SHORT)
+        self.assertEqual(failed, ["leaves_a_vault_running"], output)
+
     def test_every_planted_fault_fails_its_case(self):
         for fault, cases, reason in FAULTS:
             with self.subTest(fault):
