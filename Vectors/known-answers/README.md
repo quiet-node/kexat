@@ -2,7 +2,7 @@
 
 `seals.json` holds the last step of the two seals of release 0.1, which `Vectors/0.1/` leaves out because it has no cipher. libsodium makes it (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). The other files hold published vectors. `draft-xchacha-03.json` has the two examples of the draft that ADR 0013 (amendment of 2026-12-30, "Vectors") names, section 2.2.1 and appendix A.1, and `wycheproof/` has the file of Wycheproof that it names, with two more for HMAC and HKDF. `cavp/` has two files of NIST for SHA-256, and `rfc-8439.json` has the two examples of RFC 8439 for the whole construction ChaCha20-Poly1305.
 
-No program of Kexat reads `rfc-8439.json`, the files of `cavp/` or the two files for HMAC and HKDF yet. Until the known-answer test of the cryptography packages does (#613), they show nothing about these packages.
+No test of a package reads `rfc-8439.json`, `hchacha20-through-aead.json`, the files of `cavp/` or the two files for HMAC and HKDF yet. Until the known-answer test of the cryptography packages does (#613), they show nothing about these packages.
 
 TESTING_STRATEGY 6.10 asks for published vectors of every primitive of ADR 0045. These files cover XChaCha20-Poly1305, ChaCha20-Poly1305, SHA-256, HMAC-SHA-256 and HKDF-SHA-256 only. Still missing are the vectors of RFC 9180 (HPKE), RFC 8032 (Ed25519) and RFC 7748 (X25519), so 6.10 is not met.
 
@@ -23,6 +23,10 @@ The source is https://www.ietf.org/archive/id/draft-irtf-cfrg-xchacha-03.txt, re
 `rfc-8439.json` gives, in hexadecimal, the example of section 2.8.2 (a plaintext of 114 bytes) and the one of appendix A.5 (265 bytes), each with the Poly1305 key as a step in between. In section 2.8.2 the RFC prints the nonce in two parts, 4 bytes and 8 bytes; `nonce` holds both, in this order. The seals of Kexat do not use this construction with its nonce of 12 bytes. XChaCha20-Poly1305 is built on it (ADR 0013, amendment of 2026-12-30).
 
 The source is https://www.rfc-editor.org/rfc/rfc8439.txt, read on 2026-12-31, with the SHA-256 `25bef70fbf7a07ff45c2fe4cb7c6ce954eac687413d8610603268b4e4415324c`.
+
+`hchacha20-through-aead.json` carries the vector of section 2.2.1 through the two whole constructions, because the package `chacha20poly1305` does not hand out HChaCha20. It gives one ciphertext and one tag, of 64 zero bytes without associated data, and two ways to them: XChaCha20-Poly1305 with the published key and a nonce that begins with the 16 published bytes, and ChaCha20-Poly1305 with the published subkey. The 8 bytes `4041424344454647` that end both nonces are made up. The two ways agree because XChaCha20-Poly1305 is defined like this (section 2.3 of the draft). A test with this file never sees the output of HChaCha20 itself: it shows that the package works with the published subkey, since another subkey gives other bytes.
+
+`chacha.py` calculates both constructions from the texts of the RFC and the draft, with the Python standard library alone. `python3 -B chacha.py check` compares it with `rfc-8439.json`, both examples of `draft-xchacha-03.json` and `hchacha20-through-aead.json`; `write` makes the last file again. It is for test vectors only and never handles a key of Kexat.
 
 ## What the bytes show
 
