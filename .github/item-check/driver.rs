@@ -185,7 +185,7 @@ impl<'tcx> Uses<'tcx> {
         ty::print::with_no_visible_paths!(ty::print::with_resolve_crate_name!(self.tcx.def_path_str_with_args(id, args)))
     }
 
-    /// `Sized`, `Copy`, `Send` and the like, which run no code.
+    /// `Sized`, `Send` and the like, which run no code. `Copy` counts: whoever may ask for it can copy a secret.
     fn marker(&self, id: DefId) -> bool {
         self.tcx.trait_is_auto(id) || self.path(id).starts_with("core::marker::") && self.path(id) != "core::marker::Copy"
     }

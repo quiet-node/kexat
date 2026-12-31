@@ -8,7 +8,7 @@
 set -euo pipefail
 mode=$1
 here=$(cd "$(dirname "$0")" && pwd)
-nightly=$(cat "$here/nightly.txt")
+read -r nightly version < "$here/nightly.txt"
 target=aarch64-apple-darwin
 mkdir "$2" # Stops when it is there: records of an earlier run could stand in for missing ones.
 out=$(cd "$2" && pwd)
@@ -16,6 +16,11 @@ mkdir "$out/records"
 
 rustup toolchain install "$nightly" --profile minimal --component rustc-dev,llvm-tools --target "$target" --no-self-update
 root=$(rustc "+$nightly" --print sysroot)
+# The release check compares the version in the file with the one that ships, so the file has to be right (ADR 0054, the same amendment, item 4).
+if [[ $("$root/bin/rustc" --version) != "rustc $version-nightly "* ]]; then
+  echo "::error::$nightly calls itself another version than nightly.txt says."
+  exit 1
+fi
 "$root/bin/rustc" --edition 2024 -O "$here/driver.rs" -o "$out/driver" -C link-arg=-Wl,-rpath,"$root/lib"
 
 # Cargo gets these variables and no other, so nothing of the machine changes what is read.
