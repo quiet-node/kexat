@@ -21,7 +21,7 @@ jobs:
           mkdir packed && { echo "attempt $GITHUB_RUN_ATTEMPT"; head -c 1000 /dev/urandom | base64; } > packed/file
           echo "file=$(sha256sum packed/file | cut -d ' ' -f 1)" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: packed, path: packed, if-no-files-found: error, retention-days: 1 }
+        with: { name: packed, path: packed, if-no-files-found: error, retention-days: 1, overwrite: true }
   try:
     needs: build
     strategy:
@@ -35,7 +35,7 @@ jobs:
         with: { name: packed, path: packed }
       - run: echo "${{ needs.build.outputs.file }}  packed/file" | sha256sum -c && head -n 1 packed/file && mkdir tested && echo "attempt $GITHUB_RUN_ATTEMPT" > tested/macos
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: 'tested-${{ matrix.label }}', path: tested, if-no-files-found: error, retention-days: 1 }
+        with: { name: 'tested-${{ matrix.label }}', path: tested, if-no-files-found: error, retention-days: 1, overwrite: true }
       - name: Fail as a dropped job does, after the upload, in the first attempt
         if: matrix.label == 'b' && github.run_attempt == 1
         run: exit 1

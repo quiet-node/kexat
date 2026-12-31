@@ -3,6 +3,7 @@ name: Cut the installer
 on:
   push:
     branches: [chore/667-cut-installer]
+    paths: [install.sh, '.github/cut/**', .github/workflows/cut.yml]
 permissions:
   contents: read
 cache-mode: none
