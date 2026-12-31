@@ -5,7 +5,7 @@ extern crate rustc_driver;
 extern crate rustc_hir;
 extern crate rustc_interface;
 extern crate rustc_middle;
-extern crate rustc_session;
+extern crate rustc_structures;
 extern crate rustc_span;
 
 use std::collections::BTreeSet;
@@ -20,7 +20,7 @@ use rustc_middle::hir::nested_filter;
 use rustc_middle::thir::{self, ExprKind, visit::Visitor as ThirVisitor};
 use rustc_middle::ty::print::PrintTraitRefExt as _;
 use rustc_middle::ty::{self, Ty, TyCtxt, TypeSuperVisitable, TypeVisitable, TypeVisitor};
-use rustc_session::config::CrateType;
+use rustc_structures::CrateType;
 use rustc_span::ExpnKind;
 use rustc_span::hygiene::LocalExpnId;
 
