@@ -1,6 +1,6 @@
 # Sealed bytes from libsodium
 
-`seals.json` holds the last step of the two seals of release 0.1, which `Vectors/0.1/` leaves out because it has no cipher. libsodium makes it (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). The folder `wycheproof/` holds published tests of the same construction.
+`seals.json` holds the last step of the two seals of release 0.1, which `Vectors/0.1/` leaves out because it has no cipher. libsodium makes it (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). Two more files hold published vectors of the same construction, as ADR 0013 (amendment of 2026-12-30, "Vectors") names them: `draft-xchacha-03.json` has the two examples of the draft, and the folder `wycheproof/` has the file of Wycheproof.
 
 For each seal input in `value-seal.json`, `kval-wrap.json` and `canary-item.json` of `Vectors/0.1/`, `seals.json` gives:
 
@@ -8,6 +8,13 @@ For each seal input in `value-seal.json`, `kval-wrap.json` and `canary-item.json
 - `refused_changes`: how many changed inputs libsodium refused. The field of the same name at the top of the file says which changes these are.
 
 Every key, nonce and plaintext is made up. Several cases use one key with one nonce, so that they are easy to compare. A real seal draws a new random nonce each time (ADR 0013).
+
+`draft-xchacha-03.json` gives, in hexadecimal and as the draft prints them:
+
+- `hchacha20`: the test vector of section 2.2.1, the subkey that HChaCha20 makes from a key and the first 16 bytes of a nonce.
+- `aead_xchacha20_poly1305`: the example of appendix A.1, with the Poly1305 key as a step in between.
+
+The source is https://www.ietf.org/archive/id/draft-irtf-cfrg-xchacha-03.txt, read on 2026-12-31, with the SHA-256 `fa796b50265eeee383d40e82fed880267c7835e1b3d64c50c4f06162adaa1cfd`.
 
 ## What the bytes show
 
