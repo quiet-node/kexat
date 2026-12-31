@@ -115,6 +115,14 @@ fn decode(layout: &str, bytes: &[u8]) -> Option<Result<String, DecodeError>> {
 }
 
 #[test]
+fn a_damaged_hexadecimal_cell_is_refused() {
+    for cell in ["6", "673", "+7", "6A", "6g"] {
+        let read = std::panic::catch_unwind(|| unhex(cell));
+        assert!(read.is_err(), "{cell}");
+    }
+}
+
+#[test]
 fn the_vectors_of_the_encoding_rules_hold() {
     let (mut accepted, mut refused, mut left_out) = (0, 0, 0);
     for line in VECTORS.lines().filter(|line| !line.starts_with('#')) {
@@ -129,6 +137,8 @@ fn the_vectors_of_the_encoding_rules_hold() {
         }
         if OTHER_LAYOUTS.contains(&layout) || OTHER_REFUSALS.contains(&result) {
             left_out += 1;
+            // Another crate compares these bytes, but a damaged cell fails here too.
+            assert!(bytes == "-" || !unhex(bytes).is_empty(), "{case}");
             continue;
         }
         if result == "ok" {
