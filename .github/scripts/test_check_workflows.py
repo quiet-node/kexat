@@ -532,6 +532,12 @@ ROOT_SETTINGS = (
         "profile": None,
     },
 )
+# The one crate that may hold `unsafe` code (AGENTS.md section 7.1). Cargo lets a member take the levels of the workspace only as they are, so this crate states them all. Each `unsafe` site in it needs an #[expect] with its reason, holds one operation and says why it is sound.
+UNSAFE_CRATE = "crates/kexat-sys/Cargo.toml"
+UNSAFE_LINTS = {
+    "rust": {"unsafe_code": "deny"},
+    "clippy": ROOT_SETTINGS[-1]["lints"]["clippy"] | {"undocumented_unsafe_blocks": "forbid", "multiple_unsafe_ops_per_block": "forbid"},
+}
 
 
 def root_settings(text):
@@ -1147,12 +1153,12 @@ class HarnessTest(unittest.TestCase):
                 self.assertEqual(result.returncode, code, result.stderr)
 
     def test_every_workspace_member_takes_the_workspace_lints(self):
-        """A package that does not inherit the levels of the root manifest would be linted without them."""
+        """A package that does not inherit the levels of the root manifest would be linted without them. One crate has a table of its own."""
         tables = lints_of_packages(HARNESS.parents[2])
         self.assertIn("crates/kexat-types/Cargo.toml", tables)
         for manifest, lints in tables.items():
             with self.subTest(manifest):
-                self.assertEqual(lints, {"workspace": True})
+                self.assertEqual(lints, UNSAFE_LINTS if manifest == UNSAFE_CRATE else {"workspace": True})
 
     def test_a_path_dependency_is_read_for_its_lints(self):
         """A package that only a path dependency brings into the workspace is a member, wherever it sits."""
