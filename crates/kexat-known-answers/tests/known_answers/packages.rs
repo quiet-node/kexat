@@ -14,6 +14,16 @@ use sha2::{Digest, Sha256};
 #[cfg(all(target_arch = "aarch64", not(target_feature = "neon")))]
 compile_error!("chacha20 is tested with the NEON code that Kexat ships");
 
+// A build flag with this name also makes `chacha20` take its portable code, on every machine.
+#[expect(
+    unexpected_cfgs,
+    reason = "the flag belongs to chacha20, so this crate does not declare it"
+)]
+const _: () = assert!(
+    !cfg!(chacha20_backend = "soft"),
+    "chacha20 is tested without the flag chacha20_backend"
+);
+
 /// The ciphertext and the tag, apart as the packages and the published files have them.
 pub type Sealed = (Vec<u8>, Vec<u8>);
 
