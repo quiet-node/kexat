@@ -53,9 +53,9 @@ jobs:
           CARGO_NET_OFFLINE: true
         run: |
           bash .github/scripts/start_cargo.sh cargo build --verbose --release --locked --package kexat-crypto --lib --target aarch64-apple-darwin --config 'build.rustflags=["--emit=asm"]' 2>&1 | grep -v '^ *Compiling' | cut -c1-1800
-          ls -l target/aarch64-apple-darwin/release/deps/*.s
+          find target/aarch64-apple-darwin/release -name '*.s' -size +0
       - name: Read it
-        run: python3 -I .github/built-code/check_built_code.py crates/kexat-crypto/src/stack.rs target/aarch64-apple-darwin/release/deps/*.s
+        run: python3 -I .github/built-code/check_built_code.py crates/kexat-crypto/src/stack.rs target/aarch64-apple-darwin/release/build/*/*/out/*.s
   mac:
     needs: linux
     runs-on: macos-26
