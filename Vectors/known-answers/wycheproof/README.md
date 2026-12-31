@@ -14,6 +14,6 @@ The file holds 315 tests, counted on 2026-12-31:
 | 60 | 24 bytes | invalid | `ModifiedTag` |
 | 9 | 0, 8, 11, 12, 13, 14, 16, 20 and 32 bytes, one test each | invalid | `InvalidNonceSize` |
 
-A seal of Kexat always has a nonce of 24 bytes. A program that takes no other nonce leaves the last group out and says so; it leaves out no other test.
+A seal of Kexat always has a nonce of 24 bytes. A program that takes no other nonce leaves out the 9 tests of the last row, whose nonce does not have 24 bytes, and says so. It leaves out no other test. In the file, each of the 9 is a test group of its own, and the other 306 are in one group.
 
 The keys are test values that everybody can read. They protect nothing.
