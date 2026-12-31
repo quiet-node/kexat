@@ -406,7 +406,7 @@ What stays as it is: one small reviewed crate holds every `unsafe` and FFI site,
 
 **Status of this amendment: Accepted** 2026-12-31 by the CTO session. It takes effect with the merge of the pull request that adds it. It admits no package and changes no claim.
 
-**Context and problem.** "Release builds" in the Decision above leaves the release profile and the panic strategy open. Three records now need them. ADR 0055 ("Panics") asks that a panic in any thread ends the whole process of every shipped program. ADR 0045 (amendment of 2026-12-26, item 5) names three settings that the root `Cargo.toml` writes out. And two rules of ADR 0045 are checked in the machine code of `kexat-crypto`: how deep its stack goes, so that the wipe after a computation covers it, and that nothing divides or branches on a secret. Such a reading holds only for a release that is built with the same settings.
+**Context and problem.** "Release builds" under "Security and operational implications" above leaves the release profile and the panic strategy open. Two records now need them, one of them for two reasons. ADR 0055 ("Panics") asks that a panic in any thread ends the whole process of every shipped program. ADR 0045 (amendment of 2026-12-26, item 5) names three settings that the root `Cargo.toml` writes out. And two rules of ADR 0045 are checked in the machine code of `kexat-crypto`: how deep its stack goes, so that the wipe after a computation covers it, and that nothing divides or branches on a secret. Such a reading holds only for a release that is built with the same settings.
 
 **Options considered.**
 
@@ -421,7 +421,7 @@ What stays as it is: one small reviewed crate holds every `unsafe` and FFI site,
 | `opt-level = 3` | ADR 0045, amendment of 2026-12-26, item 5 |
 | `debug-assertions = false` | The same item |
 | `overflow-checks = false` | The same item. Calculations on input use checked operations (AGENTS.md section 7.3) |
-| `panic = "abort"` | ADR 0055, "Panics". A panic ends the process, and launchd starts the core `locked` |
+| `panic = "abort"` | ADR 0055, "Panics". A panic ends the process, and launchd starts the core again: `locked` from 0.2 on, while in 0.1 the new core opens the vault by itself (ADR 0059, item 2) |
 | `codegen-units = 1` | The released machine code is built the way in which it is read |
 
 Link-time optimization across crates stays off. It needs no line: its default, `false`, does nothing when a crate is one unit. A change that turns it on, or that changes one of the five settings or the toolchain, makes a reading of the machine code void until it is repeated.

@@ -1332,7 +1332,7 @@ class HarnessTest(unittest.TestCase):
         self.assertLessEqual(HARNESS_RULES | ALTERNATE_RULES, set(tomllib.loads(root.joinpath(".claude/keel.toml").read_text(encoding="utf-8"))["paths"]["rules"]))
 
     def test_the_root_settings_and_the_freedom_of_test_code_are_these_alone(self):
-        """A lint level that is dropped or lowered, a build profile, or a further freedom for test code fails here."""
+        """A lint level that is dropped or lowered, a build profile that is not listed, or a further freedom for test code fails here."""
         root = HARNESS.parents[2]
         self.assertIn(root_settings(root.joinpath("Cargo.toml").read_text(encoding="utf-8")), [json.dumps(settings, sort_keys=True) for settings in ROOT_SETTINGS])
         self.assertEqual(
