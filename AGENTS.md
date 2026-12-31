@@ -75,13 +75,21 @@ cargo vendor --locked <folder>/vendor
 diff -r --no-dereference <folder>/vendor vendor
 ```
 
-Harness checks (ADR 0047): tests of the CI check scripts (need `cargo`); local agent hook tests (need `jq` and `cargo`); CODEOWNERS and path-to-class consistency. The review-record check is not built. The script and Python tests of the code under `experiments/` have no local command: `.github/scripts/run_experiment_tests.py` finds them and runs them in CI, except the tests of macOS scripts that its list `NOT_RUN` names; it refuses every machine other than a GitHub-hosted runner (PD-152), and it runs no Rust test. The Rust tests of the F2/S-6 and SA/S-12 crates have no local command either: `.github/scripts/run_experiment_crates.py` fetches, builds and runs them in CI, only for a workspace whose lock file and record of the reading an entry in `.github/experiment-crates.toml` on `main` admits (ADR 0054, amendment of 2026-12-25). A green run is no spike result, no checked test vector and no evidence for the cryptography gate. The review of a new or changed test there checks every condition of the ADR 0042 amendment of 2026-12-25.
+Harness checks (ADR 0047): tests of the CI check scripts (need `cargo`); CODEOWNERS and path-to-class consistency. The review-record check is not built. The script and Python tests of the code under `experiments/` have no local command: `.github/scripts/run_experiment_tests.py` finds them and runs them in CI, except the tests of macOS scripts that its list `NOT_RUN` names; it refuses every machine other than a GitHub-hosted runner (PD-152), and it runs no Rust test. The Rust tests of the F2/S-6 and SA/S-12 crates have no local command either: `.github/scripts/run_experiment_crates.py` fetches, builds and runs them in CI, only for a workspace whose lock file and record of the reading an entry in `.github/experiment-crates.toml` on `main` admits (ADR 0054, amendment of 2026-12-25). A green run is no spike result, no checked test vector and no evidence for the cryptography gate. The review of a new or changed test there checks every condition of the ADR 0042 amendment of 2026-12-25.
 
 ```bash
 python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
-bash .claude/hooks/test-hooks.sh
 python3 .github/scripts/check_path_classes.py
 ```
+
+Local git hook (ADR 0047, amendment of 2026-12-31): `.claude/hooks/commit-msg` runs three checks of CI on each commit before git makes it: the secret scan, the commit rules (title only, sign-off, no attribution lines) and the text lint. Each clone installs it once, for all its worktrees, and again after the file has changed:
+
+```bash
+hooks="$(git rev-parse --path-format=absolute --git-common-dir)/hooks"
+mkdir -p "$hooks" && cp .claude/hooks/commit-msg "$hooks/" && git config core.hooksPath "$hooks"
+```
+
+The hook helps, and CI decides: `git commit --no-verify` skips the hook, and a clone without it commits unchecked. When it finds a secret, take the value out of the file, stage the file again and treat a real value as exposed: `git add` has already stored it in the clone, where it stays until git cleans up.
 
 Test tiers and gates planned for M1, with the facts no other record carries: T1 is `cargo test` on Linux and macOS; T2 (installer, launchd, socket admission, update tests) runs on free GitHub-hosted macOS runners with a test identity, the macOS 27 leg included, and the owner's Mac is no automatic fallback for that leg (PD-132); T3 (Touch ID and Secure Enclave matrix) runs on the project's Mac in the separate test account with a person present, per release candidate, and Touch ID in a VM is UNVERIFIED and not relied on; coverage is 95 percent on decision logic and 85 percent elsewhere (PD-54); every parser joins the 24-hour cargo-fuzz zero-crash gate, which runs on GitHub-hosted runners in chained jobs (PD-131); the release build is for the release lead only.
 

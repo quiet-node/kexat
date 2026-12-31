@@ -33,50 +33,5 @@
       "Bash(git push *--all*)",
       "Bash(git push *--mirror*)"
     ]
-  },
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash",
-            "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/commit-checks.sh"
-            ],
-            "onFailure": "block"
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash",
-            "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/stop-checks.sh"
-            ],
-            "timeout": 1800
-          }
-        ]
-      }
-    ],
-    "SubagentStop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash",
-            "args": [
-              "${CLAUDE_PROJECT_DIR}/.claude/hooks/stop-checks.sh"
-            ],
-            "timeout": 1800
-          }
-        ]
-      }
-    ]
   }
 }

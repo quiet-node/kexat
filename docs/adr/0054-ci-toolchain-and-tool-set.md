@@ -1024,3 +1024,13 @@ The amendment of 2026-12-24 admits the C compiler of the image as the linker of 
 - VERIFIED 2026-12-31: the Wycheproof file at commit `cb2308fa39a7451e03405ef4796d62dc9924d82d` has 315 tests. 306 have a nonce of 24 bytes, and the longest plaintext of these has 513 bytes.
 
 **Revisit conditions.** Those of the first amendment.
+
+## Amendment (2026-12-31): programs of the local hooks
+
+**Status of this amendment: Accepted** by the maintainers (2026-12-31), with the ADR 0047 amendment of the same day "one git hook in place of the local agent hooks". It takes effect with the merge of the pull request that adds both.
+
+**Decision.** The uses that the entry "Image programs" of the tool set gives to `commit-checks.sh`, `stop-checks.sh` and `test-hooks.sh` end with these files: `jq` for hook input and replies, the `cargo` calls of the hooks and of their tests, `pgrep` and `pkill`. `jq` stays admitted for the `required` job, and `cargo` for every other use that this ADR names. The new hook and its test use `git`, `bash`, `python3` and the POSIX utilities `cat`, `head`, `mktemp`, `rm` and `sed`, all of them admitted above.
+
+**Consequences.** No new program, action or package.
+
+**Revisit conditions.** None.

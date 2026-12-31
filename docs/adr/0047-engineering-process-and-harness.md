@@ -664,3 +664,31 @@ Accepted by the maintainers (2026-12-31); it takes effect when the pull request 
 **Not chosen.** An exception in the script for a new package: it keeps a second check for work that Keel's check does.
 
 **Evidence.** The maintainers' decision of 2026-12-31: UNVERIFIED in the repository, since it was given outside it. Cargo ignores `[profile.*]` in the manifest of a member: VERIFIED in The Cargo Book, chapters "Workspaces" and "Profiles" (https://doc.rust-lang.org/cargo/reference/workspaces.html, https://doc.rust-lang.org/cargo/reference/profiles.html), read 2026-12-31. `pr-check / check` and a pull request are required on `main`, with no bypass: VERIFIED 2026-12-31 from the rulesets of the repository.
+
+## Amendment (2026-12-31): one git hook in place of the local agent hooks
+
+Accepted by the maintainers (2026-12-31); it takes effect when the pull request that adds it merges. Everything above stays as written and is read with this amendment.
+
+**Context.** Layer 2 of item 1 was two agent hooks with their own test script, about 2,300 lines of shell. They read the command line of an agent to find out what a commit would hold, and they kept a second copy of the secret patterns of CI, which a test held equal to the first. Every new way to write a command needed new code there.
+
+**Decision.** By the maintainers' decision of 2026-12-31:
+
+- **`commit-checks.sh`, `stop-checks.sh` and `test-hooks.sh` are removed**, with their entries in `.claude/settings.json`. The rules there that deny a push stay.
+- **One git hook replaces them:** `.claude/hooks/commit-msg`. Git runs it for a commit of an agent and of a person alike. It builds the pending commit in a temporary object store and runs three scripts of CI on it: `check_secrets.py`, `check_commits.py` and `lint_text.py`. So each rule stands in one place. A missing or failing script stops the commit.
+- **Each clone installs it** with the commands of AGENTS.md section 4. The hook is copied, and `core.hooksPath` never points into the checkout, because git would then run every hook that a branch brings.
+- **Its test runs in CI** with the tests of the check scripts.
+- **The list of approved paths** in the step on missing tests (amendment of the same day on the rules paths) now holds `.claude/hooks/test-hooks.sh` alone, approved by the maintainers. The earlier name is out.
+
+**A found secret.** The scan runs first and shows the place, the kind and at most the first 4 characters; the other checks, which can show a whole line, run only after it has passed. The temporary store is readable by its user only and is deleted when the hook ends, also after a refusal. Two copies are outside the reach of the hook: `git add` has put the content of a staged file into the object store of the clone, where it stays until git cleans up, and git keeps a refused message in `COMMIT_EDITMSG` until the next commit.
+
+**What is no longer checked on the machine of the author.**
+
+- `cargo fmt` and `cargo check` before a commit, and Clippy and the tests before an agent ends its turn. The `rust` job runs them on every pull request.
+- That a commit is signed. The ruleset of `main` requires signed commits.
+- Commits made by a command that skips or never runs the hook, such as `git commit --no-verify` or `git commit-tree`, and commits in a clone that has not installed it. The `checks` job judges every commit of a pull request, but only after the push: a secret in such a commit has then left the machine and counts as exposed.
+
+**Unchanged.** Layer 1, layer 3 and every check in CI.
+
+**Not chosen.** A hook with patterns of its own: two lists would have to be kept equal. A ready-made hook manager: one more outside program on every machine, for one file.
+
+**Evidence.** The maintainers' decision of 2026-12-31: UNVERIFIED in the repository, since it was given outside it. The behaviour of the hook: VERIFIED by `.github/scripts/test_commit_msg_hook.py` (2026-12-31).

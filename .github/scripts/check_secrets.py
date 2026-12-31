@@ -25,19 +25,14 @@ is only a base64 run of 40 or more characters also fails when the file, as that 
 it, holds a PEM or OpenSSH private key header above it. A certificate or public key header
 does not count.
 
-The scan blocks at least what the advisory local hook (.claude/hooks/commit-checks.sh)
-blocks, because this is the binding check. It also applies the hook's two rules that are
-not single patterns: a PEM or PuTTY private key header followed, on its line or within the
-next 30 lines before an END line, by a base64 run of 40 or more characters that mixes upper
-case, lower case and digits (a key written as quoted string pieces); and lines that hold
-only base64, joined and checked for a base64-wrapped private key (a key wrapped narrowly).
-test_check_secrets.py pins, by digest, the hook's pattern section, its commit-message scan,
-its staged-blob scan and every hook line that calls grep, awk or sed or makes a [[ =~ ]]
-match, so a change to any of them fails that test until the pin is updated; the update is
-the point where this file is checked against the hook. Each hook pattern and rule it knows
-is also tested against this file with samples.
+Two rules are not single patterns: a PEM or PuTTY private key header followed, on its line
+or within the next 30 lines before an END line, by a base64 run of 40 or more characters
+that mixes upper case, lower case and digits (a key written as quoted string pieces); and
+lines that hold only base64, joined and checked for a base64-wrapped private key (a key
+wrapped narrowly). test_check_secrets.py holds samples for each pattern and for both rules.
+The local git hook (.claude/hooks/commit-msg) runs this same file.
 
-The rules that span lines (the PEM header rules and the two hook rules) run on the whole
+The rules that span lines (the PEM header rules and the two rules above) run on the whole
 of each changed file, and on the parents' versions of it: a hit counts when the commit's
 version holds it more often than every parent's version. So a commit that assembles a key
 only by deleting the lines between its pieces fails, while a key that only moves does not.
@@ -82,8 +77,7 @@ PEM_BODY_LINE = re.compile(rb"\s*" + BASE64_RUN + rb"\s*")
 BASE64_PEM = re.compile(rb"LS0tLS1CRUdJTi" + BASE64_RUN)
 AGE_DATA = rb"[QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L]{58}"
 
-# The local hook's rule for a private key header (PEM or PuTTY), mirrored so that this scan blocks whatever
-# the hook blocks: a run of 40 or more base64 characters that mixes upper case, lower case and digits, after
+# The rule for a private key header (PEM or PuTTY): a run of 40 or more base64 characters that mixes upper case, lower case and digits, after
 # the header on its line or on one of the next 30 lines before an END line, finds key material that is not
 # a line of its own, such as a key written as quoted string pieces. The mix keeps a URL path or a hex digest
 # in nearby prose from reading as key material.
@@ -92,9 +86,9 @@ KEY_BODY_RUN = re.compile(rb"[A-Za-z0-9+/]{40,}")
 KEY_BODY_CLASSES = (re.compile(rb"[A-Z]"), re.compile(rb"[a-z]"), re.compile(rb"[0-9]"))
 KEY_BODY_WINDOW = 30
 PEM_END = b"-----END "
-# A line that holds only base64. The hook joins runs of such lines and blocks when the joined text holds the
+# A line that holds only base64. The scan joins runs of such lines and blocks when the joined text holds the
 # base64 of "-----BEGIN" with the base64 of "PRIVATE KEY" (at any of the three byte alignments) within the
-# next 140 characters, in a base64 run of at least 100 characters; so does this scan, which finds a key
+# next 140 characters, in a base64 run of at least 100 characters, which finds a key
 # wrapped narrower than one line of BASE64_PEM, while a wrapped base64 certificate, which is public, passes.
 BASE64_ONLY_LINE = re.compile(rb"\s*[A-Za-z0-9+/]+=*\s*")
 BASE64_BEGIN = b"LS0tLS1CRUdJTi"
@@ -105,13 +99,11 @@ BASE64_CHARS = re.compile(rb"[A-Za-z0-9+/]+")
 OBJECT_ID = re.compile(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 # Each pattern is a known prefix followed by the full length of key material in that format's alphabet, so a
-# format named in prose passes and a value of real length fails. Every key type the local hook detects is
-# here with the same prefix and the same or a shorter minimum length, and a boundary no narrower than the
-# hook's: the hook is advisory and this scan is the binding check (ADR 0047), so it must block at least as
-# much. A length marked UNVERIFIED is the hook's and is not confirmed by the vendor's documentation.
+# format named in prose passes and a value of real length fails. A length marked
+# UNVERIFIED is not confirmed by the vendor's documentation.
 PATTERNS = (
     # A private key in base64, as in a Kubernetes secret: the base64 of "-----BEGIN" and 40 or more base64
-    # characters. The hook also needs "PRIVATE KEY" in the header; this one does not, so it blocks more.
+    # characters. The header need not name "PRIVATE KEY".
     ("base64-wrapped PEM block", BASE64_PEM),
     # A PuTTY key file header with its algorithm name.
     ("PuTTY private key", re.compile(rb"PuTTY-User-Key-File-[0-9]+: *[a-z0-9-]+")),
@@ -124,7 +116,7 @@ PATTERNS = (
     # the GitHub engineering blog post on the token formats on 2026-12-13. The 36 characters after the prefix
     # are UNVERIFIED: they are derived from that post's statement that the length stayed at 40 characters.
     ("GitHub token", re.compile(rb"(?<![A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{36}")),
-    # A GitHub fine-grained token: the hook's 22 characters, an underscore and 59 characters are 82, so 60
+    # A GitHub fine-grained token: 22 characters, an underscore and 59 characters are 82, so 60
     # or more from the same alphabet covers it. Length UNVERIFIED.
     ("GitHub fine-grained token", re.compile(rb"github_pat_[A-Za-z0-9_]{60,}")),
     # An AWS access key id: AKIA or ASIA and 16 upper-case letters or digits. Length UNVERIFIED.
@@ -135,7 +127,7 @@ PATTERNS = (
      re.compile(rb"(?i)aws_?secret_?(?:access_?)?key[\"']?\s*[:=]>?\s*[\"']?[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+])")),
     # A Slack token of the xoxa, xoxb, xoxo, xoxp, xoxr or xoxs kinds: 10 or more characters. Length UNVERIFIED.
     ("Slack token", re.compile(rb"(?<![A-Za-z0-9])xox[abposr]-[A-Za-z0-9-]{10,}")),
-    # A Slack app-level token: the hook's four parts end in 40 or more characters, so 10 or more after the
+    # A Slack app-level token: its four parts end in 40 or more characters, so 10 or more after the
     # first number covers it. Length UNVERIFIED.
     ("Slack app token", re.compile(rb"xapp-[0-9]+-[A-Za-z0-9-]{10,}")),
     # A Slack incoming webhook, with or without the scheme: its last part is 20 or more characters.
@@ -155,7 +147,7 @@ PATTERNS = (
     # An npm access token: prefix VERIFIED against the GitHub changelog of 2021-09-23 on 2026-12-13; the 36
     # characters are UNVERIFIED (the changelog states only a 6-character checksum at the end).
     ("npm token", re.compile(rb"(?<![A-Za-z0-9_])npm_[A-Za-z0-9]{36}")),
-    # A PyPI token: the hook needs the fixed macaroon header and 50 characters after it, so 40 or more
+    # A PyPI token: a fixed macaroon header and 50 or more characters after it, so 40 or more
     # characters after the prefix covers it. Length UNVERIFIED.
     ("PyPI token", re.compile(rb"pypi-[A-Za-z0-9_-]{40,}")),
     # A Hugging Face token: 34 or more characters. Length UNVERIFIED.
@@ -324,7 +316,7 @@ def is_key_body(text):
 
 
 def key_bodies(lines):
-    """Return (header line, body line) for each key body the local hook's header rule finds (KEY_HEADER)."""
+    """Return (header line, body line) for each key body the header rule finds (KEY_HEADER)."""
     pairs = []
     header, left = 0, 0
     for number, line in enumerate(lines, 1):
@@ -358,7 +350,7 @@ def base64_line_runs(lines):
 
 
 def wrapped_private_key(joined):
-    """Return the base64 run of a private key in joined base64 lines, by the hook's rule, or None."""
+    """Return the base64 run of a private key in joined base64 lines, or None."""
     # One pass: each prefix is tested for the markers in its bounded window first, and the base64 run that
     # holds it is matched once and reused for every later prefix inside it, so the time is linear in the
     # length of JOINED however many prefixes it holds.

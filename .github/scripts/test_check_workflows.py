@@ -928,14 +928,10 @@ class HarnessTest(unittest.TestCase):
         text = HARNESS.read_text(encoding="utf-8")
         step = text.split("      - name: Fail when a test the base commit has is missing\n")[1].split("      - name: ")[0]
         script = textwrap.dedent(step.split("        run: |\n")[1])
-        named = ".github/scripts/test_harness_paths.py"
+        named = ".claude/hooks/test-hooks.sh"
         approved = script.split('  if [ -z "$entry" ]; then\n')[1].split("  fi\n")[0]
         self.assertEqual(approved, f'    case "$path" in\n      "{named}") echo "$path is gone, as the maintainers approved."; continue ;;\n    esac\n')
-        others = (
-            ".github/scripts/test_a.py", ".claude/hooks/test-hooks.sh", ".github/scripts/check_path_classes.py",
-            # Names that a pattern in place of the full path would take in.
-            ".github/scripts/test_harness_path.py", ".github/scripts/test_harness_paths.py.py", ".github/scripts/test_x/test_harness_paths.py",
-        )
+        others = (".github/scripts/test_a.py", ".github/scripts/check_path_classes.py")
         tests = dict.fromkeys((named, *others), "x\n")
         without = {path: data for path, data in tests.items() if path != named}
         with tempfile.TemporaryDirectory() as folder:
