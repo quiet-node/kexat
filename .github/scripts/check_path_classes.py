@@ -30,7 +30,7 @@ standard error, and the exit status is non-zero, so a caller fails closed.
 Exit status: 0 when every check passes, 1 on any error, 2 on a usage error.
 
 Tests, from the repository root:
-    python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+    python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
 
 The files are hostile input: each read is capped in size and line length,
 must be printable ASCII, and is parsed by a fixed grammar. No file content is
@@ -78,7 +78,7 @@ PROBE = "~probe"
 # ADR" checkable: lowering a path below its row fails here, so the row must
 # change too, and this script is a harness path run from the base commit.
 FLOOR = (
-    # Harness paths (ADR 0047 item 7, AGENTS.md section 12).
+    # Harness paths (ADR 0047 item 7, AGENTS.md section 12) and manifests, which are none but need a maintainer row too.
     ("AGENTS.md", 2, True),
     (".claude/settings.json", 2, True),
     (".github/CODEOWNERS", 2, True),

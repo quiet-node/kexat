@@ -1,0 +1,2362 @@
+{
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
+ "sources": [
+  "ADR 0041, amendment of 2026-12-25 (the bytes of the update manifest). It names the label update-manifest/v1",
+  "ADR 0041, amendment of 2026-12-23 (time check, the mark belongs to the key)"
+ ],
+ "vectors": [
+  {
+   "name": "shortest response: build 1, name of 11 bytes",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 1,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 1,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f763100010000000000000001000000006b344980000000000b4b657861742d312e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 156,
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 1,
+    "issue_time": 1798588800,
+    "security_release": false,
+    "file_name": "Kexat-1.pkg",
+    "file_size": 20000000,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 1,
+    "issue_time": 1798588800
+   },
+   "update_available": false
+  },
+  {
+   "name": "longest response: build 4,294,967,295, name of 20 bytes",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f7631000100000000ffffffff000000006b34498000000000144b657861742d343239343936373239352e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 165,
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 4294967295,
+    "issue_time": 1798588800,
+    "security_release": false,
+    "file_name": "Kexat-4294967295.pkg",
+    "file_size": 20000000,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 4294967295,
+    "issue_time": 1798588800
+   },
+   "update_available": true
+  },
+  {
+   "name": "build 10, not a security release",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 10,
+    "issue_time": 1798588800,
+    "security_release": false,
+    "file_name": "Kexat-10.pkg",
+    "file_size": 20000000,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 10,
+    "issue_time": 1798588800
+   },
+   "update_available": true
+  },
+  {
+   "name": "build 10, a security release",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980010000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 10,
+    "issue_time": 1798588800,
+    "security_release": true,
+    "file_name": "Kexat-10.pkg",
+    "file_size": 20000000,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 10,
+    "issue_time": 1798588800
+   },
+   "update_available": true
+  },
+  {
+   "name": "file size 1",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000000000001a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 10,
+    "issue_time": 1798588800,
+    "security_release": false,
+    "file_name": "Kexat-10.pkg",
+    "file_size": 1,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 10,
+    "issue_time": 1798588800
+   },
+   "update_available": true
+  },
+  {
+   "name": "file size 1,073,741,824",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000040000000a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 10,
+    "issue_time": 1798588800,
+    "security_release": false,
+    "file_name": "Kexat-10.pkg",
+    "file_size": 1073741824,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 10,
+    "issue_time": 1798588800
+   },
+   "update_available": true
+  },
+  {
+   "name": "issue time exactly 86,400 seconds ahead",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b35a910000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 10,
+    "issue_time": 1798678800,
+    "security_release": false,
+    "file_name": "Kexat-10.pkg",
+    "file_size": 20000000,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 10,
+    "issue_time": 1798678800
+   },
+   "update_available": true
+  },
+  {
+   "name": "build number and issue time equal to the mark, build number equal to the running build",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 10,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 10,
+      "issue_time": 1798588800
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 10,
+    "issue_time": 1798588800,
+    "security_release": false,
+    "file_name": "Kexat-10.pkg",
+    "file_size": 20000000,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 10,
+    "issue_time": 1798588800
+   },
+   "update_available": false
+  },
+  {
+   "name": "the latest clock to which 86,400 seconds can be added",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 18446744073709465215,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 10,
+    "issue_time": 1798588800,
+    "security_release": false,
+    "file_name": "Kexat-10.pkg",
+    "file_size": 20000000,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 10,
+    "issue_time": 1798588800
+   },
+   "update_available": true
+  },
+  {
+   "name": "mark: first install",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": null
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 10,
+    "issue_time": 1798588800,
+    "security_release": false,
+    "file_name": "Kexat-10.pkg",
+    "file_size": 20000000,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 10,
+    "issue_time": 1798588800
+   },
+   "update_available": true
+  },
+  {
+   "name": "mark: a stored mark of another key, with higher values",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f",
+      "build_number": 900,
+      "issue_time": 1798589700
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 10,
+    "issue_time": 1798588800,
+    "security_release": false,
+    "file_name": "Kexat-10.pkg",
+    "file_size": 20000000,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 10,
+    "issue_time": 1798588800
+   },
+   "update_available": true
+  },
+  {
+   "name": "mark: a stored mark whose key differs in the first byte only, with higher values",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "111112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 900,
+      "issue_time": 1798589700
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 10,
+    "issue_time": 1798588800,
+    "security_release": false,
+    "file_name": "Kexat-10.pkg",
+    "file_size": 20000000,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 10,
+    "issue_time": 1798588800
+   },
+   "update_available": true
+  },
+  {
+   "name": "mark: a stored mark whose key differs in the last byte only, with higher values",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2e",
+      "build_number": 900,
+      "issue_time": 1798589700
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 10,
+    "issue_time": 1798588800,
+    "security_release": false,
+    "file_name": "Kexat-10.pkg",
+    "file_size": 20000000,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 10,
+    "issue_time": 1798588800
+   },
+   "update_available": true
+  },
+  {
+   "name": "mark: higher build number, equal issue time",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 9,
+      "issue_time": 1798588800
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 10,
+    "issue_time": 1798588800,
+    "security_release": false,
+    "file_name": "Kexat-10.pkg",
+    "file_size": 20000000,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 10,
+    "issue_time": 1798588800
+   },
+   "update_available": true
+  },
+  {
+   "name": "mark: equal build number, later issue time",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 10,
+      "issue_time": 1798588799
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 10,
+    "issue_time": 1798588800,
+    "security_release": false,
+    "file_name": "Kexat-10.pkg",
+    "file_size": 20000000,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 10,
+    "issue_time": 1798588800
+   },
+   "update_available": true
+  },
+  {
+   "name": "mark: higher build number, later issue time",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 9,
+      "issue_time": 1798588799
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 10,
+    "issue_time": 1798588800,
+    "security_release": false,
+    "file_name": "Kexat-10.pkg",
+    "file_size": 20000000,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 10,
+    "issue_time": 1798588800
+   },
+   "update_available": true
+  },
+  {
+   "name": "steps 3 and 4 alone: issue time 0",
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a0000000000000000000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 10,
+    "issue_time": 0,
+    "security_release": false,
+    "file_name": "Kexat-10.pkg",
+    "file_size": 20000000,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   }
+  },
+  {
+   "name": "steps 3 and 4 alone: issue time 18446744073709551615",
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000affffffffffffffff000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "decoded": {
+    "label": "update-manifest/v1",
+    "format_version": 1,
+    "build_number": 10,
+    "issue_time": 18446744073709551615,
+    "security_release": false,
+    "file_name": "Kexat-10.pkg",
+    "file_size": 20000000,
+    "file_sha256": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+   }
+  },
+  {
+   "name": "update available: a stored mark above the running build",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 6,
+      "issue_time": 1798588800
+     }
+    }
+   },
+   "mark": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 6,
+    "issue_time": 1798588800
+   },
+   "update_available": true,
+   "issue_time_of_the_45_day_warning": 1798588800
+  },
+  {
+   "name": "update available: a stored mark at the running build",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 5,
+      "issue_time": 1798588800
+     }
+    }
+   },
+   "mark": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 5,
+    "issue_time": 1798588800
+   },
+   "update_available": false,
+   "issue_time_of_the_45_day_warning": 1798588800
+  },
+  {
+   "name": "update available: a stored mark below the running build",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 4,
+      "issue_time": 1798588800
+     }
+    }
+   },
+   "mark": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 4,
+    "issue_time": 1798588800
+   },
+   "update_available": false,
+   "issue_time_of_the_45_day_warning": 1798588800
+  },
+  {
+   "name": "update available: a stored mark of another key, above the running build",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f",
+      "build_number": 6,
+      "issue_time": 1798588800
+     }
+    }
+   },
+   "mark": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 5,
+    "issue_time": 1797688800
+   },
+   "update_available": false,
+   "issue_time_of_the_45_day_warning": 1797688800
+  }
+ ],
+ "refusals": [
+  {
+   "name": "label with /v2",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76320001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_label"
+  },
+  {
+   "name": "the 18 characters of the label, then 0x01",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310101000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_label"
+  },
+  {
+   "name": "format version 0",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310000000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_version"
+  },
+  {
+   "name": "format version 2",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310002000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_version"
+  },
+  {
+   "name": "build number 0",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f763100010000000000000000000000006b344980000000000b4b657861742d302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 156,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_build"
+  },
+  {
+   "name": "build number 4,294,967,296",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f763100010000000100000000000000006b34498000000000144b657861742d343239343936373239362e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 165,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_build"
+  },
+  {
+   "name": "build number 4,294,967,306 with the name of build 10",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000010000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_build"
+  },
+  {
+   "name": "security flag 0x02",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980020000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_flag"
+  },
+  {
+   "name": "name count 10",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000a4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_name_length"
+  },
+  {
+   "name": "name count 21",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b34498000000000154b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_name_length"
+  },
+  {
+   "name": "name count 0xFFFFFFFF, refused before the name is read",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b34498000ffffffff4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_name_length"
+  },
+  {
+   "name": "name of 12 bytes with the count 11",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000b4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_file_size"
+  },
+  {
+   "name": "name of 12 bytes with the count 13",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000d4b657861742d31302e706b6700000000003fffffa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_truncated"
+  },
+  {
+   "name": "file size 0",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000000000000a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_file_size"
+  },
+  {
+   "name": "file size 1,073,741,825",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000040000001a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_file_size"
+  },
+  {
+   "name": "file size 4,294,967,396",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000100000064a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_file_size"
+  },
+  {
+   "name": "shortest body cut by one byte",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f763100010000000000000001000000006b344980000000000b4b657861742d312e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbe",
+   "response_size": 155,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_size"
+  },
+  {
+   "name": "longest body with one byte added",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f7631000100000000ffffffff000000006b34498000000000144b657861742d343239343936373239352e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf00",
+   "response_size": 166,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_size"
+  },
+  {
+   "name": "build 10 cut by one byte",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbe",
+   "response_size": 156,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_truncated"
+  },
+  {
+   "name": "build 10 with one byte added",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf00",
+   "response_size": 158,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_trailing"
+  },
+  {
+   "name": "name of build 11 for build 10",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31312e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_name"
+  },
+  {
+   "name": "name with one more byte at its end",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000d4b657861742d31302e706b67780000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 158,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_name"
+  },
+  {
+   "name": "name with a leading zero",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000d4b657861742d3031302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 158,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_name"
+  },
+  {
+   "name": "name in lower case",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c6b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_name"
+  },
+  {
+   "name": "name with 0xFF as its first byte",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000cff657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_name"
+  },
+  {
+   "name": "issue time 86,401 seconds ahead",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b35a911000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_time_ahead"
+  },
+  {
+   "name": "issue time 2^64 - 1",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000affffffffffffffff000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_time_ahead"
+  },
+  {
+   "name": "issue time 4,294,967,296 seconds after an accepted one",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000016b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_time_ahead"
+  },
+  {
+   "name": "fields 1 and 2",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76320002000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_label"
+  },
+  {
+   "name": "fields 2 and 3",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f763100020000000000000000000000006b344980000000000b4b657861742d302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 156,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_version"
+  },
+  {
+   "name": "fields 3 and 5",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f763100010000000000000000000000006b344980020000000b4b657861742d302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 156,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_build"
+  },
+  {
+   "name": "field 5 and the count of field 6",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980020000000a4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_flag"
+  },
+  {
+   "name": "the count of field 6 and field 7",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000a4b657861742d31302e706b670000000000000000a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_name_length"
+  },
+  {
+   "name": "file size 0, cut by one byte",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000000000000a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbe",
+   "response_size": 156,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_file_size"
+  },
+  {
+   "name": "file size 0, one byte added",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000000000000a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf00",
+   "response_size": 158,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_file_size"
+  },
+  {
+   "name": "name of build 11, cut by one byte",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31312e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbe",
+   "response_size": 156,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_truncated"
+  },
+  {
+   "name": "name of build 11, one byte added",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31312e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf00",
+   "response_size": 158,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_trailing"
+  },
+  {
+   "name": "name of build 11 and issue time 86,401 seconds ahead",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b35a911000000000c4b657861742d31312e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_name"
+  },
+  {
+   "name": "clock before 1970, issue time 0",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": -1,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a0000000000000000000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_time_ahead"
+  },
+  {
+   "name": "clock that cannot be read, issue time 0",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": null,
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a0000000000000000000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_time_ahead"
+  },
+  {
+   "name": "clock to which 86,400 seconds cannot be added, issue time 0",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 18446744073709465216,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a0000000000000000000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_time_ahead"
+  },
+  {
+   "name": "issue time 86,401 seconds after a whole second, clock 0.9 seconds past it",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798588800,
+      "nanoseconds": 900000000
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b359b01000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_time_ahead"
+  },
+  {
+   "name": "build number below the running build",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 11,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_below_running"
+  },
+  {
+   "name": "build number below the mark, later issue time",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 12,
+      "issue_time": 1798588799
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 12,
+    "issue_time": 1798588799
+   },
+   "refused_by": "manifest_older_build"
+  },
+  {
+   "name": "issue time below the mark, higher build number",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 9,
+      "issue_time": 1798588801
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 9,
+    "issue_time": 1798588801
+   },
+   "refused_by": "manifest_older_time"
+  },
+  {
+   "name": "issue time below the mark, same build number",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 10,
+      "issue_time": 1798588801
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 10,
+    "issue_time": 1798588801
+   },
+   "refused_by": "manifest_older_time"
+  },
+  {
+   "name": "first install: build number below the running build",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 11,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": null
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 11,
+    "issue_time": 1797688800
+   },
+   "refused_by": "manifest_below_running"
+  },
+  {
+   "name": "first install: issue time below the build time",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": null
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b268ddf000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 5,
+    "issue_time": 1797688800
+   },
+   "refused_by": "manifest_older_time"
+  },
+  {
+   "name": "a stored mark of another key: issue time below the build time",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f",
+      "build_number": 1,
+      "issue_time": 0
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b268ddf000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 5,
+    "issue_time": 1797688800
+   },
+   "refused_by": "manifest_older_time"
+  },
+  {
+   "name": "issue time 86,401 seconds ahead and build number below the running build",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 11,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b35a911000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_time_ahead"
+  },
+  {
+   "name": "build number below the running build and below the mark",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 11,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 12,
+      "issue_time": 1798588799
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 12,
+    "issue_time": 1798588799
+   },
+   "refused_by": "manifest_below_running"
+  },
+  {
+   "name": "build number and issue time below the mark",
+   "inputs": {
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 12,
+      "issue_time": 1798588801
+     }
+    }
+   },
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+   "response_size": 157,
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 12,
+    "issue_time": 1798588801
+   },
+   "refused_by": "manifest_older_build"
+  },
+  {
+   "name": "a response of 0 bytes, whatever they are",
+   "inputs": {
+    "response": "",
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_size"
+  },
+  {
+   "name": "a response of 63 bytes, whatever they are",
+   "inputs": {
+    "response": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_size"
+  },
+  {
+   "name": "a response of 64 bytes, whatever they are",
+   "inputs": {
+    "response": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_size"
+  },
+  {
+   "name": "a response of 155 bytes, whatever they are",
+   "inputs": {
+    "response": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_size"
+  },
+  {
+   "name": "a response of 166 bytes, whatever they are",
+   "inputs": {
+    "response": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "core": {
+     "compiled_in_key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+     "running_build": 5,
+     "build_time": 1797688800,
+     "clock": {
+      "seconds": 1798592400,
+      "nanoseconds": 0
+     },
+     "stored_mark": {
+      "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+      "build_number": 8,
+      "issue_time": 1798502400
+     }
+    }
+   },
+   "mark_after": {
+    "key": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "build_number": 8,
+    "issue_time": 1798502400
+   },
+   "refused_by": "manifest_size"
+  },
+  {
+   "name": "steps 3 and 4 alone: the empty body",
+   "bytes": "",
+   "refused_by": "manifest_truncated"
+  },
+  {
+   "name": "steps 3 and 4 alone: cut inside the label",
+   "bytes": "7570646174652d6d616e69666573742f7631",
+   "refused_by": "manifest_truncated"
+  },
+  {
+   "name": "steps 3 and 4 alone: cut inside the format version",
+   "bytes": "7570646174652d6d616e69666573742f763100",
+   "refused_by": "manifest_truncated"
+  },
+  {
+   "name": "steps 3 and 4 alone: cut inside the build number",
+   "bytes": "7570646174652d6d616e69666573742f7631000100000000000000",
+   "refused_by": "manifest_truncated"
+  },
+  {
+   "name": "steps 3 and 4 alone: cut inside the issue time",
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b3449",
+   "refused_by": "manifest_truncated"
+  },
+  {
+   "name": "steps 3 and 4 alone: cut inside the security flag",
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980",
+   "refused_by": "manifest_truncated"
+  },
+  {
+   "name": "steps 3 and 4 alone: cut inside the count of the file name",
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b34498000000000",
+   "refused_by": "manifest_truncated"
+  },
+  {
+   "name": "steps 3 and 4 alone: cut inside the file name",
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b",
+   "refused_by": "manifest_truncated"
+  },
+  {
+   "name": "steps 3 and 4 alone: cut inside the file size",
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d",
+   "refused_by": "manifest_truncated"
+  },
+  {
+   "name": "steps 3 and 4 alone: cut inside the file hash",
+   "bytes": "7570646174652d6d616e69666573742f76310001000000000000000a000000006b344980000000000c4b657861742d31302e706b670000000001312d00a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbe",
+   "refused_by": "manifest_truncated"
+  }
+ ],
+ "checks": {
+  "manifest_size": "The response is shorter than 156 or longer than 165 bytes.",
+  "manifest_truncated": "Fewer bytes remain than the next field needs.",
+  "manifest_label": "The first 19 bytes are not the encoded label.",
+  "manifest_version": "The format version is not 0x01.",
+  "manifest_build": "The build number is 0 or above 4,294,967,295.",
+  "manifest_flag": "The security flag is neither 0x00 nor 0x01.",
+  "manifest_name_length": "The byte count of the file name is below 11 or above 20.",
+  "manifest_file_size": "The file size is 0 or above 1,073,741,824.",
+  "manifest_trailing": "A byte is left after the last field.",
+  "manifest_name": "The file name is not the one of the build number.",
+  "manifest_time_ahead": "The issue time is over 86,400 seconds ahead, or the clock gives no usable time.",
+  "manifest_below_running": "The build number is below the running build.",
+  "manifest_older_build": "The build number is below that of the mark.",
+  "manifest_older_time": "The issue time is below that of the mark."
+ },
+ "not_made": [
+  {
+   "name": "the 64 signature bytes of every accepted response",
+   "reason": "It needs Ed25519, which the Python standard library does not have (ADR 0042, amendment of 2026-12-30)."
+  },
+  {
+   "name": "every refusal with manifest_signature",
+   "reason": "It needs Ed25519, which the Python standard library does not have (ADR 0042, amendment of 2026-12-30)."
+  },
+  {
+   "name": "a wrong label together with an invalid signature",
+   "reason": "It needs Ed25519, which the Python standard library does not have (ADR 0042, amendment of 2026-12-30)."
+  },
+  {
+   "name": "the signing step refuses a private key that does not belong to the compiled-in key",
+   "reason": "It needs Ed25519, which the Python standard library does not have (ADR 0042, amendment of 2026-12-30)."
+  },
+  {
+   "name": "every refusal with manifest_helper",
+   "reason": "The helper job reads the manifest in 0.2. In 0.1 the core reads it."
+  },
+  {
+   "name": "a stored mark that is missing although an earlier start had written it",
+   "reason": "What the core does then is open (PRD OQ-189). A stored_mark of null stands for a first install only."
+  },
+  {
+   "name": "the newest accepted manifest stays as it is after every refusal",
+   "reason": "It is a test of the running core and has no bytes to compare."
+  },
+  {
+   "name": "a write of the mark that fails (manifest_mark), before and after its rename",
+   "reason": "It is a test of the running core and has no bytes to compare."
+  },
+  {
+   "name": "kexat update refuses while the core holds no accepted manifest of the mark",
+   "reason": "It is a test of the running core and has no bytes to compare."
+  },
+  {
+   "name": "the signing step refuses each body that fails step 1, 3, 4 or 5 (a), and an issue time 86,401 seconds ahead of its own clock",
+   "reason": "It is a test of the release tool. The bodies are the refusals of this file that have bytes and any error other than manifest_time_ahead, manifest_below_running, manifest_older_build and manifest_older_time."
+  }
+ ]
+}

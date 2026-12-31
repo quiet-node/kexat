@@ -18,6 +18,10 @@ import totp
 import value_seal
 import version_payload
 import current_file
+import policy_digest
+import log_entry
+import import_set
+import update_manifest
 from codec import Document
 from plain_text import prove_guards
 
@@ -31,6 +35,10 @@ MODULES = (
     value_seal,
     version_payload,
     current_file,
+    policy_digest,
+    log_entry,
+    import_set,
+    update_manifest,
 )
 
 

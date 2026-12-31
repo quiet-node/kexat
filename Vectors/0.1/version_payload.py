@@ -188,6 +188,38 @@ def _add_cuts_after_absent(document: Document, bare: bytes) -> None:
             raise AssertionError(f"login with no optional field: the first {size} bytes are taken")
 
 
+def _add_two_faults(document: Document) -> None:
+    """Add payloads whose refusal shows which check comes first: two faults, or the form of another type."""
+    long = LAYOUTS[API_KEY].pack(KEY_VALUES | {"value": "78" * (FIELD_CAP + 1)}) + b"\0"
+    document.refuse_call(
+        "api_key: a value one byte over its cap and a byte after the last field", "over_length_cap",
+        lambda: decode(long, API_KEY), row_type=API_KEY,
+        bytes=described("The bytes of the case 'api_key: a value one byte over its cap', then a byte 0x00.", long),
+    )
+    # The presence bytes and the length of this login read as the length 65,536 of an api_key value that ends there.
+    both = LAYOUTS[LOGIN].build(LOGIN_VALUES | ABSENT | {"username": "u" * (FIELD_CAP - 3)})
+    if LAYOUTS[API_KEY].read(both[:1] + bytes([API_KEY]) + both[2:])["name"] != NAME:
+        raise AssertionError("the login does not have the form of an api_key")
+    document.refuse_call(
+        "a login that has the form of an api_key in a row of type 1", "other_row_type", lambda: decode(both, API_KEY),
+        row_type=API_KEY, bytes=described(
+            f"A login with the name '{NAME}', no password, a username of 65,533 letters u and no seed.", both),
+    )
+    login = LAYOUTS[LOGIN].build(LOGIN_VALUES)
+    at = 2 + 4 + len(NAME)
+    wrong = login[:at] + b"\2" + login[at + 1 :].replace(b"made.up@", b"\xc3\x28de.up@")
+    _add_refused(document, "login: presence byte 0x02 of password and a username that is not valid UTF-8",
+                 "bad_presence_byte", wrong, LOGIN)
+    value = LAYOUTS[API_KEY].build(KEY_VALUES)
+    at = 2 + 4 + len(NAME)
+    too_long = (FIELD_CAP + 1).to_bytes(4, "big")
+    _add_refused(document, "api_key: a length of value over its cap and past the end of the payload",
+                 "over_length_cap", value[:at] + too_long + value[at + 4 :], API_KEY)
+    _add_refused(document, "api_key: a name that is not valid UTF-8 and a length of value past the end of the payload",
+                 "not_utf8", value[:6] + b"\xff" + value[7:at] + (FIELD_CAP).to_bytes(4, "big") + value[at + 4 :],
+                 API_KEY)
+
+
 def _add_refusals(document: Document) -> None:
     """Add what the decoder refuses and, where the encoder can be given it, what the encoder refuses too."""
     for title, values in (("api_key", KEY_VALUES), ("login", LOGIN_VALUES)):
@@ -253,7 +285,7 @@ def _add_refusals(document: Document) -> None:
     _add_refused(document, "login: a username that is not valid UTF-8", "not_utf8",
                  good.replace(b"made.up@", b"\xc3\x28de.up@"), LOGIN)
     at = 2 + 4 + len(NAME)
-    for name, part in (("password", LOGIN_VALUES["password"]), ("username", None), ("seed_record", None)):
+    for name in ("password", "username", "seed_record"):
         if good[at] != 1:
             raise AssertionError(f"no presence byte of {name} at {at}")
         _add_refused(document, f"login: presence byte 0x02 of {name}", "bad_presence_byte",
@@ -273,7 +305,8 @@ def _payload() -> Document:
         "version-payload",
         ["ADR 0051, amendment of 2026-12-23 (serialization of the version payload in 0.1), with its notes",
          "ADR 0051, amendment of 2026-12-24 (a login with no password), the additional cut",
-         "ADR 0051, amendment of 2026-12-30 (the kinds of a record and the edit of a record)"],
+         "ADR 0051, amendment of 2026-12-30 (the kinds of a record and the edit of a record)",
+         "ADR 0045, amendment of 2026-12-22 (byte layout of the TOTP seed record), items 1 to 3"],
         {
             "payload_version": "The payload version is not 1.",
             "item_type": "The item type is not 1, 3 or 9. The encoder refuses 9 as well: a canary takes no fields.",
@@ -283,6 +316,7 @@ def _payload() -> Document:
     )
     _add_accepted(document)
     _add_refusals(document)
+    _add_two_faults(document)
     document.not_made(
         "the empty username stored as absent and the empty name refused by a save, an edit and an import",
         "They are tests of the running core. The payload takes both forms.",
@@ -295,7 +329,8 @@ def _canary() -> Document:
     document = Document(
         "canary-item",
         ["ADR 0051, amendment of 2026-12-24 (the canary item of setup)",
-         "ADR 0051, amendment of 2026-12-30 (the kinds of a record and the edit of a record)"],
+         "ADR 0051, amendment of 2026-12-30 (the kinds of a record and the edit of a record)",
+         "ADR 0013, amendments of 2026-12-22 (byte layout of the value seal) and 2026-12-30 (the nonce of 24 bytes)"],
         {
             "payload_version": "The payload version is not 1.",
             "item_type": "The item type is not 1, 3 or 9.",
