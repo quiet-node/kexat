@@ -45,6 +45,9 @@ if [ "${#programs[@]}" -ne 1 ] || [ ! -x "${programs[0]}/cargo" ]; then
   stop "The pinned toolchain is not installed, or for more than one kind of machine."
 fi
 
+# The one value that ADR 0013 records for the build of SQLCipher: item 5 of its amendment on the SQLCipher pin, and the note that leaves out `dbstat`.
+sqlite_flags="-USQLITE_TEMP_STORE -DSQLITE_TEMP_STORE=3 -DSQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init -USQLITE_ENABLE_LOAD_EXTENSION -DSQLITE_OMIT_LOAD_EXTENSION -USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB"
+
 exec env -i \
   PATH="${programs[0]}:/usr/bin:/bin" \
   HOME="$HOME" \
@@ -52,5 +55,6 @@ exec env -i \
   RUSTUP_TOOLCHAIN="$toolchain" \
   CARGO_HOME="$cargo_home" \
   CARGO="${programs[0]}/cargo" \
+  LIBSQLITE3_FLAGS="$sqlite_flags" \
   CARGO_NET_OFFLINE="${CARGO_NET_OFFLINE:-false}" \
   "$@"
