@@ -312,7 +312,20 @@ mod hidden_type {
 
 // none | extern getentropy
 mod own_foreign_block {
-    unsafe extern "C" { fn getentropy(b: *mut u8, n: usize) -> i32; }
+    unsafe extern "C" {
+        pub(super) fn getentropy(b: *mut u8, n: usize) -> i32;
+        pub(super) static environ: *const u8;
+    }
+}
+
+// none | extern getentropy
+mod use_of_an_own_foreign_function {
+    pub fn f(b: &mut [u8]) -> i32 { unsafe { super::own_foreign_block::getentropy(b.as_mut_ptr(), b.len()) } }
+}
+
+// none | extern environ
+mod use_of_an_own_foreign_static {
+    pub fn f() -> *const u8 { unsafe { super::own_foreign_block::environ } }
 }
 
 // comparison | u8 as core::convert::Into<subtle::Choice>|Choice as core::convert::From<u8>

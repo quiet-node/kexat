@@ -5,7 +5,7 @@
 [[use]]
 name = "random bytes"
 crate = "kexat_crypto"
-functions = []
+functions = ["kexat_crypto::random::fill_random"]
 items = [
     'call getrandom::fill',
     'type getrandom::error::Error',
@@ -14,7 +14,7 @@ items = [
 [[use]]
 name = "key derivation"
 crate = "kexat_crypto"
-functions = []
+functions = ["kexat_crypto::keys::derive"]
 items = [
     'bound <hmac::Hmac<sha2::Sha256> as hkdf::hmac_impl::HmacImpl>',
     'call hkdf::GenericHkdf::<hmac::Hmac<sha2::Sha256>>::expand',
@@ -71,7 +71,7 @@ items = [
 [[use]]
 name = "seal"
 crate = "kexat_crypto"
-functions = []
+functions = ["kexat_crypto::seal::seal_with_nonce"]
 items = [
     'bound <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as aead::AeadCore>',
     'bound <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as crypto_common::KeySizeUser>',
@@ -99,7 +99,7 @@ items = [
 [[use]]
 name = "open"
 crate = "kexat_crypto"
-functions = []
+functions = ["kexat_crypto::seal::open_value"]
 items = [
     'bound <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as aead::AeadCore>',
     'bound <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as crypto_common::KeySizeUser>',
@@ -129,7 +129,7 @@ items = [
 [[use]]
 name = "wipe after a computation"
 crate = "kexat_crypto"
-functions = []
+functions = ["kexat_crypto::stack::run_and_wipe"]
 items = [
     'call <[u8] as zeroize::Zeroize>::zeroize',
     'call zeroize::stack::zeroize_stack::<4096>',
@@ -138,7 +138,7 @@ items = [
 [[use]]
 name = "wipe of a buffer"
 crate = "kexat_sys"
-functions = []
+functions = ["kexat_sys::secret::wipe"]
 items = [
     'call <[u8] as zeroize::Zeroize>::zeroize',
 ]

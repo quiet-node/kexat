@@ -129,6 +129,7 @@ impl<'tcx> Uses<'tcx> {
     /// A function with its type arguments. One of the toolchain or of Kexat reaches an outside package only through its arguments.
     fn call(&mut self, at: LocalDefId, id: DefId, args: ty::GenericArgsRef<'tcx>) {
         let tcx = self.tcx;
+        self.foreign(at, id);
         let callbacks = self.bounds(at, id, args);
         let mut packages = self.search_apart(args, callbacks).packages;
         if self.outside(id) { packages.insert(tcx.crate_name(id.krate).to_string()); }
@@ -214,7 +215,7 @@ impl<'tcx> Uses<'tcx> {
     fn signatures(&mut self) {
         let tcx = self.tcx;
         for id in tcx.iter_local_def_id() {
-            if let Some(block) = tcx.opt_local_parent(id) && tcx.def_kind(block) == DefKind::ForeignMod { self.foreign(block, id); }
+            if let Some(block) = tcx.opt_local_parent(id) { self.foreign(block, id.to_def_id()); }
             match tcx.def_kind(id) {
                 DefKind::Fn | DefKind::AssocFn | DefKind::Ctor(..) => {
                     let signature = tcx.fn_sig(id).instantiate_identity().skip_norm_wip().skip_binder();
@@ -240,13 +241,14 @@ impl<'tcx> Uses<'tcx> {
         }
     }
 
-    /// What an own `extern` block declares, a function of C most of all, under the name that the linker looks for.
-    fn foreign(&mut self, block: LocalDefId, id: LocalDefId) {
+    /// What an own `extern` block declares, a function of C most of all, under the name that the linker looks for. It counts where it is declared and wherever it is used.
+    fn foreign(&mut self, at: LocalDefId, id: DefId) {
+        if self.outside(id) || !self.tcx.is_foreign_item(id) { return; }
         let name = match self.tcx.def_kind(id) {
-            DefKind::Fn | DefKind::Static { .. } => self.tcx.symbol_name(ty::Instance::mono(self.tcx, id.to_def_id())).name.to_owned(),
-            _ => self.path(id.to_def_id()),
+            DefKind::Fn | DefKind::Static { .. } => self.tcx.symbol_name(ty::Instance::mono(self.tcx, id)).name.to_owned(),
+            _ => self.path(id),
         };
-        self.add(block, "extern", name, &BTreeSet::new());
+        self.add(at, "extern", name, &BTreeSet::new());
     }
 
     /// A listed type in a public signature leaves the crate.
@@ -403,7 +405,10 @@ impl<'thir, 'tcx: 'thir> ThirVisitor<'thir, 'tcx> for Body<'_, 'thir, 'tcx> {
                     self.uses.add(at, "constant", item, &packages);
                 }
             }
-            ExprKind::StaticRef { def_id, .. } | ExprKind::ThreadLocalRef(def_id) => self.uses.definition(at, "static", *def_id),
+            ExprKind::StaticRef { def_id, .. } | ExprKind::ThreadLocalRef(def_id) => {
+                self.uses.foreign(at, *def_id);
+                self.uses.definition(at, "static", *def_id);
+            }
             ExprKind::Adt(value) => {
                 let variant = value.adt_def.variant(value.variant_index);
                 self.uses.definition(at, "built", variant.def_id);
