@@ -28,7 +28,7 @@ Walk this list before opening a pull request that touches `docs/adr/` or that ne
 - SA section 14 and the affected section updated?
 - SEC updated, and SEC 11 if a claim changes, with TM synced?
 - TM rows, the risk register and (if a requirement changes) the PRD updated?
-- Does nothing that depends on the ADR merge before the ADR is Accepted?
+- Does nothing that depends on the ADR merge before the ADR is Accepted, apart from code for the five layouts that PD-186 names?
 
 ## Repository text (PD-58)
 
