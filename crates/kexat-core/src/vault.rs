@@ -9,7 +9,7 @@ use kexat_crypto::{
 };
 use kexat_files::{ApiKeyPayload, LoginPayload};
 use kexat_store::{
-    CreatedBy, NewRecord, NextVersion, OpenVault, Origin, Store, StoreError, StoredVersion,
+    CreatedBy, NewRecord, NextVersion, OpenVault, Origin, Place, Store, StoreError, StoredVersion,
     VaultRow,
 };
 use kexat_sys::SecretBuf;
@@ -93,6 +93,8 @@ pub struct Vault {
     vault_id: VaultId,
     key_epoch: KeyEpoch,
     master_key: SecretBuf,
+    /// After `store`, because the fields are dropped in this order (see [`OpenVault::place`]).
+    place: Place,
 }
 
 impl Vault {
@@ -141,7 +143,39 @@ impl Vault {
             vault_id,
             key_epoch,
             master_key: opened.master_key,
+            place: opened.place,
         })
+    }
+
+    /// Ends the work with a vault in the normal way: all saves go from the write-ahead log into the
+    /// database file. A vault that is dropped instead leaves its files as they are and loses no save.
+    /// Drop it when it is not in its place any more ([`Vault::is_in_place`]) or after
+    /// [`VaultError::Damaged`], so that nothing more is written.
+    ///
+    /// # Errors
+    ///
+    /// An error of the storage. The saves are then still in the log.
+    pub fn close(self) -> Result<(), VaultError> {
+        Ok(self.store.close()?)
+    }
+
+    /// Whether the vault on the disk is still the one that is open here: `data`, `CURRENT`, the
+    /// folder of the generation, the key file, the database and its write-ahead log are at their paths
+    /// and are the entries that this open, or the open at the end of [`Vault::create`], found there. A
+    /// save goes into the open files, also when somebody has deleted or replaced them, so a caller
+    /// asks after each save and before it says that the value is saved. After `false`, drop this vault
+    /// before a new open.
+    ///
+    /// What it does not show:
+    /// - a change after the look, however short the time is until the answer;
+    /// - entries that were swapped and were back at their paths before the look;
+    /// - an entry whose content somebody has changed in place.
+    ///
+    /// The database is looked up before SQLite opens the same path, and the log after that. When
+    /// somebody swaps the database in between and leaves it so, the answer is `false`.
+    #[must_use]
+    pub fn is_in_place(&self) -> bool {
+        self.place.is_unchanged()
     }
 
     /// Saves a new record as its version 1. `Ok` means that it is on the disk.

@@ -6,7 +6,7 @@
 use std::{
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, ErrorKind, Read, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
 
@@ -29,14 +29,10 @@ const CURRENT: &str = "CURRENT";
 const NEXT_CURRENT: &str = "CURRENT.tmp";
 const KEY_FILE: &str = "vault.key";
 const DATABASE: &str = "vault.db";
+/// The write-ahead log of SQLite, which holds the newest changes until a close.
+const LOG: &str = "vault.db-wal";
 /// All that a setup can leave in a generation: the last three are files of SQLite.
-const GENERATION_FILES: [&str; 5] = [
-    KEY_FILE,
-    DATABASE,
-    "vault.db-journal",
-    "vault.db-wal",
-    "vault.db-shm",
-];
+const GENERATION_FILES: [&str; 5] = [KEY_FILE, DATABASE, "vault.db-journal", LOG, "vault.db-shm"];
 
 /// One byte more than a good file has, so that a longer one is noticed without reading it all.
 const CURRENT_READ: usize = LONGEST_GENERATION_NAME + 1;
@@ -48,6 +44,28 @@ pub struct OpenVault {
     pub store: Store,
     /// The master key as the key file holds it, 32 bytes.
     pub master_key: SecretBuf,
+    /// Where its files lie. Drop it after the store: SQLite loses its locks on a file when another
+    /// handle to that file closes.
+    pub place: Place,
+}
+
+/// The files and folders of an open vault: `data`, `CURRENT`, the folder of the generation, the key
+/// file, the database and its write-ahead log. Each one stays open, so the system cannot give its
+/// number to a new entry.
+pub struct Place(Vec<(PathBuf, File)>);
+
+impl Place {
+    /// Whether each path still names the entry that was opened there. A link counts as another
+    /// entry, and a failed look as no.
+    #[must_use]
+    pub fn is_unchanged(&self) -> bool {
+        self.0.iter().all(|(path, opened)| {
+            let (Ok(now), Ok(opened)) = (path.symlink_metadata(), opened.metadata()) else {
+                return false;
+            };
+            (now.dev(), now.ino()) == (opened.dev(), opened.ino())
+        })
+    }
 }
 
 /// Makes a new vault in `folder`, an absolute path to a folder of the caller. `Ok` means that the
@@ -156,11 +174,12 @@ where
         _ => StoreError::Storage,
     })?;
     let data = folder.join(DATA);
-    open_private(&data, PrivateKind::Folder).map_err(|check| match check {
+    let data_folder = open_private(&data, PrivateKind::Folder).map_err(|check| match check {
         NotPrivate::Missing => StoreError::NotFound,
         _ => StoreError::DataMissing(0),
     })?;
-    let current = private(&data.join(CURRENT), PrivateKind::File)?;
+    let current_path = data.join(CURRENT);
+    let current = private(&current_path, PrivateKind::File)?;
     let mut name = [0; CURRENT_READ];
     let name = read(&current, &mut name).map_err(|_| StoreError::DataMissing(0))?;
     let number = parse_generation_name(name).map_err(|_| StoreError::DataMissing(0))?;
@@ -169,7 +188,10 @@ where
     File::open(folder)
         .and_then(|folder| folder.sync_all())
         .map_err(storage)?;
-    open_generation(&data.join(generation_name(number)), derive)
+    let mut vault = open_generation(&data.join(generation_name(number)), derive)?;
+    let entries = [(data, data_folder), (current_path, current)];
+    vault.place.0.extend(entries);
+    Ok(vault)
 }
 
 /// Opens one generation from the disk: the key file, then the database with the key derived from
@@ -182,15 +204,28 @@ fn open_generation<D>(generation: &Path, derive: D) -> Result<OpenVault, StoreEr
 where
     D: Fn(&SecretBuf, VaultId) -> Result<SecretBuf, StoreError>,
 {
-    private(generation, PrivateKind::Folder)?;
-    let (vault_id, master_key) = read_key_file(&generation.join(KEY_FILE))?;
+    let folder = private(generation, PrivateKind::Folder)?;
+    let key_path = generation.join(KEY_FILE);
+    let (key_file, vault_id, master_key) = read_key_file(&key_path)?;
     let path = generation.join(DATABASE);
-    private(&path, PrivateKind::File)?;
+    let database = private(&path, PrivateKind::File)?;
     let store = Store::open(Database::open(&path, &derive(&master_key, vault_id)?)?)?;
     if store.vault()?.vault_id != vault_id {
         return Err(StoreError::DataMissing(12));
     }
-    Ok(OpenVault { store, master_key })
+    // The first read has made it, if it was not there.
+    let log_path = generation.join(LOG);
+    let log = private(&log_path, PrivateKind::File)?;
+    Ok(OpenVault {
+        store,
+        master_key,
+        place: Place(vec![
+            (generation.to_owned(), folder),
+            (key_path, key_file),
+            (path, database),
+            (log_path, log),
+        ]),
+    })
 }
 
 /// The bytes of a key file, in a buffer that is wiped.
@@ -217,14 +252,14 @@ fn encode_key_file(vault_id: VaultId, master_key: &SecretBuf) -> Result<SecretBu
     Ok(bytes)
 }
 
-/// Reads the vault id and the master key of a key file. The bytes are only ever in buffers that are
+/// Opens a key file and reads the vault id and the master key. The bytes are only ever in buffers that are
 /// wiped.
 ///
 /// # Errors
 ///
 /// [`StoreError::DataMissing`] with the number that ADR 0060 ("State detail") gives the first check
 /// that fails, [`StoreError::Storage`] when there is no buffer.
-fn read_key_file(path: &Path) -> Result<(VaultId, SecretBuf), StoreError> {
+fn read_key_file(path: &Path) -> Result<(File, VaultId, SecretBuf), StoreError> {
     let file = open_private(path, PrivateKind::File).map_err(|check| {
         StoreError::DataMissing(match check {
             NotPrivate::Missing => 0,
@@ -250,7 +285,8 @@ fn read_key_file(path: &Path) -> Result<(VaultId, SecretBuf), StoreError> {
     let from_file = key_file.master_key.expose();
     let mut master_key = SecretBuf::new(from_file.len()).map_err(|_| StoreError::Storage)?;
     master_key.expose_mut().copy_from_slice(from_file);
-    Ok((key_file.vault_id, master_key))
+    let vault_id = key_file.vault_id;
+    Ok((file, vault_id, master_key))
 }
 
 /// Reads until the file ends or the buffer is full, straight into the buffer, so that no copy of a

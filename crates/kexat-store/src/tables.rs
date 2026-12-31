@@ -543,7 +543,8 @@ impl Store {
         page(found, limit, stored_version)
     }
 
-    /// Close the database.
+    /// Close the database and move its write-ahead log into the file. A store that is dropped instead
+    /// leaves both as they are, and the next open finds the same records.
     ///
     /// # Errors
     /// [`StoreError::Storage`] when the system refuses the last write.

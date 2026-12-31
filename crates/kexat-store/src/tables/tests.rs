@@ -412,6 +412,31 @@ fn a_refused_record_leaves_nothing() {
     store.add(&record(2)).unwrap();
 }
 
+/// The schema of another build, or one that nobody knows, whose log holds changes, as after a kill.
+#[test]
+fn a_refused_schema_leaves_the_file_and_the_log_as_they_are() {
+    for (change, reason) in [
+        (
+            "UPDATE sqlite_schema
+            SET sql = replace(sql, 'schema_version = 1', 'schema_version = 2')
+            WHERE name = 'vault'",
+            StoreError::UnknownFormat,
+        ),
+        ("CREATE TABLE another (value)", StoreError::Damaged),
+    ] {
+        let place = Place::new();
+        place.create().close().unwrap();
+        let database = open_loose(&place);
+        database.read(|db| db.execute_batch(change)).unwrap();
+        drop(database);
+        let files = ["test.db", "test.db-wal"].map(|name| place.0.join(name));
+        let before = files.each_ref().map(|file| fs::read(file).unwrap());
+        assert!(before.iter().all(|content| !content.is_empty()));
+        assert_eq!(place.open().err(), Some(reason));
+        assert!(before == files.map(|file| fs::read(file).unwrap()));
+    }
+}
+
 #[test]
 fn a_failed_commit_is_an_error_and_leaves_the_old_state() {
     let place = Place::new();
@@ -917,9 +942,15 @@ fn nothing_is_queried_before_the_comparison_of_the_schema() {
     }
 }
 
+/// SQLite itself refuses a row whose type, name or table differs from its text, except in the case of
+/// the letters. So only the case differs here, and the refusal comes from the comparison.
 #[test]
 fn each_column_of_the_schema_is_compared() {
-    for change in ["type = 'view'", "name = 'another'", "tbl_name = 'vault'"] {
+    for change in [
+        "type = 'TRIGGER'",
+        "name = 'ITEM_NO_DELETE'",
+        "tbl_name = 'ITEM'",
+    ] {
         let sql = format!("UPDATE sqlite_schema SET {change} WHERE name = 'item_no_delete'");
         let refused = Store::open(open_changed(&sql).unwrap()).err();
         assert_eq!(refused, Some(StoreError::Damaged), "{change}");

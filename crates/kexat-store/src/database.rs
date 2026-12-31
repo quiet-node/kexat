@@ -98,7 +98,9 @@ impl Database {
             | OpenFlags::SQLITE_OPEN_NOFOLLOW;
         let connection = Connection::open_with_flags(path, flags).map_err(|e| failure(&e))?;
         give_key(&connection, key, &BUILD)?;
-        // The last close moves the write-ahead log into the file. A refused open must not.
+        // SQLite moves the write-ahead log into the file at the last close, without a check of its
+        // pages. Only `close` allows that. A connection that is dropped, because the vault is refused
+        // or a page is damaged, leaves both files as they are, and the next open reads the log.
         set_switch(
             &connection,
             DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
@@ -108,11 +110,6 @@ impl Database {
         let first = connection.query_one("SELECT count(*) FROM sqlite_schema", (), |_| Ok(()));
         intact(&connection)?;
         first.map_err(|e| failure(&e))?;
-        set_switch(
-            &connection,
-            DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
-            false,
-        )?;
         Ok(Self(RefCell::new(Some(connection))))
     }
 
@@ -150,6 +147,11 @@ impl Database {
     /// Close the database. The write-ahead log goes into the file.
     pub(crate) fn close(self) -> Result<(), StoreError> {
         let connection = self.0.into_inner().ok_or(StoreError::Damaged)?;
+        set_switch(
+            &connection,
+            DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+            false,
+        )?;
         connection.close().map_err(|(_, e)| failure(&e))
     }
 }

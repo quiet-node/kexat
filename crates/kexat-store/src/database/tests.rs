@@ -448,6 +448,51 @@ fn a_damaged_later_page_is_never_half_an_answer() {
     assert!(database.0.borrow().is_none());
 }
 
+/// The newest page is damaged in the log while the database is open. The older one in the file is good
+/// and has to stay, and the next open goes back to it.
+#[test]
+fn a_page_that_is_damaged_in_the_log_never_replaces_the_good_one() {
+    let place = Place::new("log-page");
+    let mut database = place.create();
+    save(&mut database, "first");
+    database.close().unwrap();
+    let mut database = place.open().unwrap();
+    save(&mut database, "second");
+    let file = fs::read(place.file()).unwrap();
+    let log = place.0.join("vault.db-wal");
+    let mut content = fs::read(&log).unwrap();
+    // The log starts with 32 bytes and each page in it with 24. In place, so that SQLite sees it.
+    content[32 + 24 + 2000] ^= 1;
+    fs::write(&log, &content).unwrap();
+    // SQLite reads the page again only when it keeps none.
+    database
+        .read(|db| db.execute_batch("PRAGMA shrink_memory"))
+        .unwrap();
+
+    assert_eq!(saved(&database), Err(StoreError::Damaged));
+    drop(database);
+    assert_eq!(fs::read(place.file()).unwrap(), file);
+    assert_eq!(fs::read(&log).unwrap(), content);
+    assert_eq!(saved(&place.open().unwrap()).unwrap(), ["first"]);
+}
+
+#[test]
+fn a_dropped_database_keeps_every_save_in_its_log() {
+    let place = Place::new("dropped");
+    let mut database = place.create();
+    save(&mut database, "first");
+    drop(database);
+    let mut database = place.open().unwrap();
+    save(&mut database, "second");
+    drop(database);
+    let database = place.open().unwrap();
+    assert_eq!(saved(&database).unwrap(), ["first", "second"]);
+    // A close moves them into the file.
+    database.close().unwrap();
+    assert!(!place.0.join("vault.db-wal").exists());
+    assert_eq!(saved(&place.open().unwrap()).unwrap(), ["first", "second"]);
+}
+
 #[test]
 fn only_an_absolute_path_is_opened() {
     start().unwrap();

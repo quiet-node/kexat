@@ -82,7 +82,7 @@ jobs:
           # The test then runs in this process and not in one of its own.
           export KEXAT_TEST_ALONE=1
           program() {
-            bash .github/scripts/start_cargo.sh cargo test --locked --no-run --message-format json "$@" -p kexat-store --lib | jq -r 'select(.executable and .target.name == "kexat_store") | .executable'
+            bash .github/scripts/start_cargo.sh cargo test --locked --no-run --message-format json-render-diagnostics "$@" -p kexat-store --lib | jq -r 'select(.executable and .target.name == "kexat_store") | .executable'
           }
           for build in dev release; do
             test=$(program --profile "$build")

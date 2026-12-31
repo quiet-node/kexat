@@ -2,6 +2,7 @@ use std::{
     collections::BTreeSet,
     env, fs,
     io::{self, BufRead, BufReader, Write},
+    os::unix::fs::symlink,
     path::{Path, PathBuf},
     process::{self, Command, Stdio},
     thread,
@@ -464,6 +465,75 @@ fn a_generated_password_is_saved_and_a_new_one_replaces_it() {
 }
 
 /// `kexatd` hands the vault to the thread that owns it.
+fn copy(from: &Path, to: &Path) {
+    if from.is_file() {
+        fs::copy(from, to).unwrap();
+        return;
+    }
+    fs::create_dir(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let name = entry.unwrap().file_name();
+        copy(&from.join(&name), &to.join(&name));
+    }
+}
+
+fn remove(path: &Path) {
+    if path.is_file() {
+        fs::remove_file(path).unwrap();
+    } else {
+        fs::remove_dir_all(path).unwrap();
+    }
+}
+
+#[test]
+fn an_open_vault_sees_that_one_of_its_entries_is_gone_or_another_one() {
+    let place = Place::new("in-place");
+    let mut vault = Vault::create(&place.0).unwrap();
+    add(&mut vault, "mail", "", "first").unwrap();
+    assert!(vault.is_in_place());
+    vault.close().unwrap();
+    let vault = Vault::open(&place.0).unwrap();
+
+    let aside = place.0.join("aside");
+    for entry in [
+        "data",
+        "data/CURRENT",
+        "data/g1",
+        "data/g1/vault.key",
+        "data/g1/vault.db",
+        "data/g1/vault.db-wal",
+    ] {
+        let path = place.0.join(entry);
+        fs::rename(&path, &aside).unwrap();
+        assert!(!vault.is_in_place(), "{entry} is gone");
+        copy(&aside, &path);
+        assert!(!vault.is_in_place(), "{entry} is a copy");
+        remove(&path);
+        symlink(&aside, &path).unwrap();
+        assert!(!vault.is_in_place(), "{entry} is a link");
+        fs::remove_file(&path).unwrap();
+        fs::rename(&aside, &path).unwrap();
+        assert!(vault.is_in_place(), "{entry} is back");
+    }
+}
+
+/// The save itself ends well, because SQLite writes into the files that it has open.
+#[test]
+fn a_save_after_the_vault_was_deleted_does_not_count() {
+    let place = Place::new("deleted");
+    let data = place.0.join("data");
+    let mut deleted = Vault::create(&place.0).unwrap();
+    fs::remove_dir_all(&data).unwrap();
+    add(&mut deleted, "mail", "", "lost").unwrap();
+    assert!(!deleted.is_in_place());
+
+    let new = Vault::create(&place.0).unwrap();
+    assert!(new.is_in_place());
+    assert!(!deleted.is_in_place());
+    drop(deleted);
+    assert!(new.is_in_place());
+}
+
 #[test]
 fn a_vault_can_go_to_another_thread() {
     fn send<T: Send>() {}

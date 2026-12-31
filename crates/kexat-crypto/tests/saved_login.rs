@@ -54,6 +54,7 @@ fn save() -> Vault {
         name: NAME,
         password: Some(BorrowedSecret::new(PASSWORD)),
         username: Some(USERNAME),
+        seed: None,
     };
     let mut sealed = vec![0; login.encoded_length().unwrap().strict_add(SEAL_OVERHEAD)];
     let buffer = plaintext_part(&mut sealed).unwrap();
