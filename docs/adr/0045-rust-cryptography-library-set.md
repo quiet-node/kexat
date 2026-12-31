@@ -923,7 +923,7 @@ The table is for `aarch64-apple-darwin`. "Key or secret" is the mark of item 6 o
 
 **Status.**
 
-Accepted 2026-12-31 by the CTO session (PRD PD-112, PD-144); the ADR 0008 amendment of 2026-12-30 on access control lists says on what basis. It adds two rows to the list of the amendment of 2026-12-27. The rows allow nothing before the part of that amendment that holds the list is accepted, nor before the lint exception of `kexat-sys` is settled (ticket #653). It changes no version, no feature and no allowlist entry of `libc`.
+Accepted 2026-12-31 by the CTO session (PRD PD-112, PD-144); the ADR 0008 amendment of 2026-12-30 on access control lists says on what basis. It adds two rows to the list of the amendment of 2026-12-27. For `kexat-sys` that list is accepted (item 8 of the amendment on admission in groups). The rows allow nothing before the lint exception of `kexat-sys` is settled (ticket #653). It changes no version, no feature and no allowlist entry of `libc`.
 
 **Context and problem.**
 
