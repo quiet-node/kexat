@@ -1,5 +1,6 @@
 //! The types that the other Kexat crates share: the identifiers, the kind of a record, the key epoch
 //! and the version number. Each checks its value when it is made, so a value that exists is valid.
+//! [`BorrowedSecret`] checks nothing: it keeps secret bytes out of printed text.
 
 #![forbid(unsafe_code)]
 
@@ -163,6 +164,65 @@ counter! {
     VersionNumber
 }
 
+/// Secret bytes that belong to someone else, lent for reading.
+///
+/// A plain `&[u8]` can be printed, so a value that holds one prints the secret as soon as it derives
+/// `Debug`. This type has no `Debug` and no `Display`, so such a value does not compile (AGENTS.md
+/// section 7.2). It has no `Clone` and no `PartialEq` either. Secrets are compared in constant time,
+/// which needs a package that this crate does not have, so the compare lives in `kexat-crypto`.
+///
+/// The type wipes nothing: that is the duty of the owner of the bytes.
+///
+/// Each example that must not compile stands after one that differs in one place and compiles.
+///
+/// ```
+/// let secret = kexat_types::BorrowedSecret::new(b"made up");
+/// format!("{:?}", secret.expose().len());
+/// ```
+/// ```compile_fail,E0277
+/// let secret = kexat_types::BorrowedSecret::new(b"made up");
+/// format!("{:?}", secret);
+/// ```
+/// ```
+/// let secret = kexat_types::BorrowedSecret::new(b"made up");
+/// format!("{}", secret.expose().len());
+/// ```
+/// ```compile_fail,E0277
+/// let secret = kexat_types::BorrowedSecret::new(b"made up");
+/// format!("{}", secret);
+/// ```
+/// ```
+/// let secret = kexat_types::BorrowedSecret::new(b"made up");
+/// assert!(secret.expose().len() == secret.expose().len());
+/// ```
+/// ```compile_fail,E0369
+/// let secret = kexat_types::BorrowedSecret::new(b"made up");
+/// assert!(secret == secret);
+/// ```
+/// ```
+/// fn needs_clone<T: Clone>() {}
+/// needs_clone::<kexat_types::KeyEpoch>();
+/// ```
+/// ```compile_fail,E0277
+/// fn needs_clone<T: Clone>() {}
+/// needs_clone::<kexat_types::BorrowedSecret<'static>>();
+/// ```
+pub struct BorrowedSecret<'a>(&'a [u8]);
+
+impl<'a> BorrowedSecret<'a> {
+    /// Marks the bytes as a secret.
+    #[must_use]
+    pub const fn new(bytes: &'a [u8]) -> Self {
+        Self(bytes)
+    }
+
+    /// Lends the bytes. Whoever takes them neither prints them nor keeps a copy.
+    #[must_use]
+    pub const fn expose(&self) -> &'a [u8] {
+        self.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::any::TypeId;
@@ -252,5 +312,16 @@ mod tests {
             VersionNumber::get,
             VersionNumber::next,
         );
+    }
+
+    /// Bytes that are no text show that nothing is converted on the way.
+    #[test]
+    fn a_borrowed_secret_lends_the_same_bytes() {
+        let made_up = [0x00, 0xFF, 0x80, 0x0A];
+        assert!(std::ptr::eq(
+            BorrowedSecret::new(&made_up).expose(),
+            &raw const made_up[..]
+        ));
+        assert!(BorrowedSecret::new(&[]).expose().is_empty());
     }
 }
