@@ -1,0 +1,12 @@
+#!/bin/bash
+# VERSION MODE
+d=$(cd "$(dirname "$0")" && pwd -P)/kexatd; v=$HOME/kexat-demo
+up() { [ -e "$v/pid" ] && kill -0 "$(cat "$v/pid")" 2>/dev/null; }
+other() { [ "$(cat "$v/build")" = VERSION ] || { echo "kexatd is another build" >&2; exit 19; }; }
+go() { mkdir -p "$v"; [ -p "$v/f" ] || mkfifo "$v/f"; (exec -a "$d" /bin/cat <>"$v/f") >/dev/null 2>&1 & echo $! >"$v/pid"; echo VERSION >"$v/build"; }
+case $1 in
+ setup) [ MODE = bad ] && { echo "macOS blocked it" >&2; exit 1; }; [ -e "$v/data" ] && exit 1; mkdir -p "$v/data"; go;;
+ start) [ MODE = noopen ] && [[ $v != */try/* ]] && { echo "vault not opened" >&2; exit 1; }; if up; then other; else go; fi;;
+ list) up || exit 20; other; cat "$v"/data/* 2>/dev/null; exit 0;;
+ stop) up || exit 20; other; kill "$(cat "$v/pid")"; rm "$v/pid";;
+esac

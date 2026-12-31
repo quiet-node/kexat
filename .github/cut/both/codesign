@@ -1,0 +1,4 @@
+#!/bin/sh
+for f; do last=$f; done
+[ -f "$last" ] && [ "$5" != "" ] && echo "# $(printf "%s" "$*" | cksum)" >> "$last"
+exit 0

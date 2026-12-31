@@ -1,0 +1,21 @@
+# On a branch of its own that never merges: ends install.sh before each of its commands.
+name: Cut the installer
+on:
+  push:
+    branches: [chore/667-cut-installer]
+permissions:
+  contents: read
+cache-mode: none
+jobs:
+  cut:
+    strategy:
+      fail-fast: false
+      matrix:
+        label: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.label }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: git log -1 --format=%H -- install.sh && shasum -a 256 install.sh && bash .github/cut/cut.sh install.sh "$HOME/c" 12

@@ -1,0 +1,5 @@
+#!/bin/bash
+# shlock -f FILE -p PID, as the manual describes it
+f=$2; p=$4; t=$f.$$; echo "$p" >"$t"
+for i in 1 2; do ln "$t" "$f" 2>/dev/null && { rm "$t"; exit 0; }; kill -0 "$(cat "$f")" 2>/dev/null && break; rm -f "$f"; done
+rm "$t"; exit 1
