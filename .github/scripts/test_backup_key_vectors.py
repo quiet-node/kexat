@@ -10,7 +10,7 @@ The value stays UNVERIFIED until a run of the spike F5/SP-6 confirms it.
 This code is a cross-check of public test values only. It is not constant-time and must never be
 given a real recovery key: it takes the five synthetic keys below and no other.
 
-Run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+Run: python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
 """
 import hashlib
 import hmac
