@@ -15,7 +15,7 @@
     "stored": "02c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf050ea10e08ec02fe7cb5eadf9dd9c114"
    },
    {
-    "name": "inputs of a seal of 1300 bytes that are not zero",
+    "name": "inputs of a seal of 1300 bytes, no two blocks of 64 equal",
     "refused_changes": 141,
     "size": 1341,
     "sha256": "635616900c37bf5920d9b6442d35bae8a49b494e25eb995e5af5d07e2f02576f"

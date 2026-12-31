@@ -66,7 +66,7 @@
    "stored_size": 41
   },
   {
-   "name": "inputs of a seal of 1300 bytes that are not zero",
+   "name": "inputs of a seal of 1300 bytes, no two blocks of 64 equal",
    "inputs": {
     "key": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
     "nonce": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
@@ -219,7 +219,7 @@
   },
   {
    "name": "a changed identifier, nonce, ciphertext or tag, a form with a byte less or more",
-   "reason": "This program has no cipher. libsodium refuses each of these changes of the stored bytes in `../known-answers/seals.json`, where `refused_changes` counts them."
+   "reason": "This program has no cipher. The run that made `../known-answers/seals.json` changed the key, the associated data with its identifiers and epoch, and the stored bytes. libsodium refused each change, and `refused_changes` counts them. In a stored form of more than 1024 bytes only the first and the last byte of the ciphertext were changed."
   }
  ]
 }

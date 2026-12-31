@@ -134,7 +134,7 @@
   },
   {
    "name": "a changed vault id, epoch, nonce, ciphertext or tag",
-   "reason": "This program has no cipher. libsodium refuses each of these changes of the stored bytes in `../known-answers/seals.json`, where `refused_changes` counts them."
+   "reason": "This program has no cipher. The run that made `../known-answers/seals.json` changed the key, the associated data with its identifiers and epoch, and the stored bytes. libsodium refused each change, and `refused_changes` counts them. In a stored form of more than 1024 bytes only the first and the last byte of the ciphertext were changed."
   }
  ]
 }
