@@ -1,11 +1,11 @@
-//! Checks the payload of a login against `Vectors/0.1/version-payload.txt`, which a second
+//! Checks the payloads of a login and an API key against `Vectors/0.1/version-payload.txt`, which a second
 //! implementation made from the text of ADR 0051.
 
 use kexat_types::{BorrowedSecret, RecordKind};
 use kexat_wire::DecodeError;
 
 use super::unhex;
-use crate::{LoginPayload, PayloadError};
+use crate::{ApiKeyPayload, LoginPayload, PayloadError, SeedRecordError};
 
 const VECTORS: &str = include_str!("../../../../Vectors/0.1/version-payload.txt");
 
@@ -14,11 +14,9 @@ const VECTORS: &str = include_str!("../../../../Vectors/0.1/version-payload.txt"
 enum Kind {
     Accepted,
     Refused,
-    /// Values that a login cannot hold. There are no bytes to read.
+    /// Values that neither payload can hold. There are no bytes to read.
     Unwritable,
-    /// A payload with an authenticator seed, which this crate does not read yet.
-    WithSeed,
-    /// A payload in a row that is no login.
+    /// A payload in the row of a canary, a type that this version of Kexat does not have.
     OtherRow,
 }
 
@@ -27,7 +25,7 @@ fn optional(cell: &str) -> Option<Vec<u8>> {
     (cell != "-").then(|| unhex(cell))
 }
 
-/// Checks one line. A failure names the case and prints no payload.
+/// Checks one line.
 fn check(line: &str) -> Kind {
     let columns: Vec<&str> = line.split('\t').collect();
     let [
@@ -46,56 +44,57 @@ fn check(line: &str) -> Kind {
     else {
         panic!("a line with {} columns, not eleven", columns.len());
     };
-    if row != "3" {
-        // `RecordKind` has no canary, the type 9. In the row of an API key nothing is read as a login,
-        // and no field after the kind is looked at.
-        assert!(["1", "9"].contains(&row), "{case}");
-        if row == "1" && bytes != "-" {
-            let bytes = unhex(bytes);
-            let error = match bytes[..] {
-                [] | [1] => PayloadError::Field(DecodeError::UnexpectedEnd),
-                [1, _, ..] => PayloadError::WrongKind,
-                _ => PayloadError::UnknownVersion,
-            };
-            let read = LoginPayload::decode(RecordKind::ApiKey, &BorrowedSecret::new(&bytes));
-            assert_eq!(read.err(), Some(error), "{case}");
-        }
-        return Kind::OtherRow;
-    }
+    let row = match row {
+        "1" => RecordKind::ApiKey,
+        "3" => RecordKind::Login,
+        "9" => return Kind::OtherRow,
+        _ => panic!("a row that this test does not know: {row}"),
+    };
     if bytes == "-" {
-        // A `LoginPayload` has no kind and no seed.
+        // The type of a payload gives its kind.
         assert!(["item_type", "other_row_type"].contains(&result), "{case}");
-        assert_ne!(kind, "3", "{case}");
+        assert_ne!(kind, row.number().to_string(), "{case}");
         return Kind::Unwritable;
     }
     let bytes = unhex(bytes);
-    let read = LoginPayload::decode(RecordKind::Login, &BorrowedSecret::new(&bytes));
-    let error = match result {
-        "ok" => {
-            assert_eq!((version, kind, value), ("1", "3", "?"), "{case}");
-            let (password, username) = (optional(password), optional(username));
-            if let Some(seed) = optional(seed) {
-                assert!(bytes.ends_with(&seed), "{case}");
-                assert_eq!(read.err(), Some(PayloadError::HasSeed), "{case}");
-                return Kind::WithSeed;
+    let input = BorrowedSecret::new(&bytes);
+    let login = LoginPayload::decode(row, &input);
+    let api_key = ApiKeyPayload::decode(row, &input);
+    if result == "ok" {
+        assert_eq!((version, kind), ("1", &*row.number().to_string()), "{case}");
+        let mut written = Vec::new();
+        match row {
+            RecordKind::ApiKey => {
+                assert_eq!((password, username, seed), ("?", "?", "?"), "{case}");
+                assert_eq!(login.err(), Some(PayloadError::WrongKind), "{case}");
+                let read = api_key.ok().unwrap();
+                assert!(read.name.as_bytes() == unhex(name), "{case}");
+                assert!(read.value.expose() == unhex(value), "{case}");
+                written.resize(read.encoded_length().unwrap(), 0);
+                read.encode(&mut written).unwrap();
             }
-            let read = read.ok().unwrap();
-            assert!(read.name.as_bytes() == unhex(name), "{case}");
-            let read_password = read.password.as_ref().map(|it| it.expose());
-            assert!(read_password == password.as_deref(), "{case}");
-            assert!(
-                read.username.map(str::as_bytes) == username.as_deref(),
-                "{case}"
-            );
-            let mut written = vec![0; read.encoded_length().unwrap()];
-            read.encode(&mut written).unwrap();
-            assert!(written == bytes, "{case}");
-            return Kind::Accepted;
+            RecordKind::Login => {
+                assert_eq!(value, "?", "{case}");
+                assert_eq!(api_key.err(), Some(PayloadError::WrongKind), "{case}");
+                let read = login.ok().unwrap();
+                assert!(read.name.as_bytes() == unhex(name), "{case}");
+                let read_password = read.password.as_ref().map(|it| it.expose());
+                assert!(read_password == optional(password).as_deref(), "{case}");
+                let read_username = read.username.map(str::as_bytes);
+                assert!(read_username == optional(username).as_deref(), "{case}");
+                assert_eq!(read.seed.is_some(), seed != "-", "{case}");
+                if let Some(seed) = optional(seed) {
+                    assert!(bytes.ends_with(&seed), "{case}");
+                }
+                written.resize(read.encoded_length().unwrap(), 0);
+                read.encode(&mut written).unwrap();
+            }
         }
-        "seed_record_form" => {
-            assert_eq!(read.err(), Some(PayloadError::HasSeed), "{case}");
-            return Kind::WithSeed;
-        }
+        assert!(written == bytes, "{case}");
+        return Kind::Accepted;
+    }
+    let error = match result {
+        "seed_record_form" => PayloadError::SeedRecord(SeedRecordError::UnknownVersion),
         "payload_version" => PayloadError::UnknownVersion,
         "item_type" | "other_row_type" => PayloadError::WrongKind,
         "truncated" => PayloadError::Field(DecodeError::UnexpectedEnd),
@@ -107,7 +106,11 @@ fn check(line: &str) -> Kind {
         "trailing_bytes" => PayloadError::Field(DecodeError::TrailingBytes),
         _ => panic!("a result that this test does not know: {result}"),
     };
-    assert_eq!(read.err(), Some(error), "{case}");
+    let refused = match row {
+        RecordKind::ApiKey => api_key.err(),
+        RecordKind::Login => login.err(),
+    };
+    assert_eq!(refused, Some(error), "{case}");
     Kind::Refused
 }
 
@@ -132,10 +135,9 @@ fn the_vectors_of_the_payload_hold() {
             count(Kind::Accepted),
             count(Kind::Refused),
             count(Kind::Unwritable),
-            count(Kind::WithSeed),
             count(Kind::OtherRow),
         ],
-        [4, 54, 9, 10, 51]
+        [15, 90, 18, 5]
     );
 }
 
