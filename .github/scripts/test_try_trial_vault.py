@@ -98,8 +98,22 @@ class Store:
             self.save()
 
 
+def clear(path):
+    """Removes what a killed `setup` left. A link goes, and never what it leads to."""
+    if os.path.islink(path):
+        if FAULT != "setup writes through a link":
+            os.unlink(path)
+    elif os.path.isdir(path):
+        import shutil
+
+        shutil.rmtree(path)
+
+
 def create():
-    data = DATA if os.path.isdir(DATA) else DATA + ".new"
+    data = DATA
+    if not os.path.isdir(DATA):
+        data = DATA + ".new"
+        clear(data)
     os.makedirs(data + "/g1", exist_ok=True)
     key = os.urandom(32)
     write(data + "/g1/vault.key", key + hashlib.sha256(key).digest())
@@ -110,6 +124,8 @@ def create():
     write(data + "/CURRENT", b"g1")
     if data != DATA:
         os.rename(data, DATA)
+    if FAULT == "data.new stays":
+        os.makedirs(DATA + ".new", exist_ok=True)
 
 
 def open_store():
@@ -119,14 +135,17 @@ def open_store():
         if FAULT == "damaged vault set up anew":
             create()
             return Store()
-        if FAULT == "damaged vault renamed" and os.path.exists(DATA):
+        database = DATA + "/g1/vault.db"
+        if FAULT == "damaged vault renamed" and os.path.exists(database):
+            os.rename(database, database + ".bad")
+        if FAULT == "damaged vault moved away" and os.path.exists(DATA):
             os.rename(DATA, DATA + ".bad")
         return None
 
 
 def answer(store, command, *values):
     if store is None:
-        raise Refused(CLOSED, 7)
+        raise Refused(CLOSED, 18)
     if command == "add":
         name, username, password = values
         ident = os.urandom(16).hex()
@@ -201,7 +220,7 @@ def serve():
             except Refused as refusal:
                 reply = (refusal.code, str(refusal).encode())
             except (OSError, ValueError, EOFError):
-                reply = (7, CLOSED.encode())
+                reply = (18, CLOSED.encode())
             try:
                 connection.sendall(marshal.dumps(reply))
             except OSError:
@@ -268,22 +287,35 @@ def typed():
     import termios
 
     before = termios.tcgetattr(0)
-    unseen = termios.tcgetattr(0)
-    if FAULT != "echo left on":
-        unseen[3] &= ~termios.ECHO
+    keys = termios.tcgetattr(0)
+    keys[3] &= ~(termios.ICANON | termios.ISIG | (0 if FAULT == "echo left on" else termios.ECHO))
+    keys[6][termios.VMIN], keys[6][termios.VTIME] = 1, 0
+    line = bytearray()
+    stopped = False
     try:
-        termios.tcsetattr(0, termios.TCSAFLUSH, unseen)
+        termios.tcsetattr(0, termios.TCSAFLUSH, keys)
         os.write(2, b"Password: ")
-        line = b""
-        while not line.endswith(b"\n"):
-            part = os.read(0, 4096)
-            if not part:
+        while True:
+            key = os.read(0, 1)
+            if key in (b"", b"\r", b"\n") or (key == b"\x04" and FAULT != "Ctrl-D ignored"):
                 break
-            line += part
+            if key == b"\x03":
+                stopped = True
+                raise KeyboardInterrupt
+            if key == b"\x7f":
+                # One character, which in UTF-8 is its first byte and those that continue it.
+                while line and line.pop() & 0xC0 == 0x80 and FAULT != "Backspace removes a byte":
+                    pass
+            elif key == b"\x15" and FAULT != "Ctrl-U ignored":
+                del line[:]
+            elif key != b"\x1a" or FAULT != "Ctrl-Z dropped":
+                line += key
     finally:
-        if FAULT != "echo stays off":
+        if FAULT == "terminal stays in key mode":
+            before[3] &= ~termios.ICANON
+        if FAULT != "echo stays off" and not (stopped and FAULT == "terminal not restored after Ctrl-C"):
             termios.tcsetattr(0, termios.TCSADRAIN, before)
-    return line
+    return bytes(line)
 
 
 def password():
@@ -292,7 +324,7 @@ def password():
     value = value[:-1] if value.endswith(b"\n") else value
     if FAULT == "long password cut" or (FAULT == "long typed password cut" and terminal):
         value = value[:255]
-    limit = 1000 if terminal else 1024
+    limit = 1024
     if FAULT == ("typed password" if terminal else "piped password") + " over the limit cut":
         value = value[:limit]
     if FAULT == "limit one byte short":
@@ -314,26 +346,43 @@ def reusable():
         return False
     if FAULT == "setup overwrites" or (FAULT == "setup follows a link" and os.path.islink(DEMO)):
         return True
-    if os.path.islink(DEMO) or not os.path.isdir(DEMO) or os.path.exists(DATA):
+    if os.path.islink(DEMO) or not os.path.isdir(DEMO) or FAULT == "setup refuses a folder that is there":
+        return False
+    if FAULT == "setup replaces a vault without CURRENT" and not os.path.exists(DATA + "/CURRENT"):
+        return True
+    if FAULT == "setup replaces an empty data folder" and os.path.isdir(DATA) and not os.listdir(DATA):
+        return True
+    if os.path.lexists(DATA) or (FAULT == "left data.new stops setup" and os.path.lexists(DATA + ".new")):
         return False
     return FAULT == "setup takes a foreign folder" or set(os.listdir(DEMO)) <= {"data.new", "run"}
 
 
 def command(name=None, *arguments):
     if name == "setup" and not arguments:
+        import fcntl
+
+        # Held until this `setup` ends, however it ends. `kexatd` does not inherit it.
+        home = os.open(os.environ["HOME"], os.O_RDONLY)
+        if FAULT != "two setups at once succeed":
+            try:
+                fcntl.flock(home, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                raise Refused("another setup is running", 17) from None
         if os.path.lexists(DEMO) and not reusable():
             if FAULT == "setup touches the vault it refuses":
                 os.chmod(DATA + "/g1/vault.db", 0o400)
             raise Refused("~/kexat-demo exists already")
         os.umask(0o077)
         os.makedirs(DEMO, exist_ok=True)
-        if FAULT == "half setup stays":
-            time.sleep(0.5)
+        # A slow `setup` in the other folders of a case, so that a second one meets it.
+        slow = FAULT in ("half setup stays", "slow setup", "two setups at once succeed", "1 instead of 17")
+        if slow and os.path.basename(os.environ["HOME"]).startswith("o"):
+            time.sleep(1)
         wake()
         call("setup")
+    elif name in ("start", "list", "get", "add") and FAULT != "no vault reads as not running" and not os.path.isdir(DATA):
+        raise Refused("there is no vault in ~/kexat-demo", 18)
     elif name == "start" and not arguments:
-        if not os.path.isdir(DEMO):
-            raise Refused("there is no ~/kexat-demo")
         wake()
         call("hello")
     elif name == "stop" and not arguments:
@@ -412,12 +461,23 @@ FAULTS = [
     ("save not written", (SETUP, trial.a_kill_right_after_a_save_loses_nothing), "saved logins are gone"),
     ("no id", (SETUP, trial.a_kill_during_many_saves_loses_no_confirmed_one), "did not print an id"),
     ("wrong mode", (SETUP, trial.only_the_owner_can_read_the_folder), "has the mode 644"),
-    ("key unchecked", (*SAVED, trial.a_damaged_key_file_is_refused), "ended with 0, not 7"),
-    ("damaged vault set up anew", (*SAVED, trial.a_vault_with_a_missing_or_cut_file_is_refused), "ended with 0, not 7"),
+    ("key unchecked", (*SAVED, trial.a_damaged_key_file_is_refused), "ended with 0, not 18"),
+    ("damaged vault set up anew", (*SAVED, trial.a_vault_with_a_missing_or_cut_file_is_refused), "ended with 0, not 18"),
     ("damaged vault renamed", (*SAVED, trial.a_damaged_key_file_is_refused), "the refused vault was changed"),
+    ("damaged vault moved away", (*SAVED, trial.a_damaged_key_file_is_refused), "does not say that the vault"),
     ("setup overwrites", (*SAVED, trial.setup_never_touches_a_vault), "`setup` while the vault runs"),
     ("echo left on", (SETUP, trial.a_password_is_typed_unseen), "shows what is typed"),
-    ("echo stays off", (SETUP, trial.a_password_is_typed_unseen), "shows no input after `add`"),
+    ("echo stays off", (SETUP, trial.a_password_is_typed_unseen), "not as before after `add`"),
+    ("terminal stays in key mode", (SETUP, trial.a_password_is_typed_unseen), "not as before after `add`"),
+    ("Ctrl-U ignored", (SETUP, trial.a_typed_password_can_be_corrected), "ended with 2 for a corrected"),
+    ("Backspace removes a byte", (SETUP, trial.a_typed_password_can_be_corrected), "`get` gave another password"),
+    ("Ctrl-Z dropped", (SETUP, trial.a_typed_password_can_be_refused_or_stopped), "ended with 0 after Ctrl-Z"),
+    ("Ctrl-D ignored", (SETUP, trial.a_typed_password_can_be_refused_or_stopped), "did not end"),
+    (
+        "terminal not restored after Ctrl-C",
+        (SETUP, trial.a_typed_password_can_be_refused_or_stopped),
+        "not as before after Ctrl-C",
+    ),
     ("long password cut", (SETUP, trial.logins_are_saved_and_shown), "another password"),
     ("long typed password cut", (SETUP, trial.a_password_is_typed_unseen), "another password"),
     ("second kexatd takes over", (SETUP, trial.a_second_start_changes_nothing), "did not end"),
@@ -426,18 +486,40 @@ FAULTS = [
     ("hyphen ends with 1", (SETUP, trial.wrong_input_is_refused), "starts with a hyphen"),
     ("stop fails with no folder", (trial.stop_succeeds_with_no_vault_folder,), "`stop` ended with 1"),
     ("stop fails after a kill", (SETUP, trial.a_kill_right_after_a_save_loses_nothing), "`stop` ended with 20"),
-    ("half setup stays", (SETUP, trial.a_setup_that_was_killed_can_be_run_again), "refused after a killed one"),
+    ("half setup stays", (SETUP, trial.a_setup_that_was_killed_can_be_run_again), "after a killed one ended with 1"),
+    ("no vault reads as not running", (SETUP, trial.without_a_vault_every_command_says_so), "ended with 20, not 18"),
+    (
+        "setup refuses a folder that is there",
+        (SETUP, trial.without_a_vault_every_command_says_so),
+        "`setup` ended with 1",
+    ),
+    ("data.new stays", (SETUP,), "left data.new behind"),
+    ("left data.new stops setup", (SETUP, trial.setup_clears_what_a_killed_one_left), "`setup` ended with 1"),
+    ("setup writes through a link", (SETUP, trial.setup_never_writes_through_a_link), "wrote through a link"),
+    ("1 instead of 17", (SETUP, trial.setups_at_the_same_time_make_one_vault), "ended with 1, not 17"),
+    ("two setups at once succeed", (SETUP, trial.setups_at_the_same_time_make_one_vault), "succeeded"),
+    (
+        "setup replaces a vault without CURRENT",
+        (*SAVED, trial.a_vault_with_a_missing_or_cut_file_is_refused),
+        "`setup` with no CURRENT ended with 0",
+    ),
+    (
+        "setup replaces an empty data folder",
+        (*SAVED, trial.a_vault_with_a_missing_or_cut_file_is_refused),
+        "`setup` with an empty data folder ended with 0",
+    ),
     ("setup takes a foreign folder", (SETUP, trial.setup_never_touches_another_folder), "over another folder"),
     ("setup follows a link", (SETUP, trial.setup_never_touches_another_folder), "over another link"),
     ("setup touches the vault it refuses", (SETUP, trial.setup_never_touches_a_vault), "the running vault"),
-    ("kexatd ends on a vault it cannot open", (*SAVED, trial.a_damaged_key_file_is_refused), "ended with 20, not 7"),
+    ("kexatd ends on a vault it cannot open", (*SAVED, trial.a_damaged_key_file_is_refused), "ended with 20, not 18"),
     ("limit one byte short", (*SAVED,), "`add` ended with 2"),
     ("piped password over the limit cut", (SETUP, trial.wrong_input_is_refused), "1,025 bytes ended with 0"),
-    ("typed password over the limit cut", (SETUP, trial.a_typed_password_can_be_refused_or_stopped), "after 1,001"),
+    ("typed password over the limit cut", (SETUP, trial.a_typed_password_can_be_refused_or_stopped), "after 1,025"),
     ("typed refusal without a text", (SETUP, trial.a_typed_password_can_be_refused_or_stopped), "showed no text"),
     ("1 instead of 2", (SETUP, trial.wrong_input_is_refused), "ended with 1, not 2"),
     ("1 instead of 3", (SETUP, trial.equal_names_are_not_mixed_up), "unknown id ended with 1, not 3"),
-    ("1 instead of 7", (*SAVED, trial.a_damaged_key_file_is_refused), "ended with 1, not 7"),
+    ("1 instead of 18", (*SAVED, trial.a_damaged_key_file_is_refused), "ended with 1, not 18"),
+    ("1 instead of 18", (*SAVED, trial.a_damaged_page_never_gives_a_wrong_password), "damaged page ended with 1"),
     ("1 instead of 12", (SETUP, trial.equal_names_are_not_mixed_up), "two logins ended with 1, not 12"),
     ("1 instead of 20", (*SAVED, trial.a_stop_and_a_start_keep_everything), "ended with 1, not 20"),
     ("wrong value from a damaged page", (*SAVED, trial.a_damaged_page_never_gives_a_wrong_password), "wrong password"),
@@ -499,6 +581,10 @@ class TrialVaultTest(unittest.TestCase):
 
     def test_every_case_passes_without_a_fault(self):
         failed, output = self.run_cases("", trial.CASES, SHORT)
+        self.assertEqual(failed, [], output)
+
+    def test_a_second_setup_beside_a_slow_one_passes(self):
+        failed, output = self.run_cases("slow setup", (SETUP, trial.setups_at_the_same_time_make_one_vault), SHORT)
         self.assertEqual(failed, [], output)
 
     def test_every_planted_fault_fails_its_case(self):
