@@ -287,8 +287,8 @@ RUST_JOB = """\
             status=0; grep -E '^[^/]+/.+/\\.cargo-ok$' "$published.list" || status=$?
             test "$status" -eq 1
           done
-      - name: Refuse a package that is never built
-        run: bash .github/scripts/start_cargo.sh cargo tree --workspace --locked --prefix none | python3 -I .github/scripts/check_allowlist.py build
+      - name: Refuse a package or a feature that is not admitted
+        run: bash .github/scripts/start_cargo.sh cargo tree --workspace --locked --prefix none --format "{p} [{f}]" | python3 -I .github/scripts/check_allowlist.py build
       # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
       - name: Check the format
         run: |

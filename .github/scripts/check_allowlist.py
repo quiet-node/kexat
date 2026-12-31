@@ -24,7 +24,7 @@ from log_text import quoted  # noqa: E402
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 LISTS = "third_party/ALLOWLIST.md"
 # The lists, each with the number of its columns.
-LISTED = {"Product": 6, "Never built": 8, "Test only (fuzz)": 6}
+LISTED = {"Product": 7, "Never built": 8, "Test only (fuzz)": 6}
 SETTINGS = ".cargo/config.toml"
 TOOLCHAIN = "rust-toolchain.toml"
 NOT_CHECKED = ("vendor", "experiments")
@@ -43,7 +43,7 @@ SQLCIPHER = {
     "sqlcipher-src": ("421.0.0", "dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899"),
 }
 OWN_NAME = re.compile(r"kexatd?|kexat-[a-z0-9-]+")
-TREE_LINE = re.compile(r"([A-Za-z0-9_-]+) v([0-9][0-9A-Za-z.+-]*)(?: \(.*\))*")
+TREE_LINE = re.compile(r"([A-Za-z0-9_-]+) v([0-9][0-9A-Za-z.+-]*)(?: \(.*\))* \[([A-Za-z0-9_.+,-]*)\](?: \(\*\))?")
 
 
 class CheckError(Exception):
@@ -187,15 +187,23 @@ def check_licences(root, licences, locked):
 
 
 def check_build(root, tree):
-    """Return one line for each package of the list of packages that are never built in the output of `cargo tree` (ADR 0013, item 6), and for each SQLCipher package of a lockfile that is neither the recorded one nor on that list (item 5). An empty or unknown output decides nothing."""
-    never, found = packages(read(root, LISTS), "Never built"), set()
+    """Return one line for each package in the output of `cargo tree` that is on the list of packages that are never built (ADR 0013, item 6), that has no row under "Product", or whose features are not exactly those of its row (ADR 0045, amendment of 2026-12-30 on admission in groups, item 1), and for each SQLCipher package of a lockfile that is neither the recorded one nor on the first list (item 5). An empty or unknown output decides nothing."""
+    text = read(root, LISTS)
+    never, product, found = packages(text, "Never built"), packages(text, "Product"), set()
+    features = {(cells[0], cells[1]): set(cells[6].split(", ")) - {"none"} for cells in rows(text, "Product")}
+    own = {(package.get("name"), package.get("version")) for package in lock_packages(root, "Cargo.lock") if "source" not in package}
     lines = [line for line in tree.splitlines() if line]
     for line in lines:
         match = TREE_LINE.fullmatch(line)
         if not match:
             raise CheckError(f"a line that is not of cargo tree: {line}")
-        if match.groups() in never:
-            found.add(f"{match[1]} {match[2]}: it is never to be built, and this build needs it")
+        name, version, built = match.groups()
+        if (name, version) in never:
+            found.add(f"{name} {version}: it is never to be built, and this build needs it")
+        elif (name, version) not in own | product.keys():
+            found.add(f"{name} {version}: this build needs it, and it has no row under Product")
+        elif (name, version) not in own and set(filter(None, built.split(","))) != features[name, version]:
+            found.add(f"{name} {version}: this build gives it the features {built or 'none'}, and its row under Product names others")
     if not lines:
         raise CheckError("cargo tree printed nothing")
     for lock in ("Cargo.lock", "fuzz/Cargo.lock"):

@@ -22,9 +22,9 @@ def package(name, version, source=CRATES, checksum=SUM):
 
 
 def table(heading, *rows):
-    more = ("Other licences in its files", "Brought in by") if heading == "Never built" else ()
+    more = {"Never built": {"Other licences in its files": "x", "Brought in by": "x"}, "Product": {"Features": "alloc, x-y"}}.get(heading, {})
     head = ("Package", "Version", "SHA-256", "Key or secret", "Reason", "Declared licence", *more)
-    lines = [head, ["---"] * len(head), *((f"`{n}`", v, f"`{s}`", "no", "x", "MIT", *("x" for _ in more)) for n, v, s in rows)]
+    lines = [head, ["---"] * len(head), *((f"`{n}`", v, f"`{s}`", "no", "x", "MIT", *more.values()) for n, v, s in rows)]
     return f"## {heading}\n\n" + "".join(f"| {' | '.join(cells)} |\n" for cells in lines) + "\n"
 
 
@@ -99,7 +99,7 @@ class Allowlist(unittest.TestCase):
 
     def test_a_package_of_kexat_shares_no_name_with_one_from_outside(self):
         taken = "kexat-types: a package of Kexat has the name"
-        self.red(taken, {"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("| `zeroize` |", f"| `kexat-types` | 9.9.9 | `{SUM}` | no | x | MIT |\n| `zeroize` |", 1)})
+        self.red(taken, {"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("| `zeroize` |", f"| `kexat-types` | 9.9.9 | `{SUM}` | no | x | MIT | none |\n| `zeroize` |", 1)})
         for lock in ("Cargo.lock", "fuzz/Cargo.lock"):
             self.red(taken, {lock: GOOD[lock] + package("kexat-types", "9.9.9")})
 
@@ -189,7 +189,7 @@ class Allowlist(unittest.TestCase):
             with self.assertRaises(ca.CheckError):
                 self.problems({"Cargo.lock": text})
         with self.assertRaises(ca.CheckError):
-            self.build("a v1.0.0\n", {"Cargo.lock": hidden})
+            self.build("kexat-types v0.1.0 []\n", {"Cargo.lock": hidden})
 
     def test_a_value_of_the_wrong_kind_stops_the_check(self):
         """The error names the file."""
@@ -218,9 +218,9 @@ class Allowlist(unittest.TestCase):
                 subprocess.run(["git", *command], cwd=folder, check=True, timeout=60)
             passed = (0, "Allowlist check passed.\n")
             self.assertEqual(self.run_script(folder), passed)
-            self.assertEqual(self.run_script(folder, "build", tree="zeroize v1.8.1\n"), passed)
-            self.assertEqual(self.run_script(folder, "build", tree="wasm-x v0.1.0\n"), (1, '::error::"wasm-x 0.1.0: it is never to be built, and this build needs it"\n'))
-            for arguments, tree, error in ((["build"], "", "cargo tree printed nothing"), (["build"], "a v1.0.0\n" * (ca.CAP_BYTES // 9 + 1), "the output of cargo tree is larger than"), (["other"], "", "usage: ")):
+            self.assertEqual(self.run_script(folder, "build", tree="zeroize v1.8.1 [alloc,x-y]\n"), passed)
+            self.assertEqual(self.run_script(folder, "build", tree="wasm-x v0.1.0 []\n"), (1, '::error::"wasm-x 0.1.0: it is never to be built, and this build needs it"\n'))
+            for arguments, tree, error in ((["build"], "", "cargo tree printed nothing"), (["build"], "kexat-types v0.1.0 []\n" * (ca.CAP_BYTES // 22 + 1), "the output of cargo tree is larger than"), (["other"], "", "usage: ")):
                 code, output = self.run_script(folder, *arguments, tree=tree)
                 self.assertEqual((code, output[:len(error) + 10]), (2, f'::error::"{error}'))
             Path(folder, "Cargo.lock").write_text(GOOD["Cargo.lock"] + package("syn", "2.0.1"))
@@ -236,7 +236,7 @@ class Allowlist(unittest.TestCase):
                 "Cargo.lock": GOOD["Cargo.lock"] + package("rare", "0.2.0"),
                 "vendor/rare/Cargo.toml": '[package]\nname = "rare"\nversion = "0.2.0"\nlicense = "MIT"\n',
             }
-            files["third_party/ALLOWLIST.md"] = GOOD["third_party/ALLOWLIST.md"].replace("| `zeroize` | 1.8.1 |", f"| `rare` | 0.2.0 | `{SUM}` | no | x | MIT |\n| `zeroize` | 1.8.1 |")
+            files["third_party/ALLOWLIST.md"] = GOOD["third_party/ALLOWLIST.md"].replace("| `zeroize` | 1.8.1 |", f"| `rare` | 0.2.0 | `{SUM}` | no | x | MIT | none |\n| `zeroize` | 1.8.1 |")
             with self.subTest(section):
                 self.assertEqual(self.problems(files), [])
                 self.red("rare 0.2.0: its copy in vendor/", files | {"vendor/rare/Cargo.toml": files["vendor/rare/Cargo.toml"].replace("MIT", "GPL-3.0-only")})
@@ -252,11 +252,26 @@ class Allowlist(unittest.TestCase):
             return ca.check_build(Path(folder), tree)
 
     def test_packages_in_a_build(self):
-        self.assertEqual(self.build("kexat-types v0.1.0 (/x/crates/kexat-types)\nzeroize v1.8.1\nwasm-x v0.2.0\n\n"), [])
-        self.assertEqual(self.build("zeroize v1.8.1\nwasm-x v0.1.0 (proc-macro)\n"), ["wasm-x 0.1.0: it is never to be built, and this build needs it"])
-        for text in ("", "error: no such target\n"):
+        self.assertEqual(self.build("kexat-types v0.1.0 (/x/crates/kexat-types) [std]\nzeroize v1.8.1 [x-y,alloc]\n\nzeroize v1.8.1 [alloc,x-y] (*)\n"), [])
+        self.assertEqual(self.build("zeroize v1.8.1 [alloc,x-y]\nwasm-x v0.1.0 (proc-macro) []\n"), ["wasm-x 0.1.0: it is never to be built, and this build needs it"])
+        for text in ("", "error: no such target\n", "zeroize v1.8.1\n", "zeroize v1.8.1 [alloc,x-y] and more\n"):
             with self.assertRaises(ca.CheckError):
                 self.build(text)
+
+    def test_the_features_of_a_build(self):
+        """A package passes with exactly the features of its row. The same package can stand in the output twice, with other features for a build script."""
+        for features in ("alloc", "alloc,x-y,z", ""):
+            with self.subTest(features=features):
+                self.assertEqual(self.build(f"zeroize v1.8.1 [alloc,x-y]\nzeroize v1.8.1 [{features}]\n"), [f"zeroize 1.8.1: this build gives it the features {features or 'none'}, and its row under Product names others"])
+        none = {"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("alloc, x-y", "none")}
+        self.assertEqual(self.build("zeroize v1.8.1 []\n", none), [])
+        self.assertEqual(len(self.build("zeroize v1.8.1 [alloc]\n", none)), 1)
+
+    def test_a_package_without_a_row_in_a_build(self):
+        """Neither another version nor a package that only the fuzz package may use has a row under Product."""
+        for name, version in (("zeroize", "1.8.2"), ("libfuzzer-sys", "0.4.10"), ("other", "1.0.0")):
+            with self.subTest(name=name):
+                self.assertEqual(self.build(f"{name} v{version} []\n"), [f"{name} {version}: this build needs it, and it has no row under Product"])
 
     def test_the_packages_that_build_sqlcipher(self):
         record = next(Path(__file__).resolve().parents[2].glob("docs/adr/0013-*.md")).read_text(encoding="utf-8")
@@ -265,20 +280,20 @@ class Allowlist(unittest.TestCase):
             self.assertRegex(record, rf"(?m)^\| `{name}`[^|]* \| `={version}` \| `{checksum}` \|$")
             for lock in ("Cargo.lock", "fuzz/Cargo.lock"):
                 with self.subTest(name=name, lock=lock):
-                    self.assertEqual(self.build("a v1.0.0\n", {lock: GOOD[lock] + package(name, version, checksum=checksum)}), [])
+                    self.assertEqual(self.build("kexat-types v0.1.0 []\n", {lock: GOOD[lock] + package(name, version, checksum=checksum)}), [])
                     for other in (package(name, version), package(name, "9.9.9", checksum=checksum), package(name, "9.9.9")):
-                        found = self.build("a v1.0.0\n", {lock: GOOD[lock] + other})
+                        found = self.build("kexat-types v0.1.0 []\n", {lock: GOOD[lock] + other})
                         self.assertEqual(len(found), 1)
                         self.assertIn(f"{lock}: {name} ", found[0])
         never = {"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("| `wasm-x` | 0.1.0 |", f"| `sqlcipher-src` | 422.0.0 | `{SUM}` | no | x | MIT | x | x |\n| `wasm-x` | 0.1.0 |")}
-        self.assertEqual(self.build("a v1.0.0\n", never | {"Cargo.lock": GOOD["Cargo.lock"] + package("sqlcipher-src", "422.0.0")}), [])
-        self.assertEqual(len(self.build("a v1.0.0\n", never | {"Cargo.lock": GOOD["Cargo.lock"] + package("sqlcipher-src", "422.0.0", checksum="b" * 64)})), 1)
+        self.assertEqual(self.build("kexat-types v0.1.0 []\n", never | {"Cargo.lock": GOOD["Cargo.lock"] + package("sqlcipher-src", "422.0.0")}), [])
+        self.assertEqual(len(self.build("kexat-types v0.1.0 []\n", never | {"Cargo.lock": GOOD["Cargo.lock"] + package("sqlcipher-src", "422.0.0", checksum="b" * 64)})), 1)
 
     def test_lists(self):
-        name, row = "third_party/ALLOWLIST.md", f"| `zeroize` | 1.8.1 | `{SUM}` | no | x | MIT |\n"
+        name, row = "third_party/ALLOWLIST.md", f"| `zeroize` | 1.8.1 | `{SUM}` | no | x | MIT | alloc, x-y |\n"
         self.red("zeroize 1.8.1: it is in the tables Product and Never built, or Test only", {name: GOOD[name].replace("wasm-x` | 0.1.0", "zeroize` | 1.8.1")})
         self.red("libfuzzer-sys 0.4.10: it is in the tables", {name: GOOD[name].replace("wasm-x` | 0.1.0", "libfuzzer-sys` | 0.4.10")})
-        for other in (row.replace("1.8.1", "^1.8"), row.replace("aaaa", "", 1), row.replace("no", ""), row.replace("no", "maybe"), row.replace("| x |", "|  |"), row.replace("| MIT |", "|"), row.replace("| MIT |", "| MIT | x |"), row + row.replace(SUM, "b" * 64)):
+        for other in (row.replace("1.8.1", "^1.8"), row.replace("aaaa", "", 1), row.replace("no", ""), row.replace("no", "maybe"), row.replace("| x |", "|  |"), row.replace("| MIT |", "|"), row.replace("| MIT |", "| MIT | x |"), row.replace(" alloc, x-y |", ""), row.replace("alloc, x-y", ""), row + row.replace(SUM, "b" * 64)):
             with self.subTest(row=other), self.assertRaises(ca.CheckError):
                 self.problems({name: GOOD[name].replace(row, other, 1)})
         with self.assertRaises(ca.CheckError):
