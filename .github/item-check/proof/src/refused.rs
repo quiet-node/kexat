@@ -50,27 +50,27 @@ mod ct_eq_other_type {
     pub fn f(a: u8, b: u8) -> bool { subtle::ConstantTimeEq::ct_eq(&a, &b).into() }
 }
 
-// seal and open | Aead::encrypt|Aead>::encrypt
+// seal | Aead::encrypt|Aead>::encrypt
 mod aead_encrypt {
     use chacha20poly1305::{KeyInit, aead::Aead}; pub fn f(k: &[u8; 32], n: &[u8; 24]) -> Option<Vec<u8>> { chacha20poly1305::XChaCha20Poly1305::new_from_slice(k).ok()?.encrypt(n.into(), &b""[..]).ok() }
 }
 
-// seal and open | Aead>::decrypt
+// seal | Aead>::decrypt
 mod aead_decrypt {
     use chacha20poly1305::{KeyInit, aead::Aead}; pub fn f(k: &[u8; 32], n: &[u8; 24]) -> Option<Vec<u8>> { chacha20poly1305::XChaCha20Poly1305::new_from_slice(k).ok()?.decrypt(n.into(), &b""[..]).ok() }
 }
 
-// seal and open | encrypt_in_place
+// seal | encrypt_in_place
 mod aead_in_place {
     use chacha20poly1305::{AeadInOut, KeyInit}; pub fn f(k: &[u8; 32], n: &[u8; 24], v: &mut Vec<u8>) -> bool { chacha20poly1305::XChaCha20Poly1305::new_from_slice(k).unwrap().encrypt_in_place(n.into(), b"", v).is_ok() }
 }
 
-// seal and open | AeadInPlace
+// seal | AeadInPlace
 mod aead_old_trait {
     pub fn f<T: chacha20poly1305::aead::AeadInPlace>(_: T) {}
 }
 
-// seal and open | ChaChaPoly1305
+// seal | ChaChaPoly1305
 mod other_cipher {
     use chacha20poly1305::KeyInit; pub fn f(k: &[u8]) -> bool { chacha20poly1305::ChaChaPoly1305::<poly1305::Poly1305>::new_from_slice(k).is_ok() }
 }
@@ -170,22 +170,22 @@ mod zeroize_other_type {
     pub fn f(n: &mut u32) { zeroize::Zeroize::zeroize(n) }
 }
 
-// seal and open | from_slice
+// seal | from_slice
 mod array_from_slice {
     pub fn f(b: &[u8]) -> u8 { chacha20poly1305::Nonce::from_slice(b)[0] }
 }
 
-// seal and open | from_mut_slice
+// seal | from_mut_slice
 mod array_from_mut_slice {
     pub fn f(b: &mut [u8]) { chacha20poly1305::Nonce::from_mut_slice(b)[0] = 1 }
 }
 
-// seal and open | clone_from_slice
+// seal | clone_from_slice
 mod array_clone_from_slice {
     pub fn f(b: &[u8]) -> u8 { chacha20poly1305::Nonce::clone_from_slice(b)[0] }
 }
 
-// seal and open | from_slice
+// seal | from_slice
 mod array_from_slice_inferred {
     pub fn f(b: &[u8], n: &[u8; 12]) -> u8 { let mut a: &chacha20poly1305::Nonce = n.into(); a = chacha20poly1305::aead::array::Array::from_slice(b); a[0] }
 }
@@ -210,17 +210,17 @@ mod fd_isset {
     pub unsafe fn f(a: *const libc::fd_set) -> bool { unsafe { libc::FD_ISSET(1, a) } }
 }
 
-// seal and open | poly1305
+// seal | poly1305
 mod poly1305_any {
     use poly1305::universal_hash::KeyInit; pub fn f(k: &[u8]) -> bool { poly1305::Poly1305::new_from_slice(k).is_ok() }
 }
 
-// seal and open | cipher
+// seal | cipher
 mod cipher_any {
     pub fn f(_: cipher::StreamCipherError) {}
 }
 
-// seal and open | PartialEq>::eq
+// seal | PartialEq>::eq
 mod array_equal {
     pub fn f(a: &chacha20poly1305::Tag, b: &chacha20poly1305::Tag) -> bool { a == b }
 }
@@ -235,22 +235,22 @@ mod error_boxed {
     pub fn f() -> Box<dyn std::error::Error> { Box::new(hkdf::InvalidLength) }
 }
 
-// seal and open | PartialOrd
+// seal | PartialOrd
 mod array_order {
     pub fn f(a: &chacha20poly1305::Tag, b: &chacha20poly1305::Tag) -> bool { a < b }
 }
 
-// seal and open | Deref>::deref|AsRef
+// seal | Deref>::deref|AsRef
 mod array_deref {
     pub fn f(a: &chacha20poly1305::Tag) -> usize { a.len() }
 }
 
-// seal and open | PartialEq
+// seal | PartialEq
 mod derived_equal {
     #[derive(PartialEq)] pub struct F(chacha20poly1305::Tag);
 }
 
-// seal and open | Debug
+// seal | Debug
 mod derived_debug {
     #[derive(Debug)] pub struct F(chacha20poly1305::Tag);
 }

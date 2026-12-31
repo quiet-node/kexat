@@ -10,3 +10,4 @@ cargo "+$NIGHTLY" check --release --locked --target aarch64-apple-darwin
 echo "== proof"
 sed 's/^item_check_proof:://' "$out/records/item_check_proof.lib.txt"
 echo "== end"
+python3 -I -B "$here/check_proof.py" "$here/list.toml" "$out/records" "$here/proof/src"

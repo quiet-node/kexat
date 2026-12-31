@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Shows that the item check refuses what it has to refuse, and allows what the list allows (ADR 0045).
+
+Usage: check_proof.py LIST RECORDS PROOF_SOURCE
+
+RECORDS holds what the reader wrote about the test programs under PROOF_SOURCE. Each module of `refused.rs` is judged as if it stood in the function of the row that its comment names, and each function of `allowed.rs` in its own row. Exit code: 0 all as expected, 1 otherwise.
+"""
+
+import pathlib
+import re
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import check_items
+
+CRATE = "item_check_proof"
+MODULE = re.compile(r"^// ([^|\n]+) \| ([^\n]+)\nmod (\w+) \{", re.MULTILINE)
+
+
+def judge(uses, row, crate, rows, open_packages):
+    """Returns the refused uses, with every use put into the function of the row."""
+    place = next((r["functions"][0] for r in rows if r["name"] == row and r["functions"]), "nowhere")
+    found = []
+    for old, kind, item, packages in uses:
+        # An import and an implementation keep their own kind of place.
+        where = old if check_items.IMPORT.search(old) else place
+        if not check_items.allowed(crate, where, kind, item, packages, rows, open_packages):
+            found.append(f"{kind} {item}")
+    return found
+
+
+def main(arguments):
+    list_path, records, source = (pathlib.Path(argument) for argument in arguments)
+    rows, open_packages = check_items.read_list(list_path)
+    crates = {row["name"]: row["crate"] for row in rows}
+    # The rows stand for functions of the product, which the proof does not know.
+    rows = [dict(row, functions=[f"{row['crate']}::{number}"]) for number, row in enumerate(rows)]
+    uses = list(check_items.read_records(records, f"{CRATE}.lib"))
+    wrong = []
+
+    def of(part, name):
+        path = re.compile(rf"(<.*)?\b{CRATE}::{part}::{name}\b")
+        return [use for use in uses if path.match(use[0])]
+
+    allowed = {place.split("::")[2] for place, *_ in uses if place.startswith(f"{CRATE}::allowed::") and "{use#" not in place.split("::")[2]}
+    names = {row["name"].replace(" ", "_").replace("-", "_"): row["name"] for row in rows}
+    for function in sorted(allowed):
+        row = names.get(function)
+        if row is None:
+            wrong.append(f"allowed.rs: {function} is no row of the list")
+            continue
+        wrong += [f"allowed.rs: {function}: refused, but the list allows it: {use}" for use in judge(of("allowed", function), row, crates[row], rows, open_packages)]
+        # A listed use in another function, and in another crate.
+        for other in rows:
+            if other["name"] != row and not set(other["items"]) & set(next(r["items"] for r in rows if r["name"] == row)):
+                if not judge(of("allowed", function), other["name"], other["crate"], rows, open_packages):
+                    wrong.append(f"allowed.rs: {function} passes in the function of {other['name']}")
+        if not judge(of("allowed", function), row, "kexat_types", rows, open_packages):
+            wrong.append(f"allowed.rs: {function} passes in another crate")
+    wrong += [f"allowed.rs has no function for the row {row}" for name, row in names.items() if name not in allowed]
+    modules = MODULE.findall((source / "refused.rs").read_text(encoding="utf-8"))
+    if len(modules) != len(re.findall(r"^mod ", (source / "refused.rs").read_text(encoding="utf-8"), re.MULTILINE)):
+        wrong.append("refused.rs: a module has no line that names its row and its refusal")
+    for row, expected, name in modules:
+        if row != "none" and row not in crates:
+            wrong.append(f"refused.rs: {name} names no row of the list: {row}")
+            continue
+        found = judge(of("refused", name), row, crates.get(row, "kexat_sys"), rows, open_packages)
+        if not any(re.search(expected, use) for use in found):
+            wrong.append(f"refused.rs: {name} passes the check, or is refused for something else: {found}")
+    for line in wrong:
+        print(f"::error::{line}")
+    print(f"Proof of the item check: {len(modules)} forbidden and {len(allowed)} allowed programs, {len(wrong)} not as expected.")
+    return 1 if wrong or not modules or not allowed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

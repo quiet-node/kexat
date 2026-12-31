@@ -15,10 +15,30 @@ import tomllib
 NEVER = {"public type", "public name", "unreadable", "assembly"}
 KINDS = NEVER | {"bound", "built", "call", "cast", "constant", "extern block", "field", "impl for", "impl of", "macro", "name", "static", "through", "type", "variant"}
 IMPORT = re.compile(r"\{use#[0-9]+\}$")
+# What no row has to name, because it runs no code of a package. The types that these carry are recorded apart from them.
+# A method of Option or Result that asks its types for a trait has a record of the kind `bound` for it.
+CARRIES = (
+    re.compile(r"through core::(option::Option|result::Result)::<[^ ]+( [^ ]+)*>::\w+$"),
+    # The first half of `?`. The second half, `from_residual`, can convert the error with code of a package.
+    re.compile(r"(call|bound) <core::(option::Option|result::Result)<.*> as core::ops::try_trait::Try>(::branch)?$"),
+    re.compile(r"bound <core::(option::Option|result::Result)<.*> as core::ops::try_trait::FromResidual>$"),
+)
+LIFETIME = re.compile(r"for<'[^>]*> |'\w+(?!')(, | )?")
+NUMBER = re.compile(r"typenum::uint::UInt<(typenum::uint::UTerm|#[0-9]+), typenum::bit::B([01])>")
+CLOSURE = re.compile(r"\{closure@[^{}]*\}")
 
 
 class Unusable(Exception):
     """The list or the records do not have the expected form."""
+
+
+def short(item):
+    """Leaves out what says nothing about a use: lifetimes, the place of a closure, and the long form of a number in a type."""
+    item = CLOSURE.sub("{closure}", LIFETIME.sub("", item))
+    while (number := NUMBER.search(item)) is not None:
+        value = 0 if number[1].startswith("typenum") else int(number[1][1:])
+        item = f"{item[:number.start()]}#{2 * value + int(number[2])}{item[number.end():]}"
+    return item
 
 
 def read_list(path):
@@ -52,7 +72,7 @@ def read_records(folder, target):
         fields = line.split("\t")
         if len(fields) != 4 or fields[1] not in KINDS:
             raise Unusable(f"{target}: a record that this check does not know: {line!r}")
-        yield fields[0], fields[1], fields[2], set(fields[3].split())
+        yield short(fields[0]), fields[1], short(fields[2]), set(fields[3].split())
 
 
 def allowed(crate, place, kind, item, packages, rows, open_packages):
@@ -60,6 +80,8 @@ def allowed(crate, place, kind, item, packages, rows, open_packages):
     if kind in NEVER:
         return False
     use = f"{kind} {item}"
+    if any(pattern.match(use) for pattern in CARRIES) or use.startswith(f"through {crate}::"):
+        return True
     mine = [row for row in rows if row["crate"] == crate]
     if IMPORT.search(place) and kind == "name":
         # An import runs nothing. What it names has to be in a row of this crate.
