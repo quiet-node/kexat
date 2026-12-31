@@ -74,6 +74,8 @@ pub mod seam {
 
     /// Counts a call, waits while it is held, and gives the result that a test has set.
     pub(super) fn call() -> Option<i32> {
+        // Every program with this code holds the text, so that a check can find it in a release.
+        std::hint::black_box("kexat test seam: start of SQLite");
         let mut state = state();
         state.calls = state.calls.saturating_add(1);
         CHANGED.notify_all();
