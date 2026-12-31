@@ -104,11 +104,11 @@ def lock_packages(root, name):
 
 
 def read_lists(root):
-    """Return {heading: the cells of each row} and a line for each thing in the file that is no list. A reader sees the page and not the file, so the file has nothing that hides a row: no HTML and no code fence, and under a heading only its table. The rows of a table with anything else count for nothing."""
+    """Return {heading: the cells of each row} and a line for each thing in the file that is no list. A reader sees the page and not the file, so the file has nothing that hides a row: no HTML, no code fence and no backslash, which would move a cell, and under a heading only its table. The rows of a table with anything else count for nothing."""
     text = read(root, LISTS)
     _, *sections = re.split(r"^## ", text, flags=re.MULTILINE)
     lists = {heading: [] for heading in LISTED}
-    bad = [f"{LISTS}: it holds HTML, a code fence or a character that does not print"] if re.search(r"[^\n -~]|<|```|~~~", text) else []
+    bad = [f"{LISTS}: it holds HTML, a code fence, a backslash or a character that does not print"] if re.search(r"[^\n -~]|[<\\]|```|~~~", text) else []
     seen = set()
     for section in sections:
         heading, _, body = section.partition("\n")
@@ -149,7 +149,7 @@ def own_packages(root, tracked):
 
 
 def check_names(root, tracked, manifests):
-    """Yield a line for each file with a name that is not allowed at its place, and for each link, because the folder behind a link has other names here than for Cargo. Settings files, toolchain files, manifests and lockfiles exist only where they are known. Letter case makes no difference, because macOS makes none."""
+    """Yield a line for each file with a name that is not allowed at its place, and for each link, because the folder behind a link has other names here than for Cargo. Settings files, toolchain files, manifests and lockfiles exist only where they are known, and nothing is in the output folder of Cargo. Letter case makes no difference, because macOS makes none."""
     for name in tracked:
         *folders, last = name.lower().split("/")
         if folders and name.split("/")[0] in NOT_CHECKED:
@@ -158,7 +158,9 @@ def check_names(root, tracked, manifests):
             yield f"{name}: it is no regular file"
         settings = folders[-1:] == [".cargo"] and last in ("config", "config.toml") and name != SETTINGS
         toolchain = last in ("rust-toolchain", "rust-toolchain.toml") and name != TOOLCHAIN
-        if settings or toolchain or (last == "cargo.toml" and name not in manifests) or (last == "cargo.lock" and name not in ("Cargo.lock", "fuzz/Cargo.lock")):
+        # Cargo takes what it finds in its output folder for its own finished work and does not compare it again.
+        built = re.match(r"(fuzz/)?target(/|$)", name.lower())
+        if settings or toolchain or built or (last == "cargo.toml" and name not in manifests) or (last == "cargo.lock" and name not in ("Cargo.lock", "fuzz/Cargo.lock")):
             yield f"{name}: no such file is allowed here"
 
 
@@ -243,12 +245,12 @@ def check(root, tracked):
     lists, bad = read_lists(root)
     own = own_packages(root, tracked)
     product, never, test_only = (packages(lists, heading) for heading in LISTED)
-    twice = [(name, version) for name, version in never if (name, version) in product | test_only]
+    twice = (never.keys() & (product | test_only).keys()) | (product.keys() & test_only.keys())
     manifests = {"Cargo.toml", *(f"{folder}/Cargo.toml" for folder in own.values())}
-    found = [*bad, *check_names(root, tracked, manifests), *(f"{name} {version}: it is in the tables Product and Never built, or Test only and Never built" for name, version in twice)]
+    found = [*bad, *check_names(root, tracked, manifests), *(f"{name} {version}: it is in two tables" for name, version in sorted(twice))]
     for name in sorted(manifests):
         found += check_manifest(root, name, own.values())
-    if SETTINGS in tracked and toml(root, SETTINGS) not in (WAITING_TIME, WAITING_TIME | VENDORED):
+    if toml(root, SETTINGS) not in (WAITING_TIME, WAITING_TIME | VENDORED):
         found.append(f"{SETTINGS}: it holds more or less than the waiting time and the source replacement of ADR 0013")
     toolchain = toml(root, TOOLCHAIN)
     table = part(toolchain, "toolchain", dict, TOOLCHAIN)
@@ -257,7 +259,7 @@ def check(root, tracked):
     if toolchain.keys() != {"toolchain"} or table.keys() - {"channel", "profile", "components", "targets"} or not plain or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", str(table.get("channel"))):
         found.append(f"{TOOLCHAIN}: it holds something besides a version number, a known profile and the names of components and targets")
     locks = {"Cargo.lock": product | never}
-    if "fuzz/Cargo.toml" in tracked:
+    if {"fuzz/Cargo.toml", "fuzz/Cargo.lock"} & set(tracked):
         locks["fuzz/Cargo.lock"] = product | never | test_only
     locked, outside = set(), {name for name, _ in product | never | test_only}
     for name, allowed in locks.items():

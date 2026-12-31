@@ -1,5 +1,6 @@
 """Tests of check_allowlist.py. Each case changes one thing in a repository that passes."""
 
+import itertools
 import subprocess
 import sys
 import tempfile
@@ -71,7 +72,7 @@ class Allowlist(unittest.TestCase):
         self.assertEqual(self.problems({".cargo/config.toml": WAIT}), [])
 
     def test_green_before_the_first_package(self):
-        gone = dict.fromkeys(("fuzz/Cargo.toml", "fuzz/Cargo.lock", ".cargo/config.toml"))
+        gone = dict.fromkeys(("fuzz/Cargo.toml", "fuzz/Cargo.lock"))
         self.assertEqual(self.problems(gone | {"Cargo.lock": "version = 4\n" + OWN, "third_party/ALLOWLIST.md": ""}), [])
 
     def test_a_new_package_of_kexat_needs_only_its_member_line(self):
@@ -88,6 +89,8 @@ class Allowlist(unittest.TestCase):
             "a name of Kexat in another folder": ("crates/wipe", "kexat-wipe"),
             "another folder of Kexat": ("crates/kexat-wipe", "kexat-other"),
             "a name that only begins like Kexat": ("crates/kexatwipe", "kexatwipe"),
+            "a folder of the root": ("kexat-wipe", "kexat-wipe"),
+            "a character that no package of Kexat has": ("crates/kexat-wipe_x", "kexat-wipe_x"),
             "outside crates/": ("tools/kexat-wipe", "kexat-wipe"),
             "deeper in crates/": ("crates/a/kexat-wipe", "kexat-wipe"),
             "the name of another member": ("crates/kexat-fuzz", "kexat-fuzz"),
@@ -100,17 +103,25 @@ class Allowlist(unittest.TestCase):
 
     def test_a_package_of_kexat_shares_no_name_with_one_from_outside(self):
         taken = "kexat-types: a package of Kexat has the name"
-        self.red(taken, {"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("| `zeroize` |", f"| `kexat-types` | 9.9.9 | `{SUM}` | no | x | MIT |\n| `zeroize` |", 1)})
+        for heading in ca.LISTED:
+            lists = "".join(table(other, *([("kexat-types", "9.9.9", SUM)] if other == heading else [])) for other in ca.LISTED)
+            self.red(taken, {"third_party/ALLOWLIST.md": lists})
         for lock in ("Cargo.lock", "fuzz/Cargo.lock"):
             self.red(taken, {lock: GOOD[lock] + package("kexat-types", "9.9.9")})
 
     def test_settings_and_toolchain_files(self):
-        for name in ("fuzz/.cargo/config.toml", "fuzz/.CARGO/config.toml", ".cargo/config", ".Cargo/Config.toml", "crates/.cargo/CONFIG", "fuzz/rust-toolchain.toml", "rust-toolchain", "crates/Rust-Toolchain"):
+        self.assertRaises(ca.CheckError, self.problems, {".cargo/config.toml": None})
+        for text in ("", VENDOR):
+            self.red(".cargo/config.toml", {".cargo/config.toml": text})
+        for name in ("target/debug/a", "Target/a", "target/release/deps/liba.rlib", "fuzz/target/a", "fuzz/Target/debug/a", "target"):
+            self.red(f"{name}: no such file is allowed here", {name: ""})
+        self.assertEqual(self.problems({"crates/kexat-types/src/target/a.rs": "", "targets.md": ""}), [])
+        for name in ("crates/vendor/.cargo/config.toml", "crates/experiments/rust-toolchain", "fuzz/vendor/Cargo.toml", "crates/Cargo.lock", "fuzz/.CARGO/config.toml", ".cargo/config", ".Cargo/Config.toml", "crates/.cargo/CONFIG", "fuzz/rust-toolchain.toml", "rust-toolchain", "crates/Rust-Toolchain"):
             self.red(name, {name: ""})
         for more in ('[build]\nrustc-wrapper = "x"\n', '[env]\nA = "1"\n', "include = 'x.toml'\n" + WAIT, "paths = ['x']\n" + WAIT, '[source.other]\ndirectory = "x"\n', '[registry]\nglobal-min-publish-age = "0 days"\n'):
             self.red(".cargo/config.toml", {".cargo/config.toml": more if "registry" in more else WAIT + more})
         self.red(".cargo/config.toml", {".cargo/config.toml": WAIT + VENDOR.replace('"vendor"', '"other"')})
-        for text in ('[toolchain]\npath = "x"\n', '[toolchain]\nchannel = "stable"\n', '[toolchain]\nchannel = "1.100.1"\npath = "x"\n', '[toolchain]\nchannel = "1.100.1"\n[other]\n'):
+        for text in ('[toolchain]\nchannel = "1.100"\n', '[toolchain]\nchannel = "1.100.1-x"\n', '[toolchain]\nchannel = "x1.100.1"\n', '[toolchain]\nchannel = "1.100.1"\nother = "x"\n', '[toolchain]\npath = "x"\n', '[toolchain]\nchannel = "stable"\n', '[toolchain]\nchannel = "1.100.1"\npath = "x"\n', '[toolchain]\nchannel = "1.100.1"\n[other]\n'):
             self.red("rust-toolchain.toml", {"rust-toolchain.toml": text})
         start = '[toolchain]\nchannel = "1.100.1"\n'
         for key in ("components", "targets"):
@@ -133,12 +144,12 @@ class Allowlist(unittest.TestCase):
 
     def test_manifests(self):
         for name in ("Cargo.toml", "fuzz/Cargo.toml", "crates/kexat-types/Cargo.toml"):
-            for key in ("patch", "replace", "project", "cargo-features", "dev_dependencies"):
+            for key in ("patch", "replace", "project", "cargo-features", "dev_dependencies", "badges"):
                 self.red(f"{name}: the key {key} is not one", {name: f"{key} = {{}}\n{GOOD[name]}"})
         for name in ("fuzz/Cargo.toml", "crates/kexat-types/Cargo.toml"):
-            for key in ("workspace = '../experiments/x'", "links = 'x'", "metabuild = ['x']"):
+            for key in ("workspace = '../experiments/x'", "links = 'x'", "metabuild = ['x']", "include = ['x']", "forced-target = 'x'", "im-a-teapot = true"):
                 self.red(f"{name}: the key {key.split()[0]} is not one", {name: GOOD[name].replace("[package]\n", f"[package]\n{key}\n")})
-        for key in sorted(ca.MANIFEST_KEYS - ca.ROOT_KEYS):
+        for key in ("package", "features", "lints", "dependencies", "dev-dependencies", "build-dependencies", "target", "lib", "bin", "test", "bench", "example"):
             self.red(f"Cargo.toml: the key {key} is not one", {"Cargo.toml": f"{key} = {'[]' if key in ('bin', 'test', 'bench', 'example') else '{}'}\n{GOOD['Cargo.toml']}"})
         self.red("third_party/a/Cargo.toml", {"third_party/a/Cargo.toml": "[workspace]\n"})
         self.red("crates/z/Cargo.lock", {"crates/z/Cargo.lock": ""})
@@ -176,8 +187,12 @@ class Allowlist(unittest.TestCase):
         self.red("zeroize 1.8.2", {"Cargo.lock": lock.replace("1.8.1", "1.8.2")})
         self.red("libfuzzer-sys 0.4.10", {"Cargo.lock": lock + package("libfuzzer-sys", "0.4.10")})
         self.red("copied 1.0.0", {"Cargo.lock": lock + '[[package]]\nname = "copied"\nversion = "1.0.0"\n'})
+        self.red("fuzz/Cargo.lock: syn 2.0.1", {"fuzz/Cargo.toml": None, "fuzz/Cargo.lock": GOOD["fuzz/Cargo.lock"] + package("syn", "2.0.1")})
+        self.assertRaises(ca.CheckError, self.problems, {"fuzz/Cargo.lock": None})
+        for more in ("[metadata]\n", "[patch]\n", "[[patch.unused]]\nname = 'a'\n"):
+            self.assertRaises(ca.CheckError, self.problems, {"Cargo.lock": lock + more})
         self.red("Cargo.lock: kexat-fuzz 0.0.0", {"Cargo.lock": lock + '[[package]]\nname = "kexat-fuzz"\nversion = "0.0.0"\n'})
-        for source in ("git+https://example.org/x#1", "registry+https://example.org/index"):
+        for source in ("git+https://example.org/x#1", "registry+https://example.org/index", CRATES + "/", "sparse+https://index.crates.io/"):
             self.red("zeroize 1.8.1", {"Cargo.lock": lock.replace(CRATES, source, 1)})
 
     def test_licences(self):
@@ -276,7 +291,7 @@ class Allowlist(unittest.TestCase):
     def test_packages_in_a_build(self):
         self.assertEqual(self.build("kexat-types v0.1.0 (/x/crates/kexat-types)\nzeroize v1.8.1\nwasm-x v0.2.0\n\n"), [])
         self.assertEqual(self.build("zeroize v1.8.1\nwasm-x v0.1.0 (proc-macro)\n"), ["wasm-x 0.1.0: it is never to be built, and this build needs it"])
-        for text in ("", "error: no such target\n"):
+        for text in ("", "error: no such target\n", "zeroize v1.8.1 feature\n", "zeroize v1.8.1 (proc-macro) x\n"):
             with self.assertRaises(ca.CheckError):
                 self.build(text)
 
@@ -322,6 +337,10 @@ class Allowlist(unittest.TestCase):
             "a list twice, once with a blank": text + table("Product", ("syn", "2.0.1", SUM)).replace("Product", "Product "),
             "a heading below": text.replace("\n\n## Never", "\n\n### More\n\n## Never"),
             "a character that does not print": text.replace("| no | x |", "| no | x\u200b |", 1),
+            "another tag": text.replace("| no | x |", "| no | <p hidden> |", 1),
+            "a control character": text.replace("| no | x |", "| no | x\x07 |", 1),
+            "a row without its last bar": text[:first] + row.rstrip("| \n") + "\n" + text[first:],
+            "a bar that is no border": text.replace("| no | x | MIT | x | x |", "| no | x \\| GPL-3.0-only | MIT | x |"),
             "a return": text.replace("| no | x |", "| no | x\r |", 1),
         }
         for case, changed in cases.items():
@@ -331,11 +350,18 @@ class Allowlist(unittest.TestCase):
                 self.assertTrue(any(name in line for line in self.build("a v1.0.0\n", {name: changed})))
         self.assertEqual(self.problems({name: "# Words\n\nMore words, with `code`.\n\n" + text}), [])
 
+    def test_a_version_is_in_one_table_alone(self):
+        """With two rows, one row could hide the licence or the checksum of the other."""
+        name = "third_party/ALLOWLIST.md"
+        rows = {"Product": ("zeroize", "1.8.1"), "Never built": ("wasm-x", "0.1.0"), "Test only (fuzz)": ("libfuzzer-sys", "0.4.10")}
+        for one, two in itertools.permutations(rows, 2):
+            with self.subTest(one=one, two=two):
+                changed = "".join(table(heading, (*row, SUM), *([(*rows[one], "b" * 64)] if heading == two else [])) for heading, row in rows.items())
+                self.red(f"{' '.join(rows[one])}: it is in two tables", {name: changed})
+
     def test_lists(self):
         name, row = "third_party/ALLOWLIST.md", f"| `zeroize` | 1.8.1 | `{SUM}` | no | x | MIT |\n"
-        self.red("zeroize 1.8.1: it is in the tables Product and Never built, or Test only", {name: GOOD[name].replace("wasm-x` | 0.1.0", "zeroize` | 1.8.1")})
-        self.red("libfuzzer-sys 0.4.10: it is in the tables", {name: GOOD[name].replace("wasm-x` | 0.1.0", "libfuzzer-sys` | 0.4.10")})
-        for other in (row.replace("1.8.1", "^1.8"), row.replace("aaaa", "", 1), row.replace("no", ""), row.replace("no", "maybe"), row.replace("| x |", "|  |"), row.replace("| MIT |", "|"), row.replace("| MIT |", "| MIT | x |"), row + row.replace(SUM, "b" * 64)):
+        for other in (row.replace("1.8.1", "^1.8"), row.replace("1.8.1", "1.8.1 or 2"), row.replace(SUM, SUM + "a"), row.replace("aaaa", "", 1), row.replace("no", ""), row.replace("no", "maybe"), row.replace("| x |", "|  |"), row.replace("| MIT |", "|"), row.replace("| MIT |", "| MIT | x |"), row + row.replace(SUM, "b" * 64)):
             with self.subTest(row=other), self.assertRaises(ca.CheckError):
                 self.problems({name: GOOD[name].replace(row, other, 1)})
         with self.assertRaises(ca.CheckError):
