@@ -20,3 +20,6 @@ zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 cipher = { version = "=0.5.2", default-features = false, features = ["zeroize"] }
 hmac = { version = "=0.13.0", default-features = false, features = ["zeroize"] }
 poly1305 = { version = "=0.9.1", default-features = false, features = ["zeroize"] }
+
+[dev-dependencies]
+kexat-files = { path = "../kexat-files" }
