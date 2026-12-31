@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -38,7 +39,7 @@ def lists(rows):
 GOOD = {
     "Cargo.toml": '[workspace]\nmembers = ["crates/kexat-types"]\nexclude = ["fuzz"]\n',
     "Cargo.lock": "version = 4\n" + OWN + package("zeroize", "1.8.1") + package("wasm-x", "0.1.0"),
-    "crates/kexat-types/Cargo.toml": '[package]\nname = "kexat-types"\n[dependencies]\nzeroize = "=1.8.1"\n',
+    "crates/kexat-types/Cargo.toml": '[package]\nname = "kexat-types"\n[dependencies]\n',
     "fuzz/Cargo.toml": '[workspace]\n[package]\nname = "kexat-fuzz"\n[dependencies]\nkexat-types = { path = "../crates/kexat-types" }\n',
     "fuzz/Cargo.lock": "version = 4\n" + OWN + '[[package]]\nname = "kexat-fuzz"\nversion = "0.0.0"\n' + package("libfuzzer-sys", "0.4.10") + package("zeroize", "1.8.1"),
     "rust-toolchain.toml": '[toolchain]\nchannel = "1.100.1"\ncomponents = ["clippy"]\n',
@@ -187,6 +188,49 @@ class Allowlist(unittest.TestCase):
             self.assertEqual(self.problems({own: GOOD[own].replace("[package]\n", f"[package]\nbuild = {build}\n") + inside}), [])
         self.red(f"{own}: it is the manifest of another workspace", {own: GOOD[own] + "[workspace]\n"})
 
+    def test_the_packages_that_a_crate_may_name(self):
+        """A crate names a package from outside only where the table lets it, however the manifest writes the name."""
+        crate, top = "crates/kexat-sys/Cargo.toml", "Cargo.toml"
+        lock = GOOD["Cargo.lock"] + '[[package]]\nname = "kexat-sys"\nversion = "0.1.0"\n'
+        members = {top: GOOD[top].replace("]\nexclude", ', "crates/kexat-sys"]\nexclude'), "Cargo.lock": lock}
+
+        def manifest(text, shared=""):
+            return members | {top: members[top] + shared, crate: '[package]\nname = "kexat-sys"\n' + text}
+
+        described = '[workspace.dependencies]\nzeroize = "=1.8.1"\nz = { package = "hmac", version = "=0.13.0" }\n'
+        for text in (
+            '[dependencies]\nzeroize = "=1.8.1"\n',
+            '[dependencies]\nz = { package = "zeroize", version = "=1.8.1" }\n',
+            "[target.'cfg(unix)'.dependencies]\nzeroize = '=1.8.1'\n",
+            "[dependencies]\nzeroize.workspace = true\n",
+            '[dependencies]\nkexat-types = { path = "../kexat-types" }\n',
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.problems(manifest(text, described)), [])
+        for text, named, kind in (
+            ('[dependencies]\nhmac = "=0.13.0"\n', "hmac", "dependencies"),
+            ('[dev-dependencies]\nzeroize = "=1.8.1"\n', "zeroize", "dev-dependencies"),
+            ('[build-dependencies]\nzeroize = "=1.8.1"\n', "zeroize", "build-dependencies"),
+            ('[build_dependencies]\nzeroize = "=1.8.1"\n', "zeroize", "build-dependencies"),
+            ("[target.'cfg(unix)'.dependencies]\nhmac = '=0.13.0'\n", "hmac", "dependencies"),
+            ("[target.x.dev-dependencies]\nzeroize = '=1.8.1'\n", "zeroize", "dev-dependencies"),
+            ('[dependencies]\nzeroize = { package = "hmac", version = "=0.13.0" }\n', "hmac", "dependencies"),
+            ("[dependencies]\nz.workspace = true\n", "hmac", "dependencies"),
+            ("[dev-dependencies]\nzeroize.workspace = true\n", "zeroize", "dev-dependencies"),
+            ("[dependencies]\nnone.workspace = true\n", "none", "dependencies"),
+        ):
+            with self.subTest(text=text):
+                self.red(f"{crate}: kexat-sys may not name {named} under {kind}", manifest(text, described))
+        tests, name = "crates/kexat-known-answers", "crates/kexat-types/Cargo.toml"
+        with_tests = {top: GOOD[top].replace("]\nexclude", f', "{tests}"]\nexclude'), f"{tests}/Cargo.toml": '[package]\nname = "kexat-known-answers"\n'}
+        self.assertEqual(self.problems(with_tests), [])
+        for kind in ("dependencies", "dev-dependencies", "build-dependencies"):
+            text = GOOD[name].replace("[dependencies]\n", f'[{kind}]\nk = {{ package = "kexat-known-answers", path = "../kexat-known-answers" }}\n')
+            self.red(f"{name}: kexat-types may not name kexat-known-answers under {kind}", with_tests | {name: text})
+        for name, own in (("crates/kexat-types/Cargo.toml", "kexat-types"), ("fuzz/Cargo.toml", "kexat-fuzz")):
+            self.red(f"{name}: {own} may not name zeroize under dependencies", {name: GOOD[name] + 'zeroize = "=1.8.1"\n'})
+        self.red("kexat-fuzz may not name hmac", {"fuzz/Cargo.toml": GOOD["fuzz/Cargo.toml"].replace("[workspace]\n", "[workspace.dependencies]\nz = { package = 'hmac' }\n") + "z.workspace = true\n"})
+
     def test_lockfiles(self):
         lock = GOOD["Cargo.lock"]
         self.red("syn 2.0.1", {"Cargo.lock": lock + package("syn", "2.0.1")})
@@ -279,7 +323,8 @@ class Allowlist(unittest.TestCase):
                 "vendor/rare/Cargo.toml": '[package]\nname = "rare"\nversion = "0.2.0"\nlicense = "MIT"\n',
             }
             files["third_party/ALLOWLIST.md"] = GOOD["third_party/ALLOWLIST.md"].replace("| `zeroize` | 1.8.1 |", f"| `rare` | 0.2.0 | `{SUM}` | no | x | MIT | none |\n| `zeroize` | 1.8.1 |")
-            with self.subTest(section):
+            allowed = {"kexat-types": {"dependencies": {"rare"}, "dev-dependencies": {"rare"}}}
+            with self.subTest(section), mock.patch.dict(ca.MAY_NAME, allowed):
                 self.assertEqual(self.problems(files), [])
                 self.red("rare 0.2.0: its copy in vendor/", files | {"vendor/rare/Cargo.toml": files["vendor/rare/Cargo.toml"].replace("MIT", "GPL-3.0-only")})
                 self.red("rare 0.2.0: its copy in vendor/", files | {"vendor/rare/Cargo.toml": None})
