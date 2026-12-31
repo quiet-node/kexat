@@ -452,6 +452,8 @@ HARNESS_RULES = {
     "AGENTS.md", ".claude/**", ".github/**", ".cargo/**", "scripts/**", "deny.toml", "supply-chain/**",
     "third_party/ALLOWLIST.md", "rust-toolchain.toml", "clippy.toml", "docs/adr/**",
 }
+# Other names that the same programs, or GitHub, read in place of these files.
+ALTERNATE_RULES = {"CLAUDE.md", ".deny.toml", "rust-toolchain", ".clippy.toml", "CODEOWNERS", "docs/CODEOWNERS"}
 
 
 # The one source of outside crates: the lock entry of any other package names code that the workspace would have to hold.
@@ -1103,7 +1105,7 @@ class HarnessTest(unittest.TestCase):
         section = root.joinpath("AGENTS.md").read_text(encoding="utf-8").split("\n- **Harness paths:** ")[1].split("\n")[0]
         named = {name + "**" if name.endswith("/") else name for name in re.findall("`([^`]+)`", section)}
         self.assertEqual(named | {"docs/adr/**"}, HARNESS_RULES)
-        self.assertLessEqual(HARNESS_RULES, set(tomllib.loads(root.joinpath(".claude/keel.toml").read_text(encoding="utf-8"))["paths"]["rules"]))
+        self.assertLessEqual(HARNESS_RULES | ALTERNATE_RULES, set(tomllib.loads(root.joinpath(".claude/keel.toml").read_text(encoding="utf-8"))["paths"]["rules"]))
 
     def test_the_root_settings_and_the_freedom_of_test_code_are_these_alone(self):
         """A lint level that is dropped or lowered, a build profile, or a further freedom for test code fails here."""
