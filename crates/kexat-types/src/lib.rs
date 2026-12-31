@@ -5,6 +5,12 @@
 
 #![forbid(unsafe_code)]
 
+mod borrowed;
+#[cfg(test)]
+mod borrowed_tests;
+
+pub use borrowed::BorrowedSecret;
+
 // Without `sha3`, `cpufeatures` 0.3.1 asks macOS about the processor at the first SHA-512 or Keccak
 // and panics when macOS refuses the question. The check stands here because every program of Kexat
 // links this crate (ADR 0045, amendment of 2026-12-27, rule 1).
@@ -17,13 +23,7 @@ compile_error!(
     "the compiler does not set `sha3` for Apple silicon: do not remove this check, raise it as a question (ADR 0045, rule 1)"
 );
 
-mod borrowed;
-#[cfg(test)]
-mod borrowed_tests;
-
 use std::num::NonZeroU64;
-
-pub use borrowed::BorrowedSecret;
 
 /// The rule that a refused value breaks. It holds nothing of the value itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

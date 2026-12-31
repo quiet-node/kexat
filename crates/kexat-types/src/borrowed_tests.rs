@@ -39,28 +39,50 @@ self.0
 }
 
 /// Only this crate can implement a trait of another crate, such as `Debug`, for the type. Outside its
-/// tests, the rest of the crate is one file. The test compares every line of it that names the type,
-/// its module or a further file, comments included, so a comment hides nothing and makes room for
-/// nothing.
+/// tests, the rest of the crate is one file. Its code starts with the lines that pass the type on, so
+/// no macro stands around them, and no later line names the type, its module or a further file,
+/// comments included.
 #[test]
 fn the_rest_of_the_crate_only_passes_it_on() {
+    const START: [&str; 8] = [
+        "",
+        "#![forbid(unsafe_code)]",
+        "",
+        "mod borrowed;",
+        "#[cfg(test)]",
+        "mod borrowed_tests;",
+        "",
+        "pub use borrowed::BorrowedSecret;",
+    ];
     const WORDS: [&str; 5] = ["BorrowedSecret", "borrowed", "mod", "include", "path"];
     let text = include_str!("lib.rs");
-    let lines = text.lines().filter(|line| {
+    let code: Vec<_> = text
+        .lines()
+        .skip_while(|line| line.starts_with("//!"))
+        .collect();
+    let (start, rest) = code.split_at(START.len());
+    assert_eq!(start, START);
+    let named = rest.iter().filter(|line| {
         line.split(|c: char| !c.is_alphanumeric() && c != '_')
             .any(|word| WORDS.contains(&word))
     });
-    assert_eq!(
-        lines.collect::<Vec<_>>(),
-        [
-            "//! [`BorrowedSecret`] checks nothing: it is a view of secret bytes without `Debug` and `Display`.",
-            "mod borrowed;",
-            "mod borrowed_tests;",
-            "pub use borrowed::BorrowedSecret;",
-            "mod tests {",
-        ]
-    );
-    for tests in ["mod borrowed_tests;", "mod tests {"] {
-        assert!(text.contains(&format!("\n#[cfg(test)]\n{tests}\n")));
-    }
+    assert_eq!(named.collect::<Vec<_>>(), [&"mod tests {"]);
+    assert!(text.contains("\n#[cfg(test)]\nmod tests {\n"));
+}
+
+/// Another file as the root of the crate would take the test above away from what a program links.
+#[test]
+fn the_manifest_names_no_other_file() {
+    const MANIFEST: &str = r#"[package]
+name = "kexat-types"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+"#;
+    assert_eq!(include_str!("../Cargo.toml"), MANIFEST);
 }
