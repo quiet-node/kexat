@@ -534,13 +534,13 @@ DENIED = (
     "arithmetic_side_effects", "as_conversions", "print_stdout", "print_stderr",
 )
 FORBIDDEN = ("todo", "unimplemented", "dbg_macro", "allow_attributes", "allow_attributes_without_reason")
+LINTS = {"rust": {"unsafe_code": "forbid"}, "clippy": {**dict.fromkeys(DENIED, "deny"), **dict.fromkeys(FORBIDDEN, "forbid")}}
 # The settings that the root manifest may have. A change lists the new entry here first, then changes Cargo.toml, then takes the old
 # entry out, each in its own pull request, since Keel refuses the two files together (AGENTS.md section 12).
 ROOT_SETTINGS = (
-    {
-        "lints": {"rust": {"unsafe_code": "forbid"}, "clippy": {**dict.fromkeys(DENIED, "deny"), **dict.fromkeys(FORBIDDEN, "forbid")}},
-        "profile": None,
-    },
+    {"lints": LINTS, "profile": None},
+    # What ADR 0045 asks the manifest to write out (amendment of 2026-12-26, item 5).
+    {"lints": LINTS, "profile": {"release": {"opt-level": 3, "debug-assertions": False, "overflow-checks": False}}},
 )
 # The one crate that may hold `unsafe` code (AGENTS.md section 7.1).
 UNSAFE_CRATE = "crates/kexat-sys/Cargo.toml"
