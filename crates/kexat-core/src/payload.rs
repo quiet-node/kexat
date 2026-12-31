@@ -1,10 +1,10 @@
 use std::ops::RangeInclusive;
 
-use kexat_files::{ApiKeyPayload, LoginPayload, PayloadEncodeError, PayloadError};
+use kexat_files::{ApiKeyPayload, LoginPayload, PayloadEncodeError, PayloadError, SeedRecord};
 use kexat_sys::SecretBuf;
 use kexat_types::{BorrowedSecret, RecordKind};
 
-use crate::VaultError;
+use crate::{NewSeed, VaultError};
 
 // What a record of 0.0.1 may have, in bytes (ADR 0060, the field tables of 0.0.1).
 const NAME: RangeInclusive<usize> = 1..=256;
@@ -23,6 +23,7 @@ pub(crate) struct Change<'a> {
     pub(crate) name: Option<&'a str>,
     pub(crate) username: Option<&'a str>,
     pub(crate) value: Option<&'a SecretBuf>,
+    pub(crate) seed: Option<&'a NewSeed<'a>>,
 }
 
 impl<'a> Payload<'a> {
@@ -70,7 +71,8 @@ impl<'a> Payload<'a> {
     ///
     /// # Errors
     ///
-    /// [`VaultError::Invalid`] for a username of an API key.
+    /// [`VaultError::Invalid`] for a username or a seed of an API key and for a seed that
+    /// [`SeedRecord::new`] refuses.
     pub(crate) fn change(mut self, change: &Change<'a>) -> Result<Self, VaultError> {
         let value = change.value.map(borrowed);
         match &mut self {
@@ -82,9 +84,19 @@ impl<'a> Payload<'a> {
                 if value.is_some() {
                     login.password = value;
                 }
+                if let Some(seed) = change.seed {
+                    let record = SeedRecord::new(
+                        seed.algorithm,
+                        seed.digits,
+                        seed.period,
+                        borrowed(seed.seed),
+                    )
+                    .map_err(|_| VaultError::Invalid)?;
+                    login.seed = Some(record);
+                }
             }
             Self::ApiKey(key) => {
-                if change.username.is_some() {
+                if change.username.is_some() || change.seed.is_some() {
                     return Err(VaultError::Invalid);
                 }
                 key.name = change.name.unwrap_or(key.name);
