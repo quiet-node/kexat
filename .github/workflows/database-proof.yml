@@ -7,14 +7,14 @@ permissions:
   contents: read
 cache-mode: none
 concurrency:
-  group: database-proof
+  group: programs-trial
   cancel-in-progress: true
 defaults:
   run:
     shell: bash
 jobs:
   linux:
-    if: github.head_ref == 'chore/520-database-proof' && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.private == false
+    if: github.head_ref == 'chore/673-programs-trial' && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -45,13 +45,13 @@ jobs:
           python3 -I .github/scripts/check_allowlist.py build < "$RUNNER_TEMP/tree" > "$RUNNER_TEMP/found" || true
           printf '::error::"%s"\n' 'Cargo.lock: sqlcipher-src 421.0.0+sqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2 has another version or checksum than ADR 0013 records' | diff - "$RUNNER_TEMP/found"
       - name: Build
-        run: bash .github/scripts/start_cargo.sh cargo build --locked -p kexat-core
+        run: bash .github/scripts/start_cargo.sh cargo build --locked -p kexat -p kexatd
       - name: Look for mistakes
         if: ${{ !cancelled() }}
-        run: bash .github/scripts/start_cargo.sh cargo clippy --locked --all-targets -p kexat-core -p kexat-store -p kexat-sys -- -D warnings
+        run: bash .github/scripts/start_cargo.sh cargo clippy --locked --all-targets -p kexat -p kexatd -p kexat-ipc -- -D warnings
       - name: Run the tests
         if: ${{ !cancelled() }}
-        run: bash .github/scripts/start_cargo.sh cargo test --locked --no-fail-fast -p kexat-core -p kexat-store -p kexat-sys
+        run: bash .github/scripts/start_cargo.sh cargo test --locked --no-fail-fast -p kexat -p kexatd -p kexat-ipc
       - name: Search the system log for lines of SQLCipher
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: |
