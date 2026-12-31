@@ -71,6 +71,8 @@ jobs:
             bash .github/scripts/start_cargo.sh cargo test --locked --no-run --message-format json -p kexat-store --lib | jq -r 'select(.executable and .target.name == "kexat_store") | .executable'
           }
           test=$(program)
+          # The test then runs in this process and not in one of its own.
+          export KEXAT_TEST_ALONE=1
           for stack in 1048576 524288 262144; do
             echo "with the limits, stack of $stack bytes"
             code=0
@@ -81,8 +83,8 @@ jobs:
           done
           cp -R . "$RUNNER_TEMP/without"
           cd "$RUNNER_TEMP/without"
-          sed -i 's/ -DSQLITE_MAX_COLUMN=100 -DSQLITE_MAX_EXPR_DEPTH=30//' .cargo/config.toml
-          sed -i '/^        "MAX_COLUMN=100",$/d; /^        "MAX_EXPR_DEPTH=30",$/d' crates/kexat-store/src/database.rs
+          sed -i 's/ -DSQLITE_MAX_COLUMN=16 -DSQLITE_MAX_EXPR_DEPTH=16//' .cargo/config.toml
+          sed -i '/^        "MAX_COLUMN=16",$/d; /^        "MAX_EXPR_DEPTH=16",$/d' crates/kexat-store/src/database.rs
           test=$(program)
           case "$test" in "$RUNNER_TEMP"/without/*) ;; *) exit 1 ;; esac
           echo "without the limits, the stack that every thread has"

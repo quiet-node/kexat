@@ -208,7 +208,7 @@ fn a_create_works_when_the_cause_of_a_refusal_is_gone() {
     } else {
         chmod(&["g+s"]);
     }
-    assert_eq!(create_vault(&place.0).err(), Some(StoreError::Storage));
+    assert_eq!(create_vault(&place.0).err(), Some(StoreError::NotPrivate));
     assert!(!place.path("data").exists());
     chmod(&[if macos { "-N" } else { "g-s" }]);
     create_vault(&place.0).unwrap().store.close().unwrap();

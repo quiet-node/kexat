@@ -33,6 +33,9 @@ pub enum StoreError {
     Guard,
     /// SQLCipher did not start (state reason 13). Final for the process.
     NotStarted,
+    /// A setup made a new folder or file, and another account could reach it, because the folder
+    /// around it hands down an access list or a mode. The setup ended there; no vault was made.
+    NotPrivate,
     /// The system refused a step of a setup, or a read or a write of the database (state reason 12).
     /// After a failed save, only a new open shows what the file holds.
     Storage,

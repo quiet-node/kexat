@@ -31,7 +31,7 @@ impl Damage {
     /// A number from 0 up to and without `end`, or 0 when `end` is 0.
     pub(crate) fn below(&mut self, end: usize) -> usize {
         let end = u64::try_from(end).unwrap().max(1);
-        usize::try_from(self.draw() % end).unwrap()
+        usize::try_from(self.draw().checked_rem(end).unwrap()).unwrap()
     }
 
     /// One of the examples.
@@ -50,7 +50,7 @@ impl Damage {
 
     fn change(&mut self, bytes: &mut Vec<u8>, examples: &[&[u8]]) {
         let at = self.below(bytes.len());
-        let to = at + self.below(bytes.len() - at + 1);
+        let to = self.below(bytes.len().saturating_add(1)).max(at);
         match self.below(7) {
             // One bit, one byte, and four bytes that may be a length.
             0 if at < bytes.len() => bytes[at] ^= 1 << self.below(8),
@@ -113,7 +113,7 @@ pub(crate) fn run<T>(
             println!("damaged input, {decoder}: failed");
             panic!();
         }
-        count += 1;
+        count = count.checked_add(1).unwrap();
     }
     println!("damaged input, {decoder}: {count} cases");
 }

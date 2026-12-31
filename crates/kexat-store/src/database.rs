@@ -221,8 +221,8 @@ fn strings(db: &Connection, sql: &str) -> Result<Vec<String>, StoreError> {
 fn build_is_expected(options: &[String]) -> bool {
     const LISTED: &[&str] = &[
         "OMIT_LOAD_EXTENSION",
-        "MAX_COLUMN=100",
-        "MAX_EXPR_DEPTH=30",
+        "MAX_COLUMN=16",
+        "MAX_EXPR_DEPTH=16",
         "TEMP_STORE=3",
         "EXTRA_INIT=sqlcipher_extra_init",
         "EXTRA_INIT_MUTEXED=sqlcipher_extra_init",
@@ -346,4 +346,4 @@ pub(crate) fn failure(error: &rusqlite::Error) -> StoreError {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

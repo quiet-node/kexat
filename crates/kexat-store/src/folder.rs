@@ -64,7 +64,9 @@ pub struct OpenVault {
 ///
 /// # Errors
 ///
-/// [`StoreError::Exists`] when `folder` has an entry `data`, whatever it is. [`StoreError::Storage`]
+/// [`StoreError::Exists`] when `folder` has an entry `data`, whatever it is.
+/// [`StoreError::NotPrivate`] when `folder` hands down an access list or a mode that lets others in:
+/// a new setup works once that is taken away. [`StoreError::Storage`]
 /// also when `data.new` is not what a setup leaves: it then stays as it is. Else as [`open`].
 pub fn create<D>(
     folder: &Path,
@@ -284,11 +286,11 @@ fn private(path: &Path, kind: PrivateKind) -> Result<File, StoreError> {
 ///
 /// # Errors
 ///
-/// [`StoreError::Exists`] when anything is there, else [`StoreError::Storage`], also when the new
-/// folder took over an access list.
+/// [`StoreError::Exists`] when anything is there, [`StoreError::NotPrivate`] when the new folder took
+/// over an access list or another mode, else [`StoreError::Storage`].
 fn new_folder(path: &Path) -> Result<(), StoreError> {
     DirBuilder::new().mode(0o700).create(path).map_err(taken)?;
-    open_private(path, PrivateKind::Folder).map_err(|_| StoreError::Storage)?;
+    open_private(path, PrivateKind::Folder).map_err(|_| StoreError::NotPrivate)?;
     step();
     Ok(())
 }
@@ -351,8 +353,8 @@ fn known_entries(folder: &Path, names: &[&str]) -> Result<Vec<PathBuf>, StoreErr
 ///
 /// # Errors
 ///
-/// [`StoreError::Exists`] when anything is there, else [`StoreError::Storage`], also when the new
-/// file took over an access list.
+/// [`StoreError::Exists`] when anything is there, [`StoreError::NotPrivate`] when the new file took
+/// over an access list, else [`StoreError::Storage`].
 pub(crate) fn new_file(path: &Path) -> Result<(), StoreError> {
     write_new(path, &[])
 }
@@ -370,7 +372,7 @@ fn write_new(path: &Path, content: &[u8]) -> Result<(), StoreError> {
         .mode(0o600)
         .open(path)
         .map_err(taken)?;
-    check_private(&file, PrivateKind::File).map_err(|_| StoreError::Storage)?;
+    check_private(&file, PrivateKind::File).map_err(|_| StoreError::NotPrivate)?;
     step();
     file.write_all(content).map_err(storage)?;
     step();

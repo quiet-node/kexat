@@ -11,6 +11,7 @@ use kexat_sys::SecretBuf;
 use rusqlite::config::DbConfig;
 
 use super::*;
+use crate::database::tests::alone;
 
 mod damaged;
 
@@ -915,15 +916,18 @@ fn a_database_of_another_format_is_told_apart_from_damage() {
 /// read by SQLite while it loads the schema. `nest` wraps an expression once more.
 fn chain(columns: usize, depth: usize, nest: fn(String) -> String) -> String {
     let computed = |from: usize| (1..depth).fold(format!("c{from}"), |inner, _| nest(inner));
-    let links: String = (1..columns - 3)
-        .map(|n| format!(", c{n} AS ({})", computed(n - 1)))
+    // Four columns are no link: `tbl`, `idx`, `c0` and `stat`.
+    let last = columns.checked_sub(4).unwrap();
+    let links: String = (0..last)
+        .zip(1..)
+        .map(|(from, n)| format!(", c{n} AS ({})", computed(from)))
         .collect();
     format!(
         "CREATE TABLE other (field);
         UPDATE sqlite_schema SET name = 'sqlite_stat1', tbl_name = 'sqlite_stat1',
             sql = 'CREATE TABLE sqlite_stat1 (tbl, idx, c0{links}, stat AS ({}))'
         WHERE name = 'other'",
-        computed(columns - 4)
+        computed(last)
     )
 }
 
@@ -932,17 +936,23 @@ fn chain(columns: usize, depth: usize, nest: fn(String) -> String) -> String {
 /// chain of computed columns cannot use up the stack.
 #[test]
 fn a_long_chain_of_computed_columns_is_refused() {
-    let call: fn(String) -> String = |inner| format!("abs({inner})");
-    let between: fn(String) -> String = |inner| format!("({inner} BETWEEN 0 AND 1)");
-    for nest in [call, between] {
-        for (columns, depth) in [(400, 100), (101, 2), (5, 31)] {
-            let refused = open_changed(&chain(columns, depth, nest)).err();
-            assert_eq!(refused, Some(StoreError::Damaged), "{columns} {depth}");
-        }
-        // The longest chain that SQLite takes. It is loaded, and then the schema is another one.
-        let database = open_changed(&chain(100, 30, nest)).unwrap();
-        assert_eq!(Store::open(database).err(), Some(StoreError::Damaged));
-    }
+    alone(
+        "tables::tests::a_long_chain_of_computed_columns_is_refused",
+        || {
+            let call: fn(String) -> String = |inner| format!("abs({inner})");
+            let between: fn(String) -> String = |inner| format!("({inner} BETWEEN 0 AND 1)");
+            for nest in [call, between] {
+                for (columns, depth) in [(400, 100), (17, 2), (5, 17)] {
+                    let refused = open_changed(&chain(columns, depth, nest)).err();
+                    assert_eq!(refused, Some(StoreError::Damaged), "{columns} {depth}");
+                }
+                // The longest chain that SQLite takes. It is loaded, and then the schema is
+                // another one.
+                let database = open_changed(&chain(16, 16, nest)).unwrap();
+                assert_eq!(Store::open(database).err(), Some(StoreError::Damaged));
+            }
+        },
+    );
 }
 
 #[test]

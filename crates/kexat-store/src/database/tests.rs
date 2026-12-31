@@ -80,14 +80,14 @@ fn saved(database: &Database) -> Result<Vec<String>, StoreError> {
 }
 
 /// Runs a test in a process of its own, because the memory setting and the first connection belong
-/// to the process.
-fn alone(test: &str, body: impl FnOnce()) {
+/// to the process. `test` is its name with all modules.
+pub(crate) fn alone(test: &str, body: impl FnOnce()) {
     const CHILD: &str = "KEXAT_TEST_ALONE";
     if env::var_os(CHILD).is_some() {
         return body();
     }
     let output = Command::new(env::current_exe().unwrap())
-        .args(["--exact", &format!("database::tests::{test}")])
+        .args(["--exact", test])
         .env(CHILD, "1")
         .output()
         .unwrap();
@@ -109,46 +109,53 @@ fn the_library_is_the_expected_build() {
 /// The build leaves out the code that switches the log on when SQLCipher starts.
 #[test]
 fn the_log_is_off_when_sqlcipher_has_started() {
-    alone("the_log_is_off_when_sqlcipher_has_started", || {
-        assert!(kexat_sys::start_sqlite());
-        let db = Connection::open_in_memory().unwrap();
-        assert!(answers(&db, "PRAGMA cipher_log_level", "NONE").unwrap());
-    });
+    alone(
+        "database::tests::the_log_is_off_when_sqlcipher_has_started",
+        || {
+            assert!(kexat_sys::start_sqlite());
+            let db = Connection::open_in_memory().unwrap();
+            assert!(answers(&db, "PRAGMA cipher_log_level", "NONE").unwrap());
+        },
+    );
 }
 
 /// The log goes into a file at the level that SQLCipher sets by itself. The first part proves that a
 /// wrong key writes a line there, so the second part fails when an open leaves the log on.
 #[test]
 fn an_open_writes_no_line_into_the_log() {
-    alone("an_open_writes_no_line_into_the_log", || {
-        let place = Place::new("log");
-        drop(place.create());
-        let wrong = secret(&[7; KEY_LENGTH]);
-        let log = place.0.join("log");
-        let switch = Connection::open_in_memory().unwrap();
-        let log_into = |target: &str| {
-            let target = format!("PRAGMA cipher_log = '{target}'; PRAGMA cipher_log_level = WARN");
-            switch.execute_batch(&target).unwrap();
-        };
+    alone(
+        "database::tests::an_open_writes_no_line_into_the_log",
+        || {
+            let place = Place::new("log");
+            drop(place.create());
+            let wrong = secret(&[7; KEY_LENGTH]);
+            let log = place.0.join("log");
+            let switch = Connection::open_in_memory().unwrap();
+            let log_into = |target: &str| {
+                let target =
+                    format!("PRAGMA cipher_log = '{target}'; PRAGMA cipher_log_level = WARN");
+                switch.execute_batch(&target).unwrap();
+            };
 
-        log_into(log.to_str().unwrap());
-        let db = Connection::open(place.file()).unwrap();
-        let statement = key_statement(&wrong).unwrap();
-        db.execute_batch(str::from_utf8(statement.expose()).unwrap())
-            .unwrap();
-        assert!(strings(&db, "SELECT name FROM sqlite_schema").is_err());
-        drop(db);
-        log_into("off");
-        assert!(fs::read_to_string(&log).unwrap().contains("ERROR CORE"));
+            log_into(log.to_str().unwrap());
+            let db = Connection::open(place.file()).unwrap();
+            let statement = key_statement(&wrong).unwrap();
+            db.execute_batch(str::from_utf8(statement.expose()).unwrap())
+                .unwrap();
+            assert!(strings(&db, "SELECT name FROM sqlite_schema").is_err());
+            drop(db);
+            log_into("off");
+            assert!(fs::read_to_string(&log).unwrap().contains("ERROR CORE"));
 
-        fs::remove_file(&log).unwrap();
-        log_into(log.to_str().unwrap());
-        assert!(Database::open(&place.file(), &wrong).is_err());
-        assert!(answers(&switch, "PRAGMA cipher_log_level", "NONE").unwrap());
-        drop(place.open().unwrap());
-        log_into("off");
-        assert_eq!(fs::read_to_string(&log).unwrap(), "");
-    });
+            fs::remove_file(&log).unwrap();
+            log_into(log.to_str().unwrap());
+            assert!(Database::open(&place.file(), &wrong).is_err());
+            assert!(answers(&switch, "PRAGMA cipher_log_level", "NONE").unwrap());
+            drop(place.open().unwrap());
+            log_into("off");
+            assert_eq!(fs::read_to_string(&log).unwrap(), "");
+        },
+    );
 }
 
 #[test]
@@ -157,8 +164,8 @@ fn a_build_with_one_other_option_is_refused() {
         "COMPILER=made-up",
         "EXTRA_INIT=sqlcipher_extra_init",
         "EXTRA_INIT_MUTEXED=sqlcipher_extra_init",
-        "MAX_COLUMN=100",
-        "MAX_EXPR_DEPTH=30",
+        "MAX_COLUMN=16",
+        "MAX_EXPR_DEPTH=16",
         "OMIT_LOAD_EXTENSION",
         "TEMP_STORE=3",
     ]
@@ -186,40 +193,46 @@ fn a_build_with_one_other_option_is_refused() {
 
 #[test]
 fn a_build_without_the_memory_setting_is_refused() {
-    alone("a_build_without_the_memory_setting_is_refused", || {
-        assert!(kexat_sys::start_sqlite());
-        let db = Connection::open_in_memory().unwrap();
-        assert_eq!(
-            guard(&db, "PRAGMA cipher_memory_security", "1"),
-            Err(StoreError::Guard)
-        );
-        db.execute_batch("PRAGMA cipher_memory_security = ON")
-            .unwrap();
-        assert_eq!(guard(&db, "PRAGMA cipher_memory_security", "1"), Ok(()));
-    });
+    alone(
+        "database::tests::a_build_without_the_memory_setting_is_refused",
+        || {
+            assert!(kexat_sys::start_sqlite());
+            let db = Connection::open_in_memory().unwrap();
+            assert_eq!(
+                guard(&db, "PRAGMA cipher_memory_security", "1"),
+                Err(StoreError::Guard)
+            );
+            db.execute_batch("PRAGMA cipher_memory_security = ON")
+                .unwrap();
+            assert_eq!(guard(&db, "PRAGMA cipher_memory_security", "1"), Ok(()));
+        },
+    );
 }
 
 #[test]
 fn another_version_is_refused_before_the_key() {
-    alone("another_version_is_refused_before_the_key", || {
-        let other = Build {
-            version: "4.22.0 community",
-            ..BUILD
-        };
-        assert!(kexat_sys::start_sqlite());
-        assert_eq!(first_connection(&other), Err(StoreError::Guard));
-        let db = Connection::open_in_memory().unwrap();
-        assert_eq!(give_key(&db, &secret(&KEY), &other), Err(StoreError::Guard));
-        assert_eq!(provider(&db), Err(rusqlite::Error::QueryReturnedNoRows));
-        assert_eq!(give_key(&db, &secret(&KEY), &BUILD), Ok(()));
-        assert_eq!(provider(&db).as_deref(), Ok(BUILD.provider));
-    });
+    alone(
+        "database::tests::another_version_is_refused_before_the_key",
+        || {
+            let other = Build {
+                version: "4.22.0 community",
+                ..BUILD
+            };
+            assert!(kexat_sys::start_sqlite());
+            assert_eq!(first_connection(&other), Err(StoreError::Guard));
+            let db = Connection::open_in_memory().unwrap();
+            assert_eq!(give_key(&db, &secret(&KEY), &other), Err(StoreError::Guard));
+            assert_eq!(provider(&db), Err(rusqlite::Error::QueryReturnedNoRows));
+            assert_eq!(give_key(&db, &secret(&KEY), &BUILD), Ok(()));
+            assert_eq!(provider(&db).as_deref(), Ok(BUILD.provider));
+        },
+    );
 }
 
 #[test]
 fn another_provider_is_refused_at_the_first_connection() {
     alone(
-        "another_provider_is_refused_at_the_first_connection",
+        "database::tests::another_provider_is_refused_at_the_first_connection",
         || {
             let other = Build {
                 provider: "libtomcrypt",
