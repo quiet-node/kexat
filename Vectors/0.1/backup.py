@@ -72,6 +72,11 @@ def _counted_layout(label: str) -> Layout:
     )))
 
 
+def changed_ends(tag: bytes) -> tuple[tuple[str, bytes], ...]:
+    """Return a tag with one bit changed in its first byte, and one with a bit changed in its last byte."""
+    return ("first", bytes([tag[0] ^ 1]) + tag[1:]), ("last", tag[:-1] + bytes([tag[-1] ^ 1]))
+
+
 NAME_LAYOUTS = {
     "snapshot": _counted_layout("backup-name/v1"),
     "delta": _counted_layout("backup-name-delta/v1"),
@@ -313,6 +318,12 @@ def _names() -> Document:
          forged(counted(time="20261230T240000Z"), "snapshot", time=START_OF_DAY + 86_400)),
         ("a second before 1970, tagged as 2^64 - 1", "name_time",
          forged(counted(time="19691231T235959Z"), "snapshot", time=U64_MAX)),
+        *((f"a changed bit in the {end} byte of the tag", "tag_mismatch",
+           f"{stem[:-2 * TAG_SIZE]}{changed.hex()}.age")
+          for end, changed in changed_ends(bytes.fromhex(stem[-2 * TAG_SIZE:]))),
+        ("a tag without its last byte", "name_form", f"{stem[:-2]}.age"),
+        ("a tag with a byte more", "name_form", f"{stem}00.age"),
+        ("a segment with a tag without its last byte", "name_form", f"{segment.removesuffix('.age')[:-2]}.age"),
         ("the time with lower-case letters", "name_form", edited("T000000Z", "t000000z")),
         ("an upper-case E before the epoch", "name_form", edited("-e3-", "-E3-")),
         ("an upper-case D before the log count", "name_form", edited("-d5310-", "-D5310-", delta)),
@@ -684,6 +695,9 @@ def _add_file_refusals(document: Document, kind: Member, good: BackupFile) -> No
            BackupFile(good.name, changed, good.tag, good.database))
     refuse("a member that is no JSON under the old MAC", "mac_mismatch",
            BackupFile(good.name, b"{", good.tag, good.database))
+    for end, tag in changed_ends(good.tag):
+        refuse(f"a changed bit in the {end} byte of the MAC", "mac_mismatch",
+               BackupFile(good.name, good.member, tag, good.database))
     for size, tag in ((31, good.tag[:31]), (33, good.tag + b"\0"), (64, good.tag.hex().encode())):
         refuse(f"an .hmac member of {size} bytes", "hmac_size", BackupFile(good.name, good.member, tag, good.database))
     epoch, vault = '"epoch":"3"', f'"vault_id":"{VAULT_ID.hex()}"'

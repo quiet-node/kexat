@@ -388,6 +388,26 @@
    "refused_by": "mac_mismatch"
   },
   {
+   "name": "delta file: a changed bit in the first byte of the MAC",
+   "inputs": {
+    "file_name": "80818283-e3-d5310-20261230T000000Z-e0e1e2e3-30d0c79a29fe3295de72557209a3314f.age",
+    "json": "{\"format_version\":\"1\",\"vault_id\":\"808182838485868788898a8b8c8d8e8f\",\"epoch\":\"3\",\"first_seq\":\"5301\",\"last_seq\":\"5310\",\"previous_head\":\"303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f\",\"log_head\":\"e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff\",\"time\":\"1798588800\",\"database_sha256\":\"272a14e9e40dd040ca5eb6fdf5c69e4ef94861722f78f83123257efecfafc1f5\",\"schema_version\":\"1\"}",
+    "hmac_member": "2fc3686aa6078bc926b49521805019ce7983541a6890d045079226359cfc180b",
+    "database": "6d6164652d75702064656c74612e73716c6974652c206e6f742061206461746162617365"
+   },
+   "refused_by": "mac_mismatch"
+  },
+  {
+   "name": "delta file: a changed bit in the last byte of the MAC",
+   "inputs": {
+    "file_name": "80818283-e3-d5310-20261230T000000Z-e0e1e2e3-30d0c79a29fe3295de72557209a3314f.age",
+    "json": "{\"format_version\":\"1\",\"vault_id\":\"808182838485868788898a8b8c8d8e8f\",\"epoch\":\"3\",\"first_seq\":\"5301\",\"last_seq\":\"5310\",\"previous_head\":\"303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f\",\"log_head\":\"e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff\",\"time\":\"1798588800\",\"database_sha256\":\"272a14e9e40dd040ca5eb6fdf5c69e4ef94861722f78f83123257efecfafc1f5\",\"schema_version\":\"1\"}",
+    "hmac_member": "2ec3686aa6078bc926b49521805019ce7983541a6890d045079226359cfc180a",
+    "database": "6d6164652d75702064656c74612e73716c6974652c206e6f742061206461746162617365"
+   },
+   "refused_by": "mac_mismatch"
+  },
+  {
    "name": "delta file: an .hmac member of 31 bytes",
    "inputs": {
     "file_name": "80818283-e3-d5310-20261230T000000Z-e0e1e2e3-30d0c79a29fe3295de72557209a3314f.age",
@@ -911,6 +931,26 @@
     "file_name": "80818283-s7-6588018d8c892ca4a672065ccbdee61c.age",
     "json": "{",
     "hmac_member": "4c5247bc0690f5ae9e71d1e6b45b7adbc1ffeaa4acfbb22357b2b5cc1c6bc9c9",
+    "database": "6d6164652d7570207365676d656e742e73716c6974652c206e6f742061206461746162617365"
+   },
+   "refused_by": "mac_mismatch"
+  },
+  {
+   "name": "segment file: a changed bit in the first byte of the MAC",
+   "inputs": {
+    "file_name": "80818283-s7-6588018d8c892ca4a672065ccbdee61c.age",
+    "json": "{\"format_version\":\"1\",\"vault_id\":\"808182838485868788898a8b8c8d8e8f\",\"epoch\":\"3\",\"segment_id\":\"7\",\"first_seq\":\"4001\",\"last_seq\":\"5300\",\"log_head\":\"303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f\",\"database_sha256\":\"2e42203ee816e2b71ca23d5a672c701e5143249e7f3921fe7c85a7822e0bf92d\"}",
+    "hmac_member": "4d5247bc0690f5ae9e71d1e6b45b7adbc1ffeaa4acfbb22357b2b5cc1c6bc9c9",
+    "database": "6d6164652d7570207365676d656e742e73716c6974652c206e6f742061206461746162617365"
+   },
+   "refused_by": "mac_mismatch"
+  },
+  {
+   "name": "segment file: a changed bit in the last byte of the MAC",
+   "inputs": {
+    "file_name": "80818283-s7-6588018d8c892ca4a672065ccbdee61c.age",
+    "json": "{\"format_version\":\"1\",\"vault_id\":\"808182838485868788898a8b8c8d8e8f\",\"epoch\":\"3\",\"segment_id\":\"7\",\"first_seq\":\"4001\",\"last_seq\":\"5300\",\"log_head\":\"303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f\",\"database_sha256\":\"2e42203ee816e2b71ca23d5a672c701e5143249e7f3921fe7c85a7822e0bf92d\"}",
+    "hmac_member": "4c5247bc0690f5ae9e71d1e6b45b7adbc1ffeaa4acfbb22357b2b5cc1c6bc9c8",
     "database": "6d6164652d7570207365676d656e742e73716c6974652c206e6f742061206461746162617365"
    },
    "refused_by": "mac_mismatch"

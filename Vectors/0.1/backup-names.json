@@ -605,6 +605,41 @@
    "refused_by": "name_time"
   },
   {
+   "name": "a changed bit in the first byte of the tag",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-341b62762036766f4cd9dc92233ef588.age"
+   },
+   "refused_by": "tag_mismatch"
+  },
+  {
+   "name": "a changed bit in the last byte of the tag",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef589.age"
+   },
+   "refused_by": "tag_mismatch"
+  },
+  {
+   "name": "a tag without its last byte",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef5.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "a tag with a byte more",
+   "inputs": {
+    "file_name": "80818283-e3-5310-20261230T000000Z-e0e1e2e3-351b62762036766f4cd9dc92233ef58800.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
+   "name": "a segment with a tag without its last byte",
+   "inputs": {
+    "file_name": "80818283-s7-6588018d8c892ca4a672065ccbdee6.age"
+   },
+   "refused_by": "name_form"
+  },
+  {
    "name": "the time with lower-case letters",
    "inputs": {
     "file_name": "80818283-e3-5310-20261230t000000z-e0e1e2e3-351b62762036766f4cd9dc92233ef588.age"
