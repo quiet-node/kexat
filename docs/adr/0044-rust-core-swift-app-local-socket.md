@@ -410,7 +410,7 @@ What stays as it is: one small reviewed crate holds every `unsafe` and FFI site,
 
 **Options considered.**
 
-1. **Leave the panic strategy and the number of code units at Cargo's defaults** (`unwind` and 16). Rejected. After a panic one thread can end while the rest of the core runs on. In the machine code of `kexat-crypto` an unwinding panic also leaves the function that wipes the stack before the wipe. And with 16 units the optimizer sees other pieces of code than in the reading, so the release would hold machine code that nobody read.
+1. **Leave the panic strategy and the number of code units at Cargo's defaults** (`unwind` and 16). Rejected. ADR 0055 rules out a core without its actor or with a poisoned lock, and an unwinding panic can leave both behind. In `kexat-crypto` the wipe of the stack is an ordinary call after the computation, so a panic that unwinds out of the computation would pass it by. And with 16 units the optimizer sees other pieces of code than in the reading, so the release would hold machine code that nobody read.
 2. **Catch every panic in the code and end the process there.** Rejected: each thread would need it, and one that is forgotten shows nowhere.
 3. **Settings in the profile.** Chosen: one place, for every crate of a program.
 
@@ -432,7 +432,7 @@ Link-time optimization across crates stays off. It needs no line: its default, `
 
 - VERIFIED 2026-12-31 (Cargo book of 1.100.1, "Profiles"): `panic = "abort"` ends the process at a panic. Tests, benchmarks, build scripts and proc macros ignore the setting, and a test is built with unwinding in all of its dependencies. The default is 16 units in a build that is not incremental. With `lto = false` and one unit there is no link-time optimization.
 - VERIFIED 2026-12-31 (rustc book of 1.100.1, "Codegen Options", `lto`): the compiler does the same without the option.
-- VERIFIED 2026-12-31 (machine code of `kexat-crypto` for `aarch64-apple-darwin`, built on GitHub from the draft pull request #686): with unwinding, each function that starts a computation and then wipes the stack has a path out that skips the wipe. With `panic = "abort"` that path is gone.
+- VERIFIED 2026-12-31 (machine code of `kexat-crypto` for `aarch64-apple-darwin`, built on GitHub from the draft pull request #686): with the default profile, the three functions that do the computations can reach a call that goes on with unwinding (`_Unwind_Resume`). With `panic = "abort"` and one unit they reach none. That unwinding would pass by the wipe is a conclusion from the source, where the caller wipes after the computation and not in a `Drop`; no run showed it.
 - VERIFIED 2026-12-31 (source of rustc 1.100.1, `compiler/rustc_session/src/config.rs`): the compiler builds a crate as one unit when it is asked to print the machine code and no number of units is given. That is how the reading saw one unit.
 
 **Consequences and accepted compromises.** A release build takes longer. `cargo test --release` still builds with unwinding, so the known-answer vectors that ADR 0045 runs before a release go through the same source and optimizer settings, but not through the same panic strategy as the shipped program. The settings hold for the programs in the Cargo workspace and not for the Swift app.
