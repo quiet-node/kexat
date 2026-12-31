@@ -653,7 +653,7 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
-  # The check of the two seals of 0.1 with libsodium, a second library (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). It downloads one Ubuntu package, compares its size and SHA-256 before any byte of it is used, unpacks it into a temporary folder and installs nothing. The archive drops a version when a newer one replaces it; the snapshot service keeps it. A new version is a new pin: the values come from the signed index of the archive, and they change here and in that ADR.
+  # The check of the two seals of 0.1 with libsodium, a second library (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). It downloads one Ubuntu package, compares its size and SHA-256 before any byte of it is used, unpacks it into a temporary folder and installs nothing. The archive drops a version when a newer one replaces it; the snapshot service keeps it. A new version is a new pin: the values come from the signed index of the archive, and they change here and in that ADR. The script knows the hash of the library file and runs as the base commit has it, so its pull request comes first, and this one right after it: between the two, the check is red everywhere.
   seal-check:
     name: seal-check
     needs: range
@@ -669,6 +669,18 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Assert the python3 version
+        run: |
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
+          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
+          if sys.version_info[:2] < (major, minor):
+              print("::error::python3 is older than the minimum the harness scripts need.")
+              sys.exit(1)'
       - name: Download the package and check it
         run: |
           deb="$RUNNER_TEMP/libsodium.deb"
@@ -684,12 +696,24 @@ jobs:
           HEAD: ${{ needs.range.outputs.head }}
           SCRIPT: .github/scripts/seal_known_answers.py
         run: |
-          git cat-file -e "$BASE^{commit}"
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          if git cat-file -e "$BASE:$SCRIPT" 2>/dev/null; then
+            echo "Running $SCRIPT as the base commit $BASE has it."
+            git cat-file blob "$BASE:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          else
+            echo "Running $SCRIPT as the head commit $HEAD has it: the file is absent at the base commit (first introduction)."
+            git cat-file blob "$HEAD:$SCRIPT" > "$RUNNER_TEMP/check.py"
+          fi
+          module=.github/scripts/log_text.py
           from="$BASE"
-          git cat-file -e "$BASE:$SCRIPT" 2>/dev/null || from="$HEAD"
-          echo "Running $SCRIPT as the commit $from has it. The base commit is $BASE; the head commit's copy runs only when the base has none (first introduction)."
-          git show "$from:$SCRIPT" > "$RUNNER_TEMP/seal_known_answers.py"
-          python3 -I "$RUNNER_TEMP/seal_known_answers.py" "$RUNNER_TEMP/libsodium/$LIBRARY" .
+          git cat-file -e "$BASE:$module" 2>/dev/null || from="$HEAD"
+          if [ "$from" = "$BASE" ] && ! git cat-file -e "$BASE:$SCRIPT" 2>/dev/null && [ "$(git rev-parse --verify -q "$BASE:$module")" != "$(git rev-parse --verify -q "$HEAD:$module")" ]; then
+            echo "::error::$SCRIPT is not in the base commit, and $module differs between the base and the head commit: merge the change of the module first, or take the base branch in."
+            exit 1
+          fi
+          echo "Taking $module as the commit $from has it."
+          git cat-file blob "$from:$module" > "$RUNNER_TEMP/log_text.py"
+          python3 -I "$RUNNER_TEMP/check.py" "$RUNNER_TEMP/libsodium/$LIBRARY" .
 
   # The one check the branch ruleset on main requires (ADR 0047 item 1, PD-97; see the header). It always runs and passes only when every job it needs succeeded, so a failed, cancelled or skipped job fails it. The length test stops an empty result list from passing.
   required:

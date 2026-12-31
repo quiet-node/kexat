@@ -12,25 +12,38 @@ LIBRARY is the full path of a libsodium shared object whose package the job has 
 2026-12-31).
 The library has to give the example of the draft before it seals an input, and to pass the tests of Wycheproof. A pass
 shows one implementation, checked with published vectors: it is no comparison with the Rust code of the seal. Python
-standard library only.
+standard library only, and log_text.py beside this file.
 """
 
 import ctypes
 import hashlib
 import json
+import os
 import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+# -I keeps the folder of this file off the import path. Appended, so nothing in it hides a standard module.
+sys.dont_write_bytecode = True
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+from log_text import quoted  # noqa: E402
+
 KEY_SIZE, NONCE_SIZE, TAG_SIZE = 32, 24, 16
 FORMAT_BYTE = b"\2"
 LISTED_MAX = 1024
-SEAL_PARTS = frozenset({"key", "nonce", "associated_data", "plaintext"})
+PLAINTEXT_MAX = 1_048_576
+# Two kinds of vectors count here: the inputs of a seal, and a stored form with its parts. Each kind has the fields that
+# only it has, and all the fields that it needs.
+SEAL = ("inputs of a seal", {"key", "plaintext", "stored_size"},
+        {"key", "nonce", "associated_data", "plaintext", "stored_size"})
+STORED_PARTS = ("stored forms with their parts", {"ciphertext", "tag"}, {"nonce", "ciphertext", "tag", "bytes"})
 
 VECTORS = Path("Vectors/0.1")
-# Each layout with the least number of seal inputs that its file has to hold. A new vector needs no change here.
-SEAL_FILES = {"value-seal.json": 3, "kval-wrap.json": 1, "canary-item.json": 1}
+# Each file with the least number of vectors of each kind that it has to hold. A new vector needs no change here. The
+# canary has the layout of the value seal, whose file shows the parts.
+SEAL_FILES = {"value-seal.json": (3, 2), "kval-wrap.json": (1, 1), "canary-item.json": (1, 0)}
 KNOWN_ANSWERS = Path("Vectors/known-answers/seals.json")
 # The file libsodium.so.23.3.0 of the package that ADR 0054 admits. The hash of the package is in the harness workflow.
 # Another package changes both, and an amendment of ADR 0054 comes first. The job runs this script as the base branch
@@ -153,21 +166,42 @@ def plaintext_of(shown: str | dict[str, Any]) -> bytes:
     """Return the plaintext of a vector. A long one is zero bytes, given by its size and its SHA-256."""
     if isinstance(shown, str):
         return bytes.fromhex(shown)
-    data = bytes(shown["size"])
+    size = shown["size"]
+    if type(size) is not int or not 0 <= size <= PLAINTEXT_MAX:
+        raise Failure(f"the size of a long plaintext is no number from 0 to {PLAINTEXT_MAX}")
+    data = bytes(size)
     if hashlib.sha256(data).hexdigest() != shown["sha256"]:
         raise Failure("a long plaintext is not made of zero bytes")
     return data
 
 
-def seal_inputs(name: str, document: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return the vectors of one file that hold every input of a seal. Too few of them are a mistake.
+def vectors_of(kind: tuple[str, set[str], set[str]], least: int, name: str, document: dict[str, Any]) -> list[dict]:
+    """Return the fields of each vector of one kind, with its inputs among them.
 
-    Without the count, a vector that loses an input would drop out of the check and nobody would see it.
+    A vector that lacks a field, and too few vectors, are mistakes: such a vector would drop out of the check and nobody
+    would see it.
     """
-    found = [vector for vector in document["vectors"] if SEAL_PARTS <= vector.get("inputs", {}).keys()]
-    if len(found) < SEAL_FILES[name]:
-        raise Failure(f"{name} holds {len(found)} inputs of a seal, fewer than {SEAL_FILES[name]}")
+    text, marks, needed = kind
+    found = [fields for vector in document["vectors"] if marks & (fields := vector.get("inputs", {}) | vector).keys()]
+    for fields in found:
+        if lacking := sorted(needed - fields.keys()):
+            raise Failure(f"{name}, {fields['name']}: it lacks {', '.join(lacking)}")
+    if len(found) < least:
+        raise Failure(f"{name} holds {len(found)} {text}, fewer than {least}")
     return found
+
+
+def stored_form(nonce: bytes, sealed: bytes) -> bytes:
+    """Return the stored form of a nonce and of the ciphertext with its tag."""
+    return FORMAT_BYTE + nonce + sealed
+
+
+def check_order(name: str, document: dict[str, Any]) -> None:
+    """Stop when a vector that shows the parts of a stored form has them in another order than this program."""
+    for fields in vectors_of(STORED_PARTS, SEAL_FILES[name][1], name, document):
+        nonce, ciphertext, tag = (bytes.fromhex(fields[part]) for part in ("nonce", "ciphertext", "tag"))
+        if stored_form(nonce, ciphertext + tag).hex() != fields["bytes"]:
+            raise Failure(f"{name}, {fields['name']}: the parts have another order than in the sealed bytes")
 
 
 def flipped(data: bytes, at: int) -> bytes:
@@ -197,25 +231,24 @@ def check_refusals(
     return len(tried)
 
 
-def answer(library: Any, vector: dict[str, Any]) -> dict[str, Any]:
+def answer(library: Any, fields: dict[str, Any]) -> dict[str, Any]:
     """Return the stored bytes of one vector: the format byte, the nonce, the ciphertext and the tag."""
-    inputs = vector["inputs"]
-    key, nonce, aad = (bytes.fromhex(inputs[part]) for part in ("key", "nonce", "associated_data"))
-    plaintext = plaintext_of(inputs["plaintext"])
+    key, nonce, aad = (bytes.fromhex(fields[part]) for part in ("key", "nonce", "associated_data"))
+    plaintext = plaintext_of(fields["plaintext"])
     if (len(key), len(nonce)) != (KEY_SIZE, NONCE_SIZE):
-        raise Failure(f"{vector['name']}: a key or a nonce of the wrong size")
+        raise Failure(f"{fields['name']}: a key or a nonce of the wrong size")
 
     def opens(with_key: bytes, with_aad: bytes, form: bytes) -> bytes | None:
         """Open a stored form whose format byte has been checked."""
         body = form[len(FORMAT_BYTE) :]
         return library.open(with_key, body[:NONCE_SIZE], with_aad, body[NONCE_SIZE:])
 
-    stored = FORMAT_BYTE + nonce + library.seal(key, nonce, aad, plaintext)
-    if len(stored) != vector["stored_size"]:
-        raise Failure(f"{vector['name']}: the stored form does not have its stated size")
+    stored = stored_form(nonce, library.seal(key, nonce, aad, plaintext))
+    if len(stored) != fields["stored_size"]:
+        raise Failure(f"{fields['name']}: the stored form does not have its stated size")
     if opens(key, aad, stored) != plaintext:
-        raise Failure(f"{vector['name']}: the stored form does not open to its plaintext")
-    found = {"name": vector["name"], "refused_changes": check_refusals(opens, key, aad, stored)}
+        raise Failure(f"{fields['name']}: the stored form does not open to its plaintext")
+    found = {"name": fields["name"], "refused_changes": check_refusals(opens, key, aad, stored)}
     if len(stored) > LISTED_MAX:
         return found | {"size": len(stored), "sha256": hashlib.sha256(stored).hexdigest()}
     return found | {"stored": stored.hex()}
@@ -232,7 +265,7 @@ def answers(library: Any, documents: dict[str, dict[str, Any]]) -> dict[str, Any
             f" stored form of more than {LISTED_MAX} bytes, only the first and the last byte of the ciphertext are"
             " changed.",
         "files": {
-            name: [answer(library, vector) for vector in seal_inputs(name, document)]
+            name: [answer(library, fields) for fields in vectors_of(SEAL, SEAL_FILES[name][0], name, document)]
             for name, document in documents.items()
         },
     }
@@ -241,7 +274,10 @@ def answers(library: Any, documents: dict[str, dict[str, Any]]) -> dict[str, Any
 def check_sealed_bytes(library: Any, root: Path) -> str:
     """Compare the committed sealed bytes with those of the library. Print the computed file when they differ."""
     documents = {name: json.loads((root / VECTORS / name).read_text(encoding="utf-8")) for name in SEAL_FILES}
-    computed = json.dumps(answers(library, documents), indent=1) + "\n"
+    for name, document in documents.items():
+        check_order(name, document)
+    # A vector has its name from a pull request, and the runner reads "##[" as a command anywhere in a printed line.
+    computed = json.dumps(answers(library, documents), indent=1).replace("##[", "##\\u005b") + "\n"
     committed = root / KNOWN_ANSWERS
     if not committed.is_file():
         print(computed, end="")
@@ -290,7 +326,7 @@ def main(arguments: list[str]) -> int:
     except Failure as failure:
         found = [str(failure)]
     for problem in found:
-        print(f"::error::{problem}")
+        print(f"::error::{quoted(problem)}")
     return 1 if found else 0
 
 

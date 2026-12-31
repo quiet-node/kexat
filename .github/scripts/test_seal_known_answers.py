@@ -60,9 +60,23 @@ def vector(plaintext: object = "616263", stored_size: int = 44, **changed: objec
     return {"name": "a seal", "inputs": inputs | changed, "stored_size": stored_size}
 
 
+def parts(**changed: object) -> dict:
+    """Return a vector that shows the parts of a stored form."""
+    shown = {"nonce": "c8" * 24, "ciphertext": "010203", "tag": "f0" * 16}
+    return {"name": "parts", "bytes": "02" + "".join(shown.values())} | shown | changed
+
+
+def documents(**changed: list[dict]) -> dict[str, str]:
+    """Return the text of each vector file with the least number of vectors, or with the given ones."""
+    return {
+        name: json.dumps({"vectors": changed.get(name.split("-")[0], [vector()] * seals + [parts()] * forms)})
+        for name, (seals, forms) in program.SEAL_FILES.items()
+    }
+
+
 def run(library: object, *vectors: dict) -> dict:
     """Return the answers for one file with these vectors."""
-    with mock.patch.object(program, "SEAL_FILES", {"seal.json": 1}):
+    with mock.patch.object(program, "SEAL_FILES", {"seal.json": (1, 0)}):
         return program.answers(library, {"seal.json": {"vectors": [{"name": "no seal"}, *vectors]}})
 
 
@@ -112,29 +126,68 @@ class SealKnownAnswersTest(unittest.TestCase):
     def test_failures(self) -> None:
         """A library or a vector file that is not what the program expects is a failure."""
         other_bytes = {"rule": "ones", "size": 5000, "sha256": hashlib.sha256(b"\1" * 5000).hexdigest()}
-        for name, library, vectors in (
-            ("associated data not covered", IgnoresAad(), [vector()]),
-            ("no input of a seal", StandIn(), []),
-            ("another stored size", StandIn(), [vector(stored_size=45)]),
-            ("a short nonce", StandIn(), [vector(nonce="c8" * 12)]),
-            ("a short key", StandIn(), [vector(key="20" * 16)]),
-            ("a long plaintext of other bytes", StandIn(), [vector(other_bytes, 5041)]),
+        wrong_size = "a key or a nonce of the wrong size"
+        no_number = other_bytes | {"size": [1] * 5000}
+        too_long = other_bytes | {"size": program.PLAINTEXT_MAX + 1}
+        for name, library, vectors, message in (
+            ("associated data not covered", IgnoresAad(), [vector()], "a changed input opens"),
+            ("no input of a seal", StandIn(), [], "holds 0 inputs of a seal, fewer than 1"),
+            ("another stored size", StandIn(), [vector(stored_size=45)], "does not have its stated size"),
+            ("a short nonce", StandIn(), [vector(stored_size=32, nonce="c8" * 12)], wrong_size),
+            ("a short key", StandIn(), [vector(key="20" * 16)], wrong_size),
+            ("a long plaintext of other bytes", StandIn(), [vector(other_bytes, 5041)], "not made of zero bytes"),
+            ("a list as the size", StandIn(), [vector(no_number, 5041)], "is no number from 0"),
+            ("a true as the size", StandIn(), [vector(other_bytes | {"size": True}, 42)], "is no number from 0"),
+            ("a size over the limit", StandIn(), [vector(too_long, 5041)], "is no number from 0"),
         ):
-            with self.subTest(name), self.assertRaises(program.Failure):
+            with self.subTest(name), self.assertRaisesRegex(program.Failure, message):
                 run(library, *vectors)
 
-    def test_number_of_seal_inputs(self) -> None:
-        """Each layout needs its number of seal inputs. None, one less and one that lost a part are failures."""
-        self.assertEqual(program.SEAL_FILES, {"value-seal.json": 3, "kval-wrap.json": 1, "canary-item.json": 1})
-        lost = vector()
-        del lost["inputs"]["nonce"]
-        for name, least in program.SEAL_FILES.items():
-            for vectors in ([], [vector()] * (least - 1), [vector()] * (least - 1) + [lost]):
-                with self.subTest(name, vectors=len(vectors)), self.assertRaisesRegex(program.Failure, "fewer than"):
-                    program.answers(StandIn(), {name: {"vectors": vectors}})
-            for more in (0, 1):
-                found = program.answers(StandIn(), {name: {"vectors": [vector()] * (least + more)}})
-                self.assertEqual(len(found["files"][name]), least + more)
+    def test_number_of_vectors(self) -> None:
+        """Each file needs its number of vectors of both kinds. One less is a failure, and one more is not."""
+        least = {"value-seal.json": (3, 2), "kval-wrap.json": (1, 1), "canary-item.json": (1, 0)}
+        self.assertEqual(program.SEAL_FILES, least)
+        for name, counts in least.items():
+            for kind, count, one in zip((program.SEAL, program.STORED_PARTS), counts, (vector(), parts()), strict=True):
+                for number in range(count + 2):
+                    with self.subTest(name, kind=kind[0], number=number):
+                        document = {"vectors": [{"name": "another kind", "bytes": ""}] + [one] * number}
+                        if number < count:
+                            with self.assertRaisesRegex(program.Failure, "fewer than"):
+                                program.vectors_of(kind, count, name, document)
+                        else:
+                            self.assertEqual(len(program.vectors_of(kind, count, name, document)), number)
+
+    def test_a_vector_that_lacks_a_field(self) -> None:
+        """A vector beyond the least number that lacks a field, or has it under another name, is a failure."""
+        for field in ("key", "nonce", "associated_data", "plaintext"):
+            lost = vector()
+            lost["inputs"]["other"] = lost["inputs"].pop(field)
+            with self.subTest(field), self.assertRaisesRegex(program.Failure, f"a seal: it lacks {field}$"):
+                run(StandIn(), vector(), lost)
+        forms = [(parts(), field) for field in ("nonce", "ciphertext", "tag", "bytes")]
+        for one, field in ((vector(), "stored_size"), *forms):
+            del one[field]
+            whole = json.loads(documents()["value-seal.json"])["vectors"]
+            with self.subTest(field), self.assertRaisesRegex(program.Failure, f": it lacks {field}$"):
+                program.check_order("value-seal.json", {"vectors": [*whole, one]})
+                run(StandIn(), *whole, one)
+
+    def test_order_of_the_parts(self) -> None:
+        """The parts of a stored form stand in the order of the sealed bytes, whether they are inputs or outputs."""
+        good = parts()
+        inputs = {part: good[part] for part in ("nonce", "ciphertext", "tag")}
+        as_inputs = {"name": "parts", "bytes": good["bytes"], "inputs": inputs}
+        for one in (good, as_inputs):
+            program.check_order("kval-wrap.json", {"vectors": [one]})
+        with self.assertRaisesRegex(program.Failure, "holds 0 stored forms with their parts, fewer than 1"):
+            program.check_order("kval-wrap.json", {"vectors": [vector()]})
+        for order in (("ciphertext", "nonce", "tag"), ("nonce", "tag", "ciphertext")):
+            wrong = "02" + "".join(good[part] for part in order)
+            for one in (good, as_inputs):
+                one = one | {"bytes": wrong}
+                with self.subTest(order, one=one), self.assertRaisesRegex(program.Failure, "another order"):
+                    program.check_order("kval-wrap.json", {"vectors": [good, one]})
 
     def test_wycheproof(self) -> None:
         """A valid test opens and seals, a changed tag does not, and only a marked nonce size is left out."""
@@ -142,16 +195,19 @@ class SealKnownAnswersTest(unittest.TestCase):
         changed = good | {"tag": "00" * 16, "result": "invalid", "flags": ["ModifiedTag"]}
         size = good | {"iv": "c8" * 12, "result": "invalid", "flags": ["InvalidNonceSize"]}
         self.assertEqual(program.check_wycheproof(StandIn(), wycheproof_file(good, changed, size)), (2, [size["tcId"]]))
-        for name, test in (
-            ("a wrong tag that counts as valid", good | {"tag": "00" * 16}),
-            ("a right tag that counts as invalid", good | {"result": "invalid"}),
-            ("another plaintext", good | {"msg": "616264"}),
-            ("a nonce size that is not marked", size | {"flags": []}),
-            ("a nonce size that counts as valid", size | {"result": "valid"}),
-            ("a short key", good | {"key": "20" * 16}),
-            ("another result", good | {"result": "acceptable"}),
+        size_unmarked = "a nonce of another size without that mark"
+        unknown = "not a test of this construction"
+        for name, test, message in (
+            ("a wrong tag that counts as valid", good | {"tag": "00" * 16}, "does not open it as expected"),
+            ("a right tag that counts as invalid", good | {"result": "invalid"}, "does not open it as expected"),
+            ("another plaintext", good | {"msg": "616264"}, "does not open it as expected"),
+            ("a nonce size that is not marked", size | {"flags": []}, size_unmarked),
+            ("a nonce size that counts as valid", size | {"result": "valid"}, size_unmarked),
+            ("a short key", changed | {"key": "20" * 16}, unknown),
+            ("a short tag", changed | {"tag": "00" * 15}, unknown),
+            ("another result", changed | {"result": "acceptable"}, unknown),
         ):
-            with self.subTest(name), self.assertRaises(program.Failure):
+            with self.subTest(name), self.assertRaisesRegex(program.Failure, message):
                 program.check_wycheproof(StandIn(), wycheproof_file(test))
 
     def test_committed_files(self) -> None:
@@ -161,8 +217,7 @@ class SealKnownAnswersTest(unittest.TestCase):
             tests = wycheproof_file(wycheproof_test())
             for path in (root / program.VECTORS, (root / program.WYCHEPROOF).parent):
                 path.mkdir(parents=True)
-            for name, least in program.SEAL_FILES.items():
-                document = json.dumps({"vectors": [vector()] * least})
+            for name, document in documents().items():
                 (root / program.VECTORS / name).write_text(document, encoding="utf-8")
             with (
                 mock.patch.object(program, "WYCHEPROOF_SHA256", hashlib.sha256(tests).hexdigest()),
@@ -180,6 +235,62 @@ class SealKnownAnswersTest(unittest.TestCase):
                 self.assertEqual(printed_again, printed)
                 with self.assertRaises(program.Failure):
                     problems(WrongDraft(), root)
+
+    def test_the_exit_code(self) -> None:
+        """The program ends with status 0 when everything matches, and with status 1 and an error for each problem."""
+        tests, name = wycheproof_file(wycheproof_test()), "::stop-commands::x\n::notice::y ##[error]"
+        good = documents()
+        more = documents(kval=[vector(), vector(), parts()])
+        order = documents(value=[*[vector()] * 3, parts(), parts(bytes="02" + "00" * 43)])
+        odd = [{**vector(), "name": name}, parts()]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for path in (root / program.VECTORS, (root / program.WYCHEPROOF).parent):
+                path.mkdir(parents=True)
+
+            def result(vectors: dict[str, str], known: str | None, wycheproof: bytes = tests) -> tuple[int, list[str]]:
+                """Return the status and the printed lines for these files."""
+                for file, text in vectors.items():
+                    (root / program.VECTORS / file).write_text(text, encoding="utf-8")
+                (root / program.WYCHEPROOF).write_bytes(wycheproof)
+                (root / program.KNOWN_ANSWERS).unlink(missing_ok=True)
+                if known is not None:
+                    (root / program.KNOWN_ANSWERS).write_text(known, encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()) as printed:
+                    return program.main(["library", folder]), printed.getvalue().splitlines()
+
+            def computed(vectors: dict[str, str]) -> str:
+                """Return the file that the program prints for these vectors."""
+                lines = result(vectors, None)[1]
+                return "\n".join(lines[lines.index("{") : lines.index("}") + 1]) + "\n"
+
+            with (
+                mock.patch.object(program, "Sodium", lambda path: StandIn()),
+                mock.patch.object(program, "WYCHEPROOF_SHA256", hashlib.sha256(tests).hexdigest()),
+                mock.patch.object(program, "WYCHEPROOF_COUNTS", (1, 0)),
+            ):
+                known = computed(good)
+                status, lines = result(good, known)
+                self.assertEqual((status, [line for line in lines if "::" in line]), (0, []))
+                for case, arguments in (
+                    ("a changed byte", (good, known.replace("616263", "616264", 1))),
+                    ("a seal without committed bytes", (more, known)),
+                    ("committed bytes without a seal", (good, computed(more))),
+                    ("no committed bytes", (good, None)),
+                    ("another order of the parts", (order, known)),
+                    ("another file of Wycheproof", (good, known, tests + b" ")),
+                ):
+                    with self.subTest(case):
+                        status, lines = result(*arguments)
+                        self.assertEqual((status, sum(line.startswith("::error::") for line in lines)), (1, 1))
+                for case, changed in (("in the file", {}), ("in an error", {"stored_size": 1})):
+                    with self.subTest(f"a name that holds commands, {case}"):
+                        status, lines = result(documents(kval=[odd[0] | changed, odd[1]]), known)
+                        self.assertEqual(status, 1)
+                        self.assertEqual([line[:9] for line in lines if line.lstrip().startswith("::")], ["::error::"])
+                        self.assertFalse([line for line in lines if "##[" in line])
+                        self.assertTrue([line for line in lines if "stop-commands" in line])
+                self.assertEqual(result(documents(kval=odd), computed(documents(kval=odd)))[0], 0)
 
     def test_wycheproof_counts(self) -> None:
         """A file with another number of tests that run or that are left out is a problem."""
@@ -220,7 +331,7 @@ class SealKnownAnswersTest(unittest.TestCase):
             for path in ("libsodium.so.23", "./libsodium.so.23.3.0", str(link), missing, folder, str(installed)):
                 with self.subTest(path), contextlib.redirect_stdout(io.StringIO()) as printed:
                     self.assertEqual(program.main([path, folder]), 1)
-                    self.assertIn("::error::the ", printed.getvalue())
+                    self.assertIn('::error::"the ', printed.getvalue())
             load.assert_not_called()
 
     def test_usage(self) -> None:
