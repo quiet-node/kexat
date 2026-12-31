@@ -1,6 +1,8 @@
 //! The known-answer tests. Every check panics on the first answer that differs, and every test of a
 //! published file also states how many cases ran, so that none can drop out unseen.
 
+#![cfg(test)]
+
 mod files;
 mod json;
 mod packages;
@@ -22,20 +24,10 @@ const TAG_SIZE: usize = 16;
 const LISTED_MAX: usize = 1024;
 
 /// How many cases of a file ran, by the result that the file gives.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, PartialEq)]
 struct Ran {
     valid: usize,
     invalid: usize,
-}
-
-impl Ran {
-    fn count(&mut self, valid: bool) {
-        if valid {
-            self.valid += 1;
-        } else {
-            self.invalid += 1;
-        }
-    }
 }
 
 /// The text of a published file, when it is unchanged.
@@ -66,7 +58,7 @@ fn check_sha256_short(text: &str) -> usize {
         let bits: usize = bits.parse().unwrap();
         // The file writes one zero byte for the empty message.
         let message = if bits == 0 { vec![] } else { unhex(message) };
-        assert_eq!(message.len() * 8, bits);
+        assert_eq!((message.len(), 0), (bits / 8, bits % 8));
         assert_eq!(
             sha256(&[&message])[..],
             unhex(digest),
@@ -94,7 +86,7 @@ fn check_sha256_chain(text: &str) -> usize {
 /// the test is valid.
 fn wycheproof(text: &str, check: impl Fn(&Json, &Json, bool)) -> Ran {
     let file = Json::read(text);
-    let mut ran = Ran::default();
+    let mut results = Vec::new();
     for group in file.get("testGroups").list() {
         for test in group.get("tests").list() {
             let valid = match test.get("result").text() {
@@ -103,11 +95,15 @@ fn wycheproof(text: &str, check: impl Fn(&Json, &Json, bool)) -> Ran {
                 other => panic!("the result {other}"),
             };
             check(group, test, valid);
-            ran.count(valid);
+            results.push(valid);
         }
     }
-    assert_eq!(ran.valid + ran.invalid, file.get("numberOfTests").number());
-    ran
+    assert_eq!(results.len(), file.get("numberOfTests").number());
+    let count = |result| results.iter().filter(|valid| **valid == result).count();
+    Ran {
+        valid: count(true),
+        invalid: count(false),
+    }
 }
 
 fn check_hmac(text: &str) -> Ran {
@@ -154,6 +150,17 @@ fn check_xchacha(text: &str) -> Ran {
     })
 }
 
+/// How many tests of the file have a nonce that the package does not take, because its nonce is a
+/// type of 24 bytes. They never reach the cipher (ADR 0045, amendment of 2026-12-31).
+fn other_nonces(text: &str) -> usize {
+    let file = Json::read(text);
+    let groups = file.get("testGroups").list().iter();
+    groups
+        .flat_map(|group| group.get("tests").list())
+        .filter(|test| test.get("iv").bytes().len() != NONCE_SIZE)
+        .count()
+}
+
 /// Compares the example of the draft for the whole construction.
 fn check_draft(text: &str) {
     let draft = Json::read(text);
@@ -187,7 +194,7 @@ fn check_hchacha20(text: &str) {
     let [key, nonce] = inputs("xchacha20_poly1305");
     let [subkey, inner_nonce] = inputs("chacha20_poly1305");
 
-    let draft = Json::read(DRAFT);
+    let draft = Json::read(unchanged(&DRAFT));
     let published = |part| draft.get("hchacha20").get(part).bytes();
     assert_eq!(key, published("key"), "not the published key");
     assert_eq!(subkey, published("subkey"), "not the published subkey");
@@ -273,20 +280,19 @@ fn open_stored(key: &[u8], associated_data: &[u8], stored: &[u8]) -> Option<Vec<
 /// key, the associated data and the stored form after its format byte, a cut and a longer form. In
 /// a long form, only the first and the last byte of the ciphertext are changed.
 fn refused_changes(key: &[u8], associated_data: &[u8], stored: &[u8]) -> usize {
-    let ciphertext = 1 + NONCE_SIZE..stored.len() - TAG_SIZE;
-    let skipped = |at: &usize| {
-        stored.len() > LISTED_MAX
-            && ciphertext.contains(at)
-            && ![ciphertext.start, ciphertext.end - 1].contains(at)
-    };
-    let mut tried = 0;
-    let mut refused = |key: &[u8], associated_data: &[u8], stored: &[u8]| {
+    // All of the ciphertext but its first and its last byte.
+    let middle = 1 + NONCE_SIZE + 1..stored.len().checked_sub(TAG_SIZE + 1).unwrap();
+    let places = (1..stored.len()).filter(|at| stored.len() <= LISTED_MAX || !middle.contains(at));
+    let (_, cut) = stored.split_last().unwrap();
+    let sizes = [cut.to_vec(), [stored, &[0]].concat()];
+    let forms: Vec<Vec<u8>> = places.map(|at| changed(stored, at)).chain(sizes).collect();
+
+    let refused = |key: &[u8], associated_data: &[u8], stored: &[u8]| {
         assert_eq!(
             open_stored(key, associated_data, stored),
             None,
             "a changed input opens"
         );
-        tried += 1;
     };
     for at in 0..key.len() {
         refused(&changed(key, at), associated_data, stored);
@@ -294,12 +300,10 @@ fn refused_changes(key: &[u8], associated_data: &[u8], stored: &[u8]) -> usize {
     for at in 0..associated_data.len() {
         refused(key, &changed(associated_data, at), stored);
     }
-    for at in (1..stored.len()).filter(|at| !skipped(at)) {
-        refused(key, associated_data, &changed(stored, at));
+    for form in &forms {
+        refused(key, associated_data, form);
     }
-    refused(key, associated_data, &stored[..stored.len() - 1]);
-    refused(key, associated_data, &[stored, &[0]].concat());
-    tried
+    [key.len(), associated_data.len(), forms.len()].iter().sum()
 }
 
 /// Seals every seal input of the layouts and compares it with the bytes that libsodium made.
@@ -404,11 +408,12 @@ fn xchacha20_poly1305_gives_the_published_results() {
             invalid: 69
         }
     );
+    assert_eq!(other_nonces(XCHACHA.text), 9);
 }
 
 #[test]
 fn xchacha20_poly1305_gives_the_examples_of_the_draft() {
-    check_draft(DRAFT);
+    check_draft(unchanged(&DRAFT));
 }
 
 #[test]
@@ -437,6 +442,9 @@ fn planted(text: &str, part: &str, other: &str) -> String {
     text.replacen(part, other, 1)
 }
 
+/// A check of one Wycheproof file.
+type Check = fn(&str) -> Ran;
+
 #[test]
 fn a_planted_fault_in_a_published_file_is_red() {
     is_red("another file", || {
@@ -457,11 +465,12 @@ fn a_planted_fault_in_a_published_file_is_red() {
     is_red("a changed step of the chain", || {
         check_sha256_chain(&step);
     });
-    for (file, check) in [
-        (&HMAC, check_hmac as fn(&str) -> Ran),
+    let checks: [(&Pinned, Check); 3] = [
+        (&HMAC, check_hmac),
         (&HKDF, check_hkdf),
         (&XCHACHA, check_xchacha),
-    ] {
+    ];
+    for (file, check) in checks {
         for (what, part, other) in [
             (
                 "a valid test marked invalid",
@@ -490,7 +499,7 @@ fn a_planted_fault_in_a_published_file_is_red() {
             });
         }
     }
-    let tag = planted(DRAFT, "\"tag\": \"c", "\"tag\": \"0");
+    let tag = planted(DRAFT.text, "\"tag\": \"c", "\"tag\": \"0");
     is_red("a changed tag of the draft", || check_draft(&tag));
     for (what, part, other) in [
         ("a changed key", "\"key\": \"0001", "\"key\": \"0000"),
@@ -505,12 +514,11 @@ fn a_planted_fault_in_a_published_file_is_red() {
         let text = planted(HCHACHA20.text, part, other);
         is_red(what, || check_hchacha20(&text));
     }
-    for part in ["\"ciphertext\": \"d", "\"tag\": \"e"] {
-        let text = planted(
-            RFC_8439.text,
-            part,
-            &format!("{}0", &part[..part.len() - 1]),
-        );
+    for (part, other) in [
+        ("\"ciphertext\": \"d", "\"ciphertext\": \"0"),
+        ("\"tag\": \"e", "\"tag\": \"0"),
+    ] {
+        let text = planted(RFC_8439.text, part, other);
         is_red(part, || {
             check_rfc_8439(&text);
         });

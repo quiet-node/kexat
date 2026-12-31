@@ -22,7 +22,10 @@ pub const XCHACHA: Pinned = Pinned {
     text: include_str!("../../../../Vectors/known-answers/wycheproof/xchacha20_poly1305_test.json"),
     sha256: "a79de072571b90eb40c3a63ce0c7f75dcb4b62323c8870228e1f61dcc61d63a9",
 };
-pub const DRAFT: &str = include_str!("../../../../Vectors/known-answers/draft-xchacha-03.json");
+pub const DRAFT: Pinned = Pinned {
+    text: include_str!("../../../../Vectors/known-answers/draft-xchacha-03.json"),
+    sha256: "ee87abe04ff8feaab456c11ea37725d6882bc6008786f3afb031c9890d77f8c2",
+};
 pub const HCHACHA20: Pinned = Pinned {
     text: include_str!("../../../../Vectors/known-answers/hchacha20-through-aead.json"),
     sha256: "6ccbf1e14fd59c97bd8688de947ba097f22c47566afdec5daeee4c9bf133d1a1",

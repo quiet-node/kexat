@@ -68,7 +68,7 @@ pub fn unhex(text: &str) -> Vec<u8> {
     let digit = |byte: u8| char::from(byte).to_digit(16).unwrap();
     pairs
         .iter()
-        .map(|[high, low]| u8::try_from(digit(*high) * 16 + digit(*low)).unwrap())
+        .map(|[high, low]| u8::try_from(digit(*high) << 4 | digit(*low)).unwrap())
         .collect()
 }
 
@@ -128,15 +128,14 @@ fn elements(rest: &mut &str, close: char, mut element: impl FnMut(&mut &str)) {
 fn string(rest: &mut &str) -> String {
     let mut text = String::new();
     loop {
-        let end = rest.find(['"', '\\']).unwrap();
-        text.push_str(&rest[..end]);
-        let closed = rest[end..].starts_with('"');
-        *rest = &rest[end + 1..];
-        if closed {
+        let (before, after) = rest.split_at(rest.find(['"', '\\']).unwrap());
+        text.push_str(before);
+        if let Some(after) = after.strip_prefix('"') {
+            *rest = after;
             return text;
         }
-        *rest = rest
-            .strip_prefix('"')
+        *rest = after
+            .strip_prefix("\\\"")
             .expect("an escape other than a quotation mark");
         text.push('"');
     }
