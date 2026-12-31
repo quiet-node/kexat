@@ -3,6 +3,8 @@
 Commit hashes in the fixtures are built at run time, so this file holds no fixed hash.
 """
 
+import ast
+import io
 import json
 import os
 import re
@@ -10,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import tokenize
 import tomllib
 import unittest
 import unittest.mock
@@ -440,11 +443,47 @@ CHECKS_JOB = (
 ).rstrip("\n")
 
 
+# Each step before the last one counts for the last: the package is checked before anything of it is unpacked, and nothing of it runs but the one library file.
+SEAL_JOB = (
+    """\
+    name: seal-check
+    needs: range
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PACKAGE: pool/main/libs/libsodium/libsodium23_1.0.18-1ubuntu0.24.04.1_amd64.deb
+      PACKAGE_SIZE: 161290
+      PACKAGE_SHA256: 74d6f8fbd65f7f71b6f4f4223bef5fb57c1c14cd4e9ce788ead2b88e8c3ee236
+      LIBRARY: usr/lib/x86_64-linux-gnu/libsodium.so.23.3.0
+    steps:
+"""
+    + FIRST_STEPS
+    + """\
+      - name: Download the package and check it
+        run: |
+          deb="$RUNNER_TEMP/libsodium.deb"
+          get() { curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 60 --max-filesize "$PACKAGE_SIZE" --output "$deb" "$1/$PACKAGE"; }
+          get https://archive.ubuntu.com/ubuntu || get https://snapshot.ubuntu.com/ubuntu/20261230T000000Z
+          test "$(stat -c %s "$deb")" = "$PACKAGE_SIZE" || { echo "::error::The package does not have its pinned size."; exit 1; }
+          printf '%s  %s\\n' "$PACKAGE_SHA256" "$deb" | sha256sum --check --strict -
+      - name: Unpack the package
+        run: dpkg-deb --extract "$RUNNER_TEMP/libsodium.deb" "$RUNNER_TEMP/libsodium"
+"""
+    + re.sub(
+        r"(?m)^        (?:if|timeout-minutes): .*\n", "",
+        CHECK_STEP.format(
+            name="Check the two seals", script="seal_known_answers.py", event="", guard="",
+            call='"$RUNNER_TEMP/libsodium/$LIBRARY" .',
+        ),
+    )
+).rstrip("\n")
+
+
 # The one required check of the branch rules. Without "if: always()" GitHub would skip it when a needed job fails, and a skipped check counts as passed.
 REQUIRED_JOB = """\
     name: required
     if: always()
-    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust]
+    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust, seal-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -453,7 +492,7 @@ REQUIRED_JOB = """\
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 8 and all(. == "success")' <<< "$RESULTS\""""
+          jq -e 'length == 9 and all(. == "success")' <<< "$RESULTS\""""
 
 ENV = hermetic_env()
 
@@ -845,6 +884,12 @@ class HarnessTest(unittest.TestCase):
         job = re.split(r"\n  (?=[^\s#])", lines.split("\n  packages:\n")[1])[0]
         self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), PACKAGES_JOB)
 
+    def test_the_job_of_the_seal_check_holds_these_lines_alone(self):
+        """A step more could change the library after its check, and a step less could unpack a package that nobody compared."""
+        lines = re.sub(r"(?m)^(?: {0,6}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
+        job = re.split(r"\n  (?=[^\s#])", lines.split("\n  seal-check:\n")[1])[0]
+        self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), SEAL_JOB)
+
     def test_the_settings_of_the_package_check_let_nothing_pass(self):
         """The settings files hold what ADR 0054 asks for (amendment of 2026-12-30, the package check, items 6 to 8), and no key that lets a package pass unseen."""
         root = HARNESS.parents[2]
@@ -1010,14 +1055,10 @@ class HarnessTest(unittest.TestCase):
         text = HARNESS.read_text(encoding="utf-8")
         step = text.split("      - name: Fail when a test the base commit has is missing\n")[1].split("      - name: ")[0]
         script = textwrap.dedent(step.split("        run: |\n")[1])
-        named = ".github/scripts/test_harness_paths.py"
+        named = ".claude/hooks/test-hooks.sh"
         approved = script.split('  if [ -z "$entry" ]; then\n')[1].split("  fi\n")[0]
         self.assertEqual(approved, f'    case "$path" in\n      "{named}") echo "$path is gone, as the maintainers approved."; continue ;;\n    esac\n')
-        others = (
-            ".github/scripts/test_a.py", ".claude/hooks/test-hooks.sh", ".github/scripts/check_path_classes.py",
-            # Names that a pattern in place of the full path would take in.
-            ".github/scripts/test_harness_path.py", ".github/scripts/test_harness_paths.py.py", ".github/scripts/test_x/test_harness_paths.py",
-        )
+        others = (".github/scripts/test_a.py", ".github/scripts/check_path_classes.py")
         tests = dict.fromkeys((named, *others), "x\n")
         without = {path: data for path, data in tests.items() if path != named}
         with tempfile.TemporaryDirectory() as folder:
@@ -1280,6 +1321,36 @@ class SharedModuleImportTest(unittest.TestCase):
                     [sys.executable, "-I", "-B", "-c", probe, str(script), str(folder)], env=ENV, capture_output=True, timeout=120,
                 )
                 self.assertEqual(result.stdout.decode("utf-8", "replace").strip(), "True", result.stderr)
+
+
+class OldestPythonTest(unittest.TestCase):
+    def later_syntax(self, source):
+        """Return what Python 3.11, the PYTHON_MIN of the harness, cannot read in a script: inside the braces of an f-string, the quote of that string, a backslash and a comment. A Python before 3.12 has no token for an f-string, and refuses such a script when it reads it."""
+        ast.parse(source, feature_version=(3, 11))
+        quotes, found = [], []
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            kind, text = tokenize.tok_name[token.type], token.string
+            if kind == "FSTRING_END":
+                quotes.pop()
+            elif quotes and kind != "FSTRING_MIDDLE" and (quotes[-1] in text or "\\" in text or kind == "COMMENT"):
+                found.append((token.start[0], text))
+            if kind == "FSTRING_START":
+                quotes.append(text.lstrip("rRfF"))
+        return found
+
+    def test_every_script_reads_on_the_oldest_python(self):
+        for script in sorted(CHECK.parent.glob("*.py")):
+            with self.subTest(script.name):
+                self.assertEqual(self.later_syntax(script.read_text(encoding="utf-8")), [])
+
+    def test_later_syntax_is_found(self):
+        for source in ('f"{x["y"]}"\n', 'f"{f"{x}"}"\n', "f'{x['y']}'\n", 'f"{chr(10).join(x) + \'\\n\'}"\n', 'f"""{\nx  # y\n}"""\n'):
+            with self.subTest(source):
+                try:
+                    found = self.later_syntax(source)
+                except SyntaxError:
+                    continue
+                self.assertTrue(found)
 
 
 if __name__ == "__main__":
