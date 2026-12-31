@@ -1,0 +1,10 @@
+# A stand-in of the item check for a part of the package `rusqlite` that no crate of Kexat gets yet.
+[package]
+name = "stand-in-rusqlite"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "rusqlite"
+path = "lib.rs"

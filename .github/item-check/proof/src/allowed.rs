@@ -78,3 +78,10 @@ pub(crate) fn wipe_after_a_computation(bytes: &mut [u8]) {
 pub(crate) fn wipe_of_a_buffer(bytes: &mut [u8]) {
     bytes.zeroize();
 }
+
+// The package that the list opens apart from some calls.
+pub(crate) fn open_rusqlite(c: &rusqlite::Connection, number: i64) -> Result<usize, ()> {
+    let all: &[&dyn rusqlite::ToSql] = &[&number];
+    c.execute("x", all)?;
+    c.execute("x", [number])
+}

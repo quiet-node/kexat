@@ -30,7 +30,7 @@ case "$mode" in
     # The two files have other names in the repository, where every package is a member of the workspace.
     cp -R "$here/proof" "$out/proof"
     cd "$out/proof"
-    mv manifest.toml Cargo.toml
+    for folder in . stand-ins/*; do mv "$folder/manifest.toml" "$folder/Cargo.toml"; done
     mv lock.toml Cargo.lock
     start_cargo check --release --locked --target "$target"
     python3 -I "$here/check_proof.py" "$here/list.toml" "$out/records" "$here/proof/src"

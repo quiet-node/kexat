@@ -1,0 +1,11 @@
+# A stand-in of the item check for a part of the package `zeroize_derive` that no crate of Kexat gets yet.
+[package]
+name = "stand-in-zeroize-derive"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "zeroize_derive"
+path = "lib.rs"
+proc-macro = true
