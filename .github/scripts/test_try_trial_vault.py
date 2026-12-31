@@ -106,10 +106,18 @@ def clear(path):
     elif os.path.isdir(path):
         import shutil
 
+        own = {"CURRENT", "g1", "g1/vault.key", "g1/vault.db"}
+        own |= {name + ".new" for name in own}
+        for root, folders, files in os.walk(path):
+            found = {os.path.relpath(os.path.join(root, name), path) for name in folders + files}
+            if found - own and FAULT != "setup removes a file of another from data.new":
+                raise Refused("data.new holds a file that is not its own", 18)
         shutil.rmtree(path)
 
 
 def create():
+    if FAULT == "setup replaces a file named data" and os.path.isfile(DATA):
+        os.unlink(DATA)
     data = DATA
     if not os.path.isdir(DATA):
         data = DATA + ".new"
@@ -190,8 +198,10 @@ def serve():
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
+        if FAULT == "second kexatd removes the socket":
+            os.unlink(SOCKET)
         if FAULT != "second kexatd takes over":
-            return 3
+            return 0 if FAULT == "second kexatd ends with 0" else 3
     os.makedirs(DEMO + "/run", exist_ok=True)
     if os.path.exists(SOCKET):
         os.unlink(SOCKET)
@@ -341,7 +351,7 @@ def password():
 
 
 def reusable():
-    """Whether `setup` may use what is there: a folder of its own that a killed `setup` left."""
+    """Whether `setup` may use what is there: a folder that holds no vault."""
     if FAULT == "half setup stays":
         return False
     if FAULT == "setup overwrites" or (FAULT == "setup follows a link" and os.path.islink(DEMO)):
@@ -352,9 +362,15 @@ def reusable():
         return True
     if FAULT == "setup replaces an empty data folder" and os.path.isdir(DATA) and not os.listdir(DATA):
         return True
+    if FAULT == "setup replaces a file named data" and os.path.isfile(DATA):
+        return True
     if os.path.lexists(DATA) or (FAULT == "left data.new stops setup" and os.path.lexists(DATA + ".new")):
         return False
-    return FAULT == "setup takes a foreign folder" or set(os.listdir(DEMO)) <= {"data.new", "run"}
+    others = set(os.listdir(DEMO)) - {"data.new", "run"}
+    if FAULT == "setup removes a file of another":
+        for name in others:
+            os.unlink(DEMO + "/" + name)
+    return not (others and FAULT == "setup refuses a folder with a file of another")
 
 
 def command(name=None, *arguments):
@@ -383,6 +399,8 @@ def command(name=None, *arguments):
     elif name in ("start", "list", "get", "add") and FAULT != "no vault reads as not running" and not os.path.isdir(DATA):
         raise Refused("there is no vault in ~/kexat-demo", 18)
     elif name == "start" and not arguments:
+        if FAULT == "start never starts kexatd" and not connect():
+            raise Refused("kexatd did not start", 20)
         wake()
         call("hello")
     elif name == "stop" and not arguments:
@@ -464,7 +482,7 @@ FAULTS = [
     ("key unchecked", (*SAVED, trial.a_damaged_key_file_is_refused), "ended with 0, not 18"),
     ("damaged vault set up anew", (*SAVED, trial.a_vault_with_a_missing_or_cut_file_is_refused), "ended with 0, not 18"),
     ("damaged vault renamed", (*SAVED, trial.a_damaged_key_file_is_refused), "the refused vault was changed"),
-    ("damaged vault moved away", (*SAVED, trial.a_damaged_key_file_is_refused), "does not say that the vault"),
+    ("damaged vault moved away", (*SAVED, trial.a_damaged_key_file_is_refused), "ended with 0, not 1"),
     ("setup overwrites", (*SAVED, trial.setup_never_touches_a_vault), "`setup` while the vault runs"),
     ("echo left on", (SETUP, trial.a_password_is_typed_unseen), "shows what is typed"),
     ("echo stays off", (SETUP, trial.a_password_is_typed_unseen), "not as before after `add`"),
@@ -481,6 +499,8 @@ FAULTS = [
     ("long password cut", (SETUP, trial.logins_are_saved_and_shown), "another password"),
     ("long typed password cut", (SETUP, trial.a_password_is_typed_unseen), "another password"),
     ("second kexatd takes over", (SETUP, trial.a_second_start_changes_nothing), "did not end"),
+    ("second kexatd ends with 0", (SETUP, trial.a_second_start_changes_nothing), "ended with 0, not with an error"),
+    ("second kexatd removes the socket", (SETUP, trial.a_second_start_changes_nothing), "`list` ended with 20"),
     ("kexatd keeps the terminal", (SETUP, trial.kexatd_outlives_its_terminal), "0 `kexatd` run"),
     ("equal names mixed up", (SETUP, trial.equal_names_are_not_mixed_up), "ended with 0, not 12"),
     ("hyphen ends with 1", (SETUP, trial.wrong_input_is_refused), "starts with a hyphen"),
@@ -493,6 +513,13 @@ FAULTS = [
         (SETUP, trial.without_a_vault_every_command_says_so),
         "`setup` ended with 1",
     ),
+    ("setup replaces a file named data", (SETUP, trial.setup_never_touches_another_folder), "data ended with 0"),
+    (
+        "setup removes a file of another from data.new",
+        (SETUP, trial.setup_never_removes_a_file_of_another),
+        "ended with 0, not 18",
+    ),
+    ("start never starts kexatd", (SETUP, trial.a_second_start_changes_nothing), "`start` ended with 20"),
     ("data.new stays", (SETUP,), "left data.new behind"),
     ("left data.new stops setup", (SETUP, trial.setup_clears_what_a_killed_one_left), "`setup` ended with 1"),
     ("setup writes through a link", (SETUP, trial.setup_never_writes_through_a_link), "wrote through a link"),
@@ -508,7 +535,12 @@ FAULTS = [
         (*SAVED, trial.a_vault_with_a_missing_or_cut_file_is_refused),
         "`setup` with an empty data folder ended with 0",
     ),
-    ("setup takes a foreign folder", (SETUP, trial.setup_never_touches_another_folder), "over another folder"),
+    ("setup removes a file of another", (SETUP, trial.setup_never_touches_another_folder), "changed a file"),
+    (
+        "setup refuses a folder with a file of another",
+        (SETUP, trial.setup_never_touches_another_folder),
+        "`setup` ended with 1",
+    ),
     ("setup follows a link", (SETUP, trial.setup_never_touches_another_folder), "over another link"),
     ("setup touches the vault it refuses", (SETUP, trial.setup_never_touches_a_vault), "the running vault"),
     ("kexatd ends on a vault it cannot open", (*SAVED, trial.a_damaged_key_file_is_refused), "ended with 20, not 18"),
