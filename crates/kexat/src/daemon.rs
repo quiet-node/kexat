@@ -8,6 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 
 use kexat_ipc::{Deadline, EXIT_FOLDER, EXIT_RUNNING, FRAME_TIME, RUN_FOLDER, SOCKET, lock_folder};
+use kexat_sys::{NotPrivate, PrivateKind, open_private};
 
 use crate::client::{Client, PAUSE};
 use crate::problem::Problem;
@@ -95,7 +96,12 @@ fn first_answer(process: &mut Child, folder: &Path) -> Result<Client, Problem> {
             let code = status.code().and_then(|code| u8::try_from(code).ok());
             return Err(match code {
                 Some(EXIT_RUNNING) => Problem::Held,
-                Some(EXIT_FOLDER) => Problem::FolderNotUsable,
+                Some(EXIT_FOLDER) => {
+                    match open_private(&folder.join(RUN_FOLDER), PrivateKind::Folder) {
+                        Ok(_) | Err(NotPrivate::Missing) => Problem::FolderNotUsable,
+                        Err(_) => Problem::OpenRunFolder,
+                    }
+                }
                 _ => Problem::NotStarted,
             });
         }

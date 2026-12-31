@@ -95,8 +95,7 @@ fn a_login_is_there_after_a_restart() {
     let list = home.works(&["list"], "");
     let lines: Vec<_> = list.lines().collect();
     assert!(
-        lines[0].ends_with("  login    bank  -  -")
-            && lines[1].ends_with("  login    mail  ana  -"),
+        lines[0].ends_with("\tlogin\tbank\t-\t-") && lines[1].ends_with("\tlogin\tmail\tana\t-"),
         "{list}"
     );
     assert_eq!(home.works(&["get", "mail"], ""), MARK);
@@ -114,7 +113,7 @@ fn a_login_is_there_after_a_restart() {
     assert_eq!(home.works(&["stop"], ""), "kexatd is not running.\n");
     home.works(&["start"], "");
     assert_eq!(home.works(&["get", "mail"], ""), MARK);
-    let id = lines[0].split(' ').next().unwrap();
+    let id = lines[0].split('\t').next().unwrap();
     assert_eq!(home.works(&["get", id], ""), "another-made-up");
 }
 
@@ -200,9 +199,39 @@ fn a_folder_that_others_can_enter_is_refused() {
     let home = Home::new("cli-open");
     DirBuilder::new().mode(0o755).create(home.folder()).unwrap();
     for words in [["setup"], ["start"]] {
-        assert!(home.fails(1, &words, "").contains("chmod 700"), "{words:?}");
+        assert!(
+            home.fails(1, &words, "").contains("chmod -h 0700"),
+            "{words:?}"
+        );
     }
     assert_eq!(fs::read_dir(home.folder()).unwrap().count(), 0);
+}
+
+#[test]
+fn an_access_list_is_refused_until_the_named_command_was_run() {
+    let home = Home::new("cli-access-list");
+    let chmod = |words: &[&str], folder: &Path| {
+        let mut chmod = Command::new("/bin/chmod");
+        assert!(chmod.args(words).arg(folder).status().unwrap().success());
+    };
+    home.works(&["setup"], "");
+    home.works(&["add", "mail"], MARK);
+    home.works(&["stop"], "");
+    chmod(&["+a", "everyone allow delete_child"], &home.folder());
+    assert!(
+        home.fails(1, &["start"], "")
+            .contains("`/bin/chmod -h -N ~/kexat-demo`")
+    );
+    chmod(&["-h", "-N"], &home.folder());
+    let run = home.folder().join("run");
+    chmod(&["+a", "everyone allow delete_child"], &run);
+    assert!(
+        home.fails(1, &["start"], "")
+            .contains("`mv ~/kexat-demo/run ~/kexat-demo/run.old`")
+    );
+    fs::rename(&run, home.folder().join("run.old")).unwrap();
+    home.works(&["start"], "");
+    assert_eq!(home.works(&["get", "mail"], ""), MARK);
 }
 
 #[test]
@@ -223,11 +252,11 @@ fn a_vault_in_a_closed_folder_is_never_shown_as_missing() {
         ];
         for words in commands {
             let problem = home.fails(1, words, MARK);
-            assert!(problem.contains("chmod 700"), "{words:?}: {problem}");
+            assert!(problem.contains("chmod -h 0700"), "{words:?}: {problem}");
         }
     }
     mode(0o000);
-    assert!(home.fails(1, &["stop"], "").contains("chmod 700"));
+    assert!(home.fails(1, &["stop"], "").contains("chmod -h 0700"));
     mode(0o700);
     home.works(&["start"], "");
     assert_eq!(home.works(&["get", "mail"], ""), MARK);
@@ -399,10 +428,7 @@ fn a_website_and_a_generated_password_are_saved() {
     is_generated(&first);
     assert!(!saved.contains(&first));
     let list = home.works(&["list"], "");
-    assert!(
-        list.ends_with("  login    mail  -  example.com\n"),
-        "{list}"
-    );
+    assert!(list.ends_with("\tlogin\tmail\t-\texample.com\n"), "{list}");
 
     for host in ["https://example.com", "example.com/a", "a b", "a\u{7}"] {
         let problem = home.fails(13, &["add", "bank", "--website", host], MARK);
@@ -440,7 +466,7 @@ fn an_api_key_is_saved_shown_and_replaced() {
     );
     assert_eq!(home.works(&["get", "cloud"], ""), MARK);
     let list = home.works(&["list"], "");
-    assert!(list.ends_with("  API key  cloud\n"), "{list}");
+    assert!(list.ends_with("\tAPI key\tcloud\t-\t-\n"), "{list}");
 
     for words in [
         ["edit", "cloud", "--username", "ana"].as_slice(),
@@ -509,10 +535,7 @@ fn a_changed_login_keeps_its_earlier_versions() {
     let words = ["edit", "mail", "--name", "post", "--username", ""];
     assert_eq!(home.works(&words, ""), "Saved as version 3.\n");
     assert!(home.fails(3, &["get", "mail"], "").contains("No login"));
-    assert!(
-        home.works(&["list"], "")
-            .ends_with("  login    post  -  -\n")
-    );
+    assert!(home.works(&["list"], "").ends_with("\tlogin\tpost\t-\t-\n"));
     assert_eq!(home.works(&["get", "post"], ""), "another-made-up");
 
     let versions = home.works(&["versions", "post"], "");

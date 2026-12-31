@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io::{self, Read};
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::thread;
@@ -9,9 +10,9 @@ use std::time::Duration;
 
 use kexat_ipc::{
     BUILD, Call, Deadline, FRAME_TIME, FrameError, Kind, RUN_FOLDER, Refusal, Reply, Row, SOCKET,
-    TimedStream, VAULT_FOLDER, VaultState, Version, private_folder, read_reply, write_call,
+    TimedStream, VAULT_FOLDER, VaultState, Version, read_reply, write_call,
 };
-use kexat_sys::SecretBuf;
+use kexat_sys::{NotPrivate, PrivateKind, SecretBuf, open_private};
 use kexat_types::{ItemId, VersionNumber};
 
 use crate::problem::Problem;
@@ -69,10 +70,14 @@ impl Client {
     }
 
     fn connect_once(folder: &Path) -> Result<Self, Problem> {
-        let owner = private_folder(folder).map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound => Problem::NoFolder,
-            _ => Problem::OpenFolder,
-        })?;
+        let owner = open_private(folder, PrivateKind::Folder)
+            .map_err(|refused| match refused {
+                NotPrivate::Missing => Problem::NoFolder,
+                _ => Problem::OpenFolder,
+            })?
+            .metadata()
+            .map_err(|_| Problem::OpenFolder)?
+            .uid();
         let path = folder.join(RUN_FOLDER).join(SOCKET);
         let stream = UnixStream::connect(path).map_err(|_| Problem::NotRunning)?;
         // The check comes before the first byte. It fails when the other side has closed already.

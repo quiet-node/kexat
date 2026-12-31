@@ -85,8 +85,8 @@ pub struct Vault {
 
 impl Vault {
     /// Makes a new vault with a new random master key in `folder`, an absolute path, and opens it.
-    /// The caller holds a lock on `folder`. A call that is cut off leaves no vault, and the next one
-    /// removes what it left.
+    /// The caller holds a lock on `folder` for as long as the vault is open. A call that fails or is cut
+    /// off leaves no vault or a whole one, and the next one removes what is left of none.
     ///
     /// # Errors
     ///
@@ -107,7 +107,9 @@ impl Vault {
         )?)
     }
 
-    /// Opens the vault in `folder`, an absolute path.
+    /// Opens the vault in `folder`, an absolute path. The caller holds the same lock as for
+    /// [`Vault::create`]: a change reads a record and then writes it, so only one process has the vault
+    /// open.
     ///
     /// # Errors
     ///
@@ -174,11 +176,12 @@ impl Vault {
             item_id: random_id(ItemId::from_bytes)?,
             version_id: random_id(VersionId::from_bytes)?,
         };
-        let sealed = self.seal(&payload, &place)?;
+        let kind = payload.kind();
+        let sealed = self.seal(&payload, kind, &place)?;
         self.store.add(&NewRecord {
             item_id: place.item_id,
             version_id: place.version_id,
-            kind: payload.kind(),
+            kind,
             name: payload.name(),
             // 0.0.1 has no root step, so every save is an ordinary one (ADR 0051).
             created_by: CreatedBy::Agent,
@@ -205,7 +208,7 @@ impl Vault {
         expected: VersionNumber,
         value: &Value<'_>,
     ) -> Result<VersionNumber, VaultError> {
-        let current = self.current(id)?;
+        let current = self.expected(id, expected)?;
         let generated;
         let (value, origin) = match value {
             Value::Given(value) => (*value, Origin::AgentTyped),
@@ -241,7 +244,7 @@ impl Vault {
         if name.is_none() && username.is_none() {
             return Err(VaultError::Invalid);
         }
-        let current = self.current(id)?;
+        let current = self.expected(id, expected)?;
         let change = Change {
             name,
             username,
@@ -365,6 +368,15 @@ impl Vault {
             .ok_or(VaultError::NotFound)
     }
 
+    /// The current version of a record that is not deleted, if it is the one that a change builds on.
+    fn expected(&self, id: ItemId, expected: VersionNumber) -> Result<StoredVersion, VaultError> {
+        let current = self.current(id)?;
+        if current.number != expected {
+            return Err(VaultError::Conflict);
+        }
+        Ok(current)
+    }
+
     /// One version of a record, deleted or not.
     fn version(&self, id: ItemId, number: VersionNumber) -> Result<StoredVersion, VaultError> {
         self.store.version(id, number)?.ok_or(VaultError::NotFound)
@@ -385,7 +397,10 @@ impl Vault {
         };
         let (name, sealed) = self.with_payload(from, |payload| {
             let payload = payload.change(change)?;
-            Ok((payload.name().to_owned(), self.seal(&payload, &place)?))
+            Ok((
+                payload.name().to_owned(),
+                self.seal(&payload, from.kind, &place)?,
+            ))
         })?;
         Ok(self.store.append(&NextVersion {
             item_id: place.item_id,
@@ -399,14 +414,19 @@ impl Vault {
         })?)
     }
 
-    /// The stored form of a payload for its place.
-    fn seal(&self, payload: &Payload<'_>, place: &ValuePlace) -> Result<SecretBuf, VaultError> {
+    /// The stored form of a payload for its place in a row of the kind `row`.
+    fn seal(
+        &self,
+        payload: &Payload<'_>,
+        row: RecordKind,
+        place: &ValuePlace,
+    ) -> Result<SecretBuf, VaultError> {
         if !payload.is_within_bounds() {
             return Err(VaultError::Invalid);
         }
         let length = payload.encoded_length()?.saturating_add(SEAL_OVERHEAD);
         let mut buffer = SecretBuf::new(length)?;
-        payload.encode(plaintext_part(buffer.expose_mut())?)?;
+        payload.encode(row, plaintext_part(buffer.expose_mut())?)?;
         let mut key = SecretBuf::new(KEY_LENGTH)?;
         seal_value(&self.value_key(&mut key)?, place, buffer.expose_mut())?;
         Ok(buffer)

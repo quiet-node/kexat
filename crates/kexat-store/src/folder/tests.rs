@@ -3,6 +3,7 @@ use std::{
     env,
     fs::Permissions,
     os::unix::fs::{PermissionsExt, symlink},
+    panic,
     path::PathBuf,
     process::{self, Command, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
@@ -174,6 +175,69 @@ fn a_create_removes_what_a_setup_left() {
     create_vault(&place.0).unwrap().store.close().unwrap();
     assert!(!place.path("data.new").exists());
     assert_eq!(place.refusal(), None);
+}
+
+#[test]
+fn a_create_removes_an_empty_folder_that_failed_its_check() {
+    for folder in ["data.new", "data.new/g1"] {
+        let place = Place::new("failed-check");
+        for made in ["data.new", folder] {
+            let _ = DirBuilder::new().mode(0o700).create(place.path(made));
+        }
+        set_mode(&place.path(folder), 0o755);
+        create_vault(&place.0).unwrap().store.close().unwrap();
+        assert_eq!(place.refusal(), None, "{folder}");
+    }
+}
+
+/// The parent hands down what the check of a new folder refuses: the setgid bit on Linux, an access
+/// list on macOS.
+#[test]
+fn a_create_works_when_the_cause_of_a_refusal_is_gone() {
+    let place = Place::new("cause-gone");
+    let chmod = |argument: &[&str]| {
+        let status = Command::new("/bin/chmod")
+            .args(argument)
+            .arg(&place.0)
+            .status();
+        assert!(status.unwrap().success());
+    };
+    let macos = cfg!(target_os = "macos");
+    if macos {
+        chmod(&["+a", "everyone allow list,directory_inherit"]);
+    } else {
+        chmod(&["g+s"]);
+    }
+    assert_eq!(create_vault(&place.0).err(), Some(StoreError::NotPrivate));
+    assert!(!place.path("data").exists());
+    chmod(&[if macos { "-N" } else { "g-s" }]);
+    create_vault(&place.0).unwrap().store.close().unwrap();
+    assert_eq!(place.refusal(), None);
+}
+
+/// As with an end of the process, but the program goes on, so that every open file and the database are
+/// closed on the way out.
+#[test]
+fn an_error_after_any_step_leaves_no_vault_or_a_whole_one() {
+    for last in 1..=40 {
+        let place = Place::new(&format!("error-{last}"));
+        FAILING_STEP.set(last);
+        let created =
+            panic::catch_unwind(|| create_vault(&place.0).and_then(|vault| vault.store.close()));
+        let steps_left = FAILING_STEP.replace(0);
+        if place.path("data").exists() {
+            assert_eq!(place.refusal(), None, "{last}");
+        } else {
+            create_vault(&place.0).unwrap().store.close().unwrap();
+        }
+        if steps_left > 0 {
+            assert!(matches!(created, Ok(Ok(()))));
+            assert!(last > 10);
+            return;
+        }
+        assert!(created.is_err(), "{last}");
+    }
+    panic!("create has more steps than this test tries");
 }
 
 #[test]
@@ -466,8 +530,18 @@ const CHILD_FOLDER: &str = "KEXAT_TEST_CHILD_FOLDER";
 const CHILD_LAST_STEP: &str = "KEXAT_TEST_CHILD_LAST_STEP";
 const CHILD_ENDED: i32 = 77;
 
-/// Ends the process after the step that the environment names. Only a child has such a variable.
+thread_local! {
+    /// The step of this thread that fails, counted down to 0, which means none.
+    static FAILING_STEP: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Ends the process after the step that the environment names. Only a child has such a variable. A test
+/// in the same process lets a step fail with a panic, which leaves `create` as an error does.
 pub(super) fn step() {
+    if let Some(left) = FAILING_STEP.get().checked_sub(1) {
+        FAILING_STEP.set(left);
+        assert!(left > 0, "the step that this test lets fail");
+    }
     static NEXT: AtomicUsize = AtomicUsize::new(1);
     if let Ok(last) = env::var(CHILD_LAST_STEP)
         && NEXT.fetch_add(1, Ordering::Relaxed).to_string() == last

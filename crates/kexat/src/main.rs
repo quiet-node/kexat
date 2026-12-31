@@ -521,22 +521,22 @@ fn title(row: &Row) -> String {
     }
 }
 
-/// One line for each login or API key: the id, which of both it is, the name and, for a login, the
-/// username and the website, with a hyphen for one that it does not have.
+/// One line for each login or API key: the id, which of both it is, the name, the username and the
+/// website, with a hyphen for one that it does not have. Between them is a tab, which no text can hold,
+/// so no name can look like another column.
 fn lines(rows: &[Row]) -> String {
     let lines: Vec<_> = rows
         .iter()
         .map(|row| {
-            let (id, name) = (hex(row.id), row.name.as_str());
-            let or_hyphen = |text: &Text| match text.as_str() {
-                "" => "-".to_owned(),
-                text => text.to_owned(),
+            let kind = match row.kind {
+                RecordKind::Login => "login",
+                RecordKind::ApiKey => "API key",
             };
-            let (username, website) = (or_hyphen(&row.username), or_hyphen(&row.website));
-            match row.kind {
-                RecordKind::Login => format!("{id}  login    {name}  {username}  {website}"),
-                RecordKind::ApiKey => format!("{id}  API key  {name}"),
-            }
+            let texts = [&row.name, &row.username, &row.website].map(|text| match text.as_str() {
+                "" => "-",
+                text => text,
+            });
+            format!("{}\t{kind}\t{}", hex(row.id), texts.join("\t"))
         })
         .collect();
     lines.join("\n")

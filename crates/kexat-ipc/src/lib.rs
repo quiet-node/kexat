@@ -24,7 +24,7 @@ pub use message::{
     Answer, Call, Kind, MOST_ROWS, Refusal, Reply, Request, Row, VaultState, Version, read_reply,
     read_request, write_answer, write_call,
 };
-pub use place::{FOLDER, RUN_FOLDER, SOCKET, VAULT_FOLDER, lock_folder, private_folder};
+pub use place::{FOLDER, RUN_FOLDER, SOCKET, VAULT_FOLDER, lock_folder};
 pub use stream::{Deadline, FRAME_TIME, HELLO_TIME, TimedStream};
 pub use text::{InvalidText, LONGEST_PASSWORD, Text, is_password};
 

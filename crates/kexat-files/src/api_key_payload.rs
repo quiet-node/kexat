@@ -48,10 +48,17 @@ impl<'a> ApiKeyPayload<'a> {
     /// Writes the payload into `buffer`, which it fills exactly. The bytes hold secrets, so the caller
     /// locks and wipes the buffer.
     ///
+    /// `row` is the kind that the row of the record states. In a row of another kind nobody could read
+    /// the payload again.
+    ///
     /// # Errors
     ///
-    /// [`PayloadEncodeError`] if a field or the buffer has a wrong length. Nothing is written then.
-    pub fn encode(&self, buffer: &mut [u8]) -> Result<(), PayloadEncodeError> {
+    /// [`PayloadEncodeError`] if the row is of another kind, or a field or the buffer has a wrong
+    /// length. Nothing is written then.
+    pub fn encode(&self, row: RecordKind, buffer: &mut [u8]) -> Result<(), PayloadEncodeError> {
+        if row != RecordKind::ApiKey {
+            return Err(PayloadEncodeError::WrongKind);
+        }
         payload::encode(
             RecordKind::ApiKey,
             self.encoded_length()?,
@@ -81,7 +88,7 @@ mod tests {
 
     fn encoded(payload: &ApiKeyPayload) -> Vec<u8> {
         let mut buffer = vec![0xee; payload.encoded_length().unwrap()];
-        payload.encode(&mut buffer).unwrap();
+        payload.encode(RecordKind::ApiKey, &mut buffer).unwrap();
         buffer
     }
 
@@ -107,7 +114,10 @@ mod tests {
             let mut buffer = vec![0xee; 3 * CAP];
             let refused = PayloadEncodeError::FieldLength;
             assert_eq!(payload.encoded_length(), Err(refused));
-            assert_eq!(payload.encode(&mut buffer), Err(refused));
+            assert_eq!(
+                payload.encode(RecordKind::ApiKey, &mut buffer),
+                Err(refused)
+            );
             assert!(buffer.iter().all(|byte| *byte == 0xee));
         }
 
@@ -155,7 +165,7 @@ mod tests {
         for wrong in [0, length - 1, length + 1] {
             let mut buffer = vec![0xee; wrong];
             let refused = Err(PayloadEncodeError::BufferLength);
-            assert_eq!(payload.encode(&mut buffer), refused);
+            assert_eq!(payload.encode(RecordKind::ApiKey, &mut buffer), refused);
             assert!(buffer.iter().all(|byte| *byte == 0xee));
         }
     }

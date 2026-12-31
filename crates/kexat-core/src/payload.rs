@@ -115,11 +115,16 @@ impl<'a> Payload<'a> {
         }
     }
 
-    /// Writes the payload into the buffer of a value, which it fills exactly.
-    pub(crate) fn encode(&self, buffer: &mut [u8]) -> Result<(), PayloadEncodeError> {
+    /// Writes the payload into the buffer of a value, which it fills exactly. A `row` of another kind
+    /// is refused.
+    pub(crate) fn encode(
+        &self,
+        row: RecordKind,
+        buffer: &mut [u8],
+    ) -> Result<(), PayloadEncodeError> {
         match self {
-            Self::Login(login) => login.encode(buffer),
-            Self::ApiKey(key) => key.encode(buffer),
+            Self::Login(login) => login.encode(row, buffer),
+            Self::ApiKey(key) => key.encode(row, buffer),
         }
     }
 }

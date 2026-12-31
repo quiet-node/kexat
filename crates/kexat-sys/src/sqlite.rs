@@ -1,5 +1,3 @@
-use rusqlite::ffi;
-
 /// Starts SQLite, and with it SQLCipher, and says whether that worked.
 ///
 /// Call it once in a process, before anything else uses SQLite, and never again after `false`: a
@@ -10,15 +8,15 @@ use rusqlite::ffi;
 pub fn start_sqlite() -> bool {
     #[cfg(feature = "sqlite-start-seam")]
     if let Some(result) = seam::call() {
-        return result == ffi::SQLITE_OK;
+        return result == rusqlite::ffi::SQLITE_OK;
     }
     #[expect(
         unsafe_code,
         reason = "`rusqlite` has no safe function that reports the result of this call"
     )]
     // SAFETY: the call takes nothing and may come from any thread. SQLite takes its own locks.
-    let result = unsafe { ffi::sqlite3_initialize() };
-    result == ffi::SQLITE_OK
+    let result = unsafe { rusqlite::ffi::sqlite3_initialize() };
+    result == rusqlite::ffi::SQLITE_OK
 }
 
 /// What a test can do to [`start_sqlite`]. No release has it (ADR 0013, same amendment, point 5).
@@ -74,6 +72,8 @@ pub mod seam {
 
     /// Counts a call, waits while it is held, and gives the result that a test has set.
     pub(super) fn call() -> Option<i32> {
+        // Every program with this code holds the text, so that a check can find it in a release.
+        std::hint::black_box("kexat test seam: start of SQLite");
         let mut state = state();
         state.calls = state.calls.saturating_add(1);
         CHANGED.notify_all();

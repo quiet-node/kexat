@@ -10,7 +10,8 @@ use std::sync::mpsc::SyncSender;
 use std::time::Duration;
 use std::{process, thread};
 
-use kexat_ipc::{RUN_FOLDER, SOCKET, lock_folder, private_folder};
+use kexat_ipc::{RUN_FOLDER, SOCKET, lock_folder};
+use kexat_sys::{NotPrivate, PrivateKind, open_private};
 
 use crate::connection::{End, serve};
 use crate::vault::Job;
@@ -36,11 +37,15 @@ impl From<io::Error> for StartError {
     }
 }
 
+impl From<NotPrivate> for StartError {
+    fn from(_: NotPrivate) -> Self {
+        Self::Other
+    }
+}
+
 /// The folder `run/`, and the lock on the trial folder, which lasts as long as the process.
 pub(crate) struct RunFolder {
     path: PathBuf,
-    /// The user id of the trial folder's owner.
-    owner: u32,
     _lock: File,
 }
 
@@ -51,7 +56,7 @@ impl RunFolder {
     ///
     /// The reason not to start.
     pub(crate) fn open(folder: &Path) -> Result<Self, StartError> {
-        let owner = private_folder(folder)?;
+        open_private(folder, PrivateKind::Folder)?;
         let lock = lock_folder(folder).map_err(|error| match error {
             TryLockError::WouldBlock => StartError::Running,
             TryLockError::Error(_) => StartError::Other,
@@ -61,14 +66,8 @@ impl RunFolder {
             Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error.into()),
             _ => {}
         }
-        if private_folder(&path)? != owner {
-            return Err(StartError::Other);
-        }
-        Ok(Self {
-            path,
-            owner,
-            _lock: lock,
-        })
+        open_private(&path, PrivateKind::Folder)?;
+        Ok(Self { path, _lock: lock })
     }
 
     /// Makes the socket. One that an earlier `kexatd` left behind goes first: the lock proves that
@@ -76,8 +75,7 @@ impl RunFolder {
     ///
     /// # Errors
     ///
-    /// The error of the system, and [`io::ErrorKind::PermissionDenied`] if the folder does not belong
-    /// to the user of this process.
+    /// The error of the system.
     pub(crate) fn listen(&self) -> io::Result<(Listener, Place)> {
         let path = self.path.join(SOCKET);
         match fs::remove_file(&path) {
@@ -88,9 +86,6 @@ impl RunFolder {
         // The system gives the new socket the user id of this process, which the peers have to share.
         let place = Place::of(path)?;
         let user = place.found.uid();
-        if user != self.owner {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
         Ok((Listener { socket, user }, place))
     }
 }

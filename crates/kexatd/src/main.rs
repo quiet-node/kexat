@@ -51,8 +51,7 @@ fn start() -> Result<(), u8> {
         StartError::Running => EXIT_RUNNING,
         StartError::Other => EXIT_FOLDER,
     })?;
-    // First the socket, since this checks that the folder belongs to the user of this process. A
-    // peer that connects now waits until the vault is open.
+    // First the socket: a peer that connects now waits until the vault is open.
     let (listener, place) = run_folder.listen().map_err(|_| EXIT_FOLDER)?;
     let vault = Held::open(&folder);
     let (jobs, inbox) = sync_channel(MOST_CONNECTIONS);

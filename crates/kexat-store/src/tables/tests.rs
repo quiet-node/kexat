@@ -8,8 +8,12 @@ use std::{
 };
 
 use kexat_sys::SecretBuf;
+use rusqlite::config::DbConfig;
 
 use super::*;
+use crate::database::tests::alone;
+
+mod damaged;
 
 /// A new temporary folder with the file of one database. It is removed at the end of the test.
 struct Place(PathBuf);
@@ -829,20 +833,43 @@ fn a_new_database_holds_exactly_the_objects_of_the_schema() {
     let store = place.create();
     let found: Vec<[Value; 1]> = store
         .database
-        .read(|db| rows(db, "SELECT sql FROM sqlite_schema ORDER BY rowid", ()))
+        .read(|db| rows(db, "SELECT sql FROM sqlite_schema ORDER BY rowid", &[]))
         .unwrap();
     assert_eq!(found, SCHEMA.map(|sql| [Value::Text(sql.to_owned())]));
+}
+
+/// Open the file so that SQL can write rows and a schema that Kexat never writes.
+fn open_loose(place: &Place) -> Database {
+    let database = Database::open(&place.0.join("test.db"), &key()).unwrap();
+    database
+        .read(|db| {
+            db.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, false)?;
+            db.execute_batch(
+                "PRAGMA ignore_check_constraints = ON;
+                PRAGMA foreign_keys = OFF;
+                PRAGMA writable_schema = ON",
+            )
+        })
+        .unwrap();
+    database
 }
 
 #[test]
 fn another_schema_is_damage() {
     for sql in [
         "CREATE TABLE extra (made_up INTEGER)",
+        "CREATE TABLE extra (made_up INTEGER, computed AS (made_up + 1))",
+        "CREATE TABLE extra (made_up INTEGER CHECK (abs(made_up) > 1))",
         "CREATE VIEW extra AS SELECT name FROM item",
         "CREATE INDEX extra ON item (name)",
+        "CREATE INDEX extra ON item (upper(name))",
+        "CREATE TRIGGER extra AFTER UPDATE ON item BEGIN DELETE FROM item_version; END",
         "ALTER TABLE item ADD COLUMN extra INTEGER",
         "DROP TRIGGER item_version_no_delete",
         "DROP INDEX item_version_number",
+        "DROP TABLE vault; CREATE TABLE vault (schema_version); INSERT INTO vault VALUES (2)",
+        // An open that asked this view for the version would take the vault for another format.
+        "DROP TABLE vault; CREATE VIEW vault AS SELECT 2 AS schema_version",
     ] {
         let place = Place::new();
         let mut store = place.create();
@@ -852,27 +879,106 @@ fn another_schema_is_damage() {
     }
 }
 
+/// Change the schema of a new vault by SQL that Kexat never runs, and open the file.
+fn open_changed(sql: &str) -> Result<Database, StoreError> {
+    let place = Place::new();
+    place.create().close().unwrap();
+    let database = open_loose(&place);
+    database.read(|db| db.execute_batch(sql)).unwrap();
+    database.close().unwrap();
+    Database::open(&place.0.join("test.db"), &key())
+}
+
 #[test]
 fn a_database_of_another_format_is_told_apart_from_damage() {
-    let new_table = |version: &str| {
-        format!(
-            "DROP TABLE vault; CREATE TABLE vault (schema_version);
-            INSERT INTO vault VALUES ({version})"
-        )
-    };
     for (version, reason) in [
         ("2", StoreError::UnknownFormat),
-        // The number of this build with other tables.
-        ("1", StoreError::Damaged),
-        ("'2'", StoreError::Damaged),
-        ("2), (2", StoreError::Damaged),
+        ("11", StoreError::UnknownFormat),
+        ("''2''", StoreError::Damaged),
+        ("1 + 1", StoreError::Damaged),
+        // The number of this build with another text.
+        ("01", StoreError::Damaged),
     ] {
-        let place = Place::new();
-        let mut store = place.create();
-        assert_eq!(run(&mut store, &new_table(version)), Ok(()), "{version}");
-        store.close().unwrap();
-        assert_eq!(place.open().err(), Some(reason), "{version}");
+        let database = open_changed(&format!(
+            "UPDATE sqlite_schema
+            SET sql = replace(sql, 'schema_version = 1', 'schema_version = {version}')
+            WHERE name = 'vault'"
+        ));
+        assert_eq!(
+            Store::open(database.unwrap()).err(),
+            Some(reason),
+            "{version}"
+        );
     }
+}
+
+/// A table of statistics whose columns are each computed from the one before, and the last one is
+/// read by SQLite while it loads the schema. `nest` wraps an expression once more.
+fn chain(columns: usize, depth: usize, nest: &dyn Fn(String) -> String) -> String {
+    let computed = |from: usize| (1..depth).fold(format!("c{from}"), |inner, _| nest(inner));
+    // Four columns are no link: `tbl`, `idx`, `c0` and `stat`.
+    let last = columns.checked_sub(4).unwrap();
+    let links: String = (0..last)
+        .zip(1..)
+        .map(|(from, n)| format!(", c{n} AS ({})", computed(from)))
+        .collect();
+    format!(
+        "CREATE TABLE other (field);
+        UPDATE sqlite_schema SET name = 'sqlite_stat1', tbl_name = 'sqlite_stat1',
+            sql = 'CREATE TABLE sqlite_stat1 (tbl, idx, c0{links}, stat AS ({}))'
+        WHERE name = 'other'",
+        computed(last)
+    )
+}
+
+/// SQLite reads the statistics before anything can compare the schema (ADR 0013, amendment of
+/// 2026-12-30). The build caps the columns of a table and the depth of an expression, so that a
+/// chain of computed columns cannot use up the stack.
+#[test]
+fn a_long_chain_of_computed_columns_is_refused() {
+    alone(
+        "tables::tests::a_long_chain_of_computed_columns_is_refused",
+        || {
+            let call: fn(String) -> String = |inner| format!("abs({inner})");
+            let between: fn(String) -> String = |inner| format!("({inner} BETWEEN 0 AND 1)");
+            for nest in [call, between] {
+                for (columns, depth) in [(400, 100), (17, 2), (5, 17)] {
+                    let refused = open_changed(&chain(columns, depth, &nest)).err();
+                    assert_eq!(refused, Some(StoreError::Damaged), "{columns} {depth}");
+                }
+                // The longest chain that SQLite takes. It is loaded, and then the schema is
+                // another one.
+                let database = open_changed(&chain(16, 16, &nest)).unwrap();
+                assert_eq!(Store::open(database).err(), Some(StoreError::Damaged));
+            }
+        },
+    );
+}
+
+/// A measurement for the draft only: how long an open takes when each column names the one before
+/// several times.
+#[test]
+#[expect(clippy::print_stdout, reason = "the workflow reads the time")]
+fn time_of_repeated_columns() {
+    let Ok(times) = env::var("KEXAT_TEST_REPEAT") else {
+        return;
+    };
+    let times: usize = times.parse().unwrap();
+    let repeat = |inner: String| format!("max({})", vec![inner; times].join(", "));
+    // SQLite computes the last column once for each row of the table.
+    let rows = env::var("KEXAT_TEST_ROWS").unwrap();
+    let filled = format!(
+        "WITH RECURSIVE n (x) AS (VALUES (1) UNION ALL SELECT x + 1 FROM n WHERE x < {rows})
+        INSERT INTO other SELECT x FROM n;
+        UPDATE sqlite_schema"
+    );
+    let sql = chain(16, 2, &repeat).replace("UPDATE sqlite_schema", &filled);
+    let began = std::time::Instant::now();
+    let refused = open_changed(&sql).err();
+    println!(
+        "repeated {times}, {rows} rows: {refused:?} after {:?}",
+        began.elapsed()
+    );
 }
 
 #[test]

@@ -54,8 +54,9 @@ pub struct OpenVault {
 /// vault is on the disk and has been opened from there.
 /// The path to `folder` may lead through links; below `folder` a link is refused.
 ///
-/// It leaves a whole vault or none, also when the process is killed: what such an end leaves is in
-/// `data.new`, and the next call removes it. The caller holds a lock on `folder`, so that no two calls
+/// It leaves a whole vault or none, also after an error and when the process is killed: what such an
+/// end leaves is in `data.new`, and the next call removes it. After a whole vault, only the flush and
+/// the open that follow the last rename can have failed, and [`open`] does both again. The caller holds a lock on `folder`, so that no two calls
 /// run at once.
 ///
 /// `derive` makes the database key of 32 bytes from the master key and the vault id. It runs with the
@@ -63,7 +64,9 @@ pub struct OpenVault {
 ///
 /// # Errors
 ///
-/// [`StoreError::Exists`] when `folder` has an entry `data`, whatever it is. [`StoreError::Storage`]
+/// [`StoreError::Exists`] when `folder` has an entry `data`, whatever it is.
+/// [`StoreError::NotPrivate`] when `folder` hands down an access list or a mode that lets others in:
+/// a new setup works once that is taken away. [`StoreError::Storage`]
 /// also when `data.new` is not what a setup leaves: it then stays as it is. Else as [`open`].
 pub fn create<D>(
     folder: &Path,
@@ -283,11 +286,11 @@ fn private(path: &Path, kind: PrivateKind) -> Result<File, StoreError> {
 ///
 /// # Errors
 ///
-/// [`StoreError::Exists`] when anything is there, else [`StoreError::Storage`], also when the new
-/// folder took over an access list.
+/// [`StoreError::Exists`] when anything is there, [`StoreError::NotPrivate`] when the new folder took
+/// over an access list or another mode, else [`StoreError::Storage`].
 fn new_folder(path: &Path) -> Result<(), StoreError> {
     DirBuilder::new().mode(0o700).create(path).map_err(taken)?;
-    open_private(path, PrivateKind::Folder).map_err(|_| StoreError::Storage)?;
+    open_private(path, PrivateKind::Folder).map_err(|_| StoreError::NotPrivate)?;
     step();
     Ok(())
 }
@@ -295,12 +298,20 @@ fn new_folder(path: &Path) -> Result<(), StoreError> {
 /// Removes what a setup that was cut off left. It never had the name `data`, so nobody was told of a
 /// vault in it.
 ///
+/// A folder that failed the check of [`new_folder`] is empty and still open to others or with an access
+/// list. An empty folder holds nothing to lose, so it goes without the check: otherwise no later setup
+/// could work, even when the cause is gone.
+///
 /// # Errors
 ///
 /// [`StoreError::Storage`], with nothing removed, when an entry is not one that a setup makes.
 fn remove_leftover(new_data: &Path, generation: &Path) -> Result<(), StoreError> {
     let name = generation_name(GenerationNumber::FIRST);
+    // Each removal fails when the folder is not empty, and then the checks decide. The one of
+    // `new_data` comes first, because `generation` is only looked for in a folder that is private.
+    let _ = fs::remove_dir(new_data);
     let mut files = known_entries(new_data, &[name.as_str(), CURRENT, NEXT_CURRENT])?;
+    let _ = fs::remove_dir(generation);
     files.retain(|path| path != generation);
     files.extend(known_entries(generation, &GENERATION_FILES)?);
     for file in files {
@@ -342,8 +353,8 @@ fn known_entries(folder: &Path, names: &[&str]) -> Result<Vec<PathBuf>, StoreErr
 ///
 /// # Errors
 ///
-/// [`StoreError::Exists`] when anything is there, else [`StoreError::Storage`], also when the new
-/// file took over an access list.
+/// [`StoreError::Exists`] when anything is there, [`StoreError::NotPrivate`] when the new file took
+/// over an access list, else [`StoreError::Storage`].
 pub(crate) fn new_file(path: &Path) -> Result<(), StoreError> {
     write_new(path, &[])
 }
@@ -361,7 +372,7 @@ fn write_new(path: &Path, content: &[u8]) -> Result<(), StoreError> {
         .mode(0o600)
         .open(path)
         .map_err(taken)?;
-    check_private(&file, PrivateKind::File).map_err(|_| StoreError::Storage)?;
+    check_private(&file, PrivateKind::File).map_err(|_| StoreError::NotPrivate)?;
     step();
     file.write_all(content).map_err(storage)?;
     step();

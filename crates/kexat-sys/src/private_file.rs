@@ -133,11 +133,7 @@ fn no_access_list(file: &File) -> Result<(), NotPrivate> {
     // SAFETY: the descriptor is open as long as `file` is borrowed. The call only reads from it.
     let list = unsafe { acl_get_fd_np(file.as_raw_fd(), ACL_TYPE_EXTENDED) };
     if list.is_null() {
-        // The error number says whether there is no list or whether the read failed.
-        return match std::io::Error::last_os_error().kind() {
-            ErrorKind::NotFound => Ok(()),
-            _ => Err(NotPrivate::AccessList),
-        };
+        return means_no_list(&std::io::Error::last_os_error());
     }
     #[expect(
         unsafe_code,
@@ -146,4 +142,36 @@ fn no_access_list(file: &File) -> Result<(), NotPrivate> {
     // SAFETY: `list` came from the call above, is not null, and nothing uses it after this.
     let _ = unsafe { acl_free(list) };
     Err(NotPrivate::AccessList)
+}
+
+/// Whether the error of the read says that the entry has no access list. Only `ENOENT` does: after
+/// any other error it is not known, and the entry is refused.
+///
+/// # Errors
+///
+/// [`NotPrivate::AccessList`] for every other error.
+#[cfg(any(target_os = "macos", test))]
+fn means_no_list(error: &std::io::Error) -> Result<(), NotPrivate> {
+    if error.raw_os_error() == Some(libc::ENOENT) {
+        Ok(())
+    } else {
+        Err(NotPrivate::AccessList)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Error;
+
+    use super::*;
+
+    #[test]
+    fn a_failed_read_of_the_access_list_is_a_refusal() {
+        for number in 0..=200 {
+            let result = means_no_list(&Error::from_raw_os_error(number));
+            assert_eq!(result.is_ok(), number == libc::ENOENT, "{number}");
+        }
+        let without_number = Error::from(ErrorKind::NotFound);
+        assert_eq!(means_no_list(&without_number), Err(NotPrivate::AccessList));
+    }
 }

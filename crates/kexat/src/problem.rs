@@ -8,7 +8,7 @@ const DATA_MISSING: u16 = 4;
 /// The detail of [`DATA_MISSING`] for a key file with a format that this build does not know.
 const KEY_FILE_FORMAT: u32 = 9;
 /// The details of [`DATA_MISSING`] for a key file with a wrong owner, wrong rights,
-/// a second link or an access control list.
+/// a second link or an access control list. The detail 0 can mean the same of any other part.
 const KEY_FILE_RIGHTS: RangeInclusive<u32> = 3..=6;
 /// The state reason of a vault whose database is damaged or does not open with its key (ADR 0060).
 const DAMAGED: u16 = 5;
@@ -24,6 +24,8 @@ pub(crate) enum Problem {
     System,
     /// The trial folder is open to others or is no folder.
     OpenFolder,
+    /// The folder of the socket has another owner, other rights or an access list, or is no folder.
+    OpenRunFolder,
     /// Setup found a vault, whole or damaged.
     VaultExists,
     /// Setup could not make the trial folder.
@@ -124,6 +126,7 @@ impl Problem {
             Self::NoHome
             | Self::System
             | Self::OpenFolder
+            | Self::OpenRunFolder
             | Self::VaultExists
             | Self::FolderNotMade
             | Self::NotStarted
@@ -145,7 +148,10 @@ impl fmt::Display for Problem {
             Self::NoHome => "The variable HOME does not name your home folder.",
             Self::System => "macOS refused a call that kexat needs, so it did nothing.",
             Self::OpenFolder => {
-                "~/kexat-demo is not a folder that only you can enter. Look at it with `ls -ld ~/kexat-demo`. If it is a folder of yours, run `chmod 700 ~/kexat-demo`. If it is a link or a file, give it another name."
+                "~/kexat-demo is not a folder that only you can enter. Look at it with `ls -lde ~/kexat-demo`. If it is a folder of yours, run `/bin/chmod -h 0700 ~/kexat-demo`, and for an access list, which `ls` shows in numbered lines, `/bin/chmod -h -N ~/kexat-demo`. If it is a link or a file, give it another name."
+            }
+            Self::OpenRunFolder => {
+                "~/kexat-demo/run is not a folder that only you can enter. It holds nothing that has to stay: give it another name with `mv ~/kexat-demo/run ~/kexat-demo/run.old`, and run `kexat start`, which makes a new one."
             }
             Self::VaultExists => {
                 "There is a vault in ~/kexat-demo already, so nothing was changed. To use it, run `kexat start`. To begin again, run `kexat stop`, give the folder another name, for example with `mv ~/kexat-demo ~/kexat-demo.old`, and run `kexat setup`."
@@ -162,7 +168,7 @@ impl fmt::Display for Problem {
                 "kexatd does not end. Restart the Mac, which ends it. The vault stays as it is."
             }
             Self::NoAnswer | Self::Closed => {
-                "kexatd did not answer as it should, so it is not known whether the command was carried out. Run `kexat stop`, then `kexat start`, and look with `kexat list` and `kexat versions` before you repeat it."
+                "kexatd did not answer as it should, so it is not known whether the command was carried out. Run `kexat stop`, then `kexat start`, and look with `kexat list` and `kexat versions` before you repeat it. If `kexat stop` does not help, `pkill -x kexatd` ends it; what is saved stays saved."
             }
             Self::OtherBuild => {
                 "The running kexatd is of another build than kexat, so nothing was done. Run `kexat stop`, then `kexat start`."
@@ -174,7 +180,7 @@ impl fmt::Display for Problem {
                 "Another kexatd uses ~/kexat-demo but does not answer. Run `kexat stop`, then try again."
             }
             Self::FolderNotUsable => {
-                "kexatd cannot use the folder ~/kexat-demo. A part of it belongs to another user or is open to others, the disk is full, or the path of your home folder is longer than 77 bytes."
+                "kexatd cannot use the folder ~/kexat-demo. The disk can be full, the folder can be on a disk that takes no new files, or the path of your home folder is longer than 77 bytes."
             }
             Self::Degraded {
                 reason: UNKNOWN_FORMAT,
@@ -190,8 +196,8 @@ impl fmt::Display for Problem {
                 reason: reason @ (DATA_MISSING | DAMAGED),
                 detail,
             } => {
-                let rights = if KEY_FILE_RIGHTS.contains(detail) {
-                    " Then look at the files with `ls -leR ~/kexat-demo/data`: each has to belong to you, be closed to all others, and have one link and no access list."
+                let rights = if *detail == 0 || KEY_FILE_RIGHTS.contains(detail) {
+                    " A part can be missing or damaged, or have a wrong owner, wrong rights or an access list: look with `ls -laeR ~/kexat-demo/data`: each file and folder has to belong to you, be closed to all others and have no access list, and each file has one link."
                 } else {
                     ""
                 };
@@ -299,7 +305,10 @@ mod tests {
     fn a_key_file_with_wrong_rights_has_a_way_out() {
         for detail in 0..=12 {
             let text = Problem::Degraded { reason: 4, detail }.to_string();
-            assert_eq!(text.contains("belong to you"), (3..=6).contains(&detail));
+            assert_eq!(
+                text.contains("belong to you"),
+                [0, 3, 4, 5, 6].contains(&detail)
+            );
             assert_eq!(text.contains(&format!("detail {detail}")), detail != 9);
         }
     }

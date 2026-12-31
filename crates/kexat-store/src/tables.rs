@@ -3,7 +3,7 @@
 //! error and not in a wrong row.
 
 use kexat_types::{ItemId, KeyEpoch, RecordKind, VaultId, VersionId, VersionNumber};
-use rusqlite::{Connection, Params, types::Value};
+use rusqlite::{Connection, ToSql, params, types::Value};
 
 use crate::{
     StoreError,
@@ -11,7 +11,8 @@ use crate::{
 };
 
 /// Every object of the database in the order of creation. SQLite keeps these texts, and
-/// [`Store::open`] compares them, so a change of one is a new schema version.
+/// [`Store::open`] compares them, so a change of one is a new schema version. The first text stays the
+/// same up to that number in every version, see [`refusal`].
 ///
 /// The tables `item` and `item_version` have no hidden row number, and their insert triggers refuse
 /// a key that is there: `INSERT OR REPLACE` removes the old row without running the triggers for a
@@ -268,22 +269,17 @@ impl Store {
     /// [`StoreError::UnknownFormat`] when the database names another schema version,
     /// [`StoreError::Damaged`] when it is no such database, [`StoreError::Storage`] when a read fails.
     pub(crate) fn open(database: Database) -> Result<Self, StoreError> {
-        // An index on `sqlite_schema` could hide a row (ADR 0013, amendment of 2026-12-30).
+        // An index on `sqlite_schema` could hide a row (ADR 0013, amendment of 2026-12-30). One row
+        // more than the schema has is enough to refuse it.
         let found = database.read(|db| {
             rows(
                 db,
-                "SELECT sql FROM main.sqlite_schema NOT INDEXED ORDER BY rowid",
-                (),
+                "SELECT sql FROM main.sqlite_schema NOT INDEXED ORDER BY rowid LIMIT 11",
+                &[],
             )
         })?;
         if found != SCHEMA.map(|sql| [Value::Text(sql.to_owned())]) {
-            let version = database.read(|db| rows(db, "SELECT schema_version FROM vault", ()));
-            return Err(match version.as_deref() {
-                Ok([[Value::Integer(number)]]) if *number != SCHEMA_VERSION => {
-                    StoreError::UnknownFormat
-                }
-                _ => StoreError::Damaged,
-            });
+            return Err(refusal(&found));
         }
         let store = Self { database };
         store.vault()?;
@@ -299,8 +295,8 @@ impl Store {
         let found = self.database.read(|db| {
             rows(
                 db,
-                "SELECT vault_id, schema_version, key_epoch FROM vault",
-                (),
+                "SELECT vault_id, schema_version, key_epoch FROM vault LIMIT 2",
+                &[],
             )
         })?;
         let [[vault_id, schema_version, key_epoch]] =
@@ -342,7 +338,7 @@ impl Store {
             .map_err(|e| failure(&e))?;
             insert_version(
                 db,
-                (
+                params![
                     version.version_id.as_bytes(),
                     version.item_id.as_bytes(),
                     number,
@@ -350,7 +346,7 @@ impl Store {
                     key_epoch,
                     version.origin.number(),
                     version.sealed,
-                ),
+                ],
             )
         })
     }
@@ -384,7 +380,7 @@ impl Store {
             one_record(changed)?;
             insert_version(
                 db,
-                (
+                params![
                     version.version_id.as_bytes(),
                     version.item_id.as_bytes(),
                     number,
@@ -392,7 +388,7 @@ impl Store {
                     key_epoch,
                     version.origin.number(),
                     version.sealed,
-                ),
+                ],
             )
         })?;
         Ok(next)
@@ -420,7 +416,7 @@ impl Store {
         let sql = format!("SELECT {COLUMNS} FROM {CURRENT} WHERE item.id = ?1");
         let found = self
             .database
-            .read(|db| rows(db, &sql, (item.as_bytes(),)))?;
+            .read(|db| rows(db, &sql, params![item.as_bytes()]))?;
         found.into_iter().next().map(stored_version).transpose()
     }
 
@@ -440,7 +436,7 @@ impl Store {
         );
         let found = self
             .database
-            .read(|db| rows(db, &sql, (item.as_bytes(), number)))?;
+            .read(|db| rows(db, &sql, params![item.as_bytes(), number]))?;
         found.into_iter().next().map(stored_version).transpose()
     }
 
@@ -461,7 +457,7 @@ impl Store {
                 db,
                 "SELECT number, created_at FROM item_version
                 WHERE item_id = ?1 AND number > ?2 ORDER BY number LIMIT ?3",
-                (item.as_bytes(), after, one_more(limit)),
+                params![item.as_bytes(), after, one_more(limit)],
             )
         })?;
         page(found, limit, |[number, created_at]| {
@@ -489,7 +485,7 @@ impl Store {
         let after: &[u8] = after.as_ref().map_or(&[], |item| item.as_bytes());
         let found = self
             .database
-            .read(|db| rows(db, &sql, (after, deleted, one_more(limit))))?;
+            .read(|db| rows(db, &sql, params![after, deleted, one_more(limit)]))?;
         page(found, limit, stored_version)
     }
 
@@ -502,6 +498,23 @@ impl Store {
     }
 }
 
+/// Why a database with other objects is refused: its first text names another schema version, or it
+/// is damaged. Nothing of such a file is queried, because the name `vault` can belong to a view, and
+/// a query would run it.
+fn refusal(found: &[[Value; 1]]) -> StoreError {
+    let version = |sql: &str| {
+        let (start, _) = SCHEMA[0].split_once("schema_version = ")?;
+        let rest = sql.strip_prefix(start)?.strip_prefix("schema_version = ")?;
+        rest.split_once(')')?.0.parse::<i64>().ok()
+    };
+    match found.first() {
+        Some([Value::Text(sql)]) if version(sql).is_some_and(|number| number != SCHEMA_VERSION) => {
+            StoreError::UnknownFormat
+        }
+        _ => StoreError::Damaged,
+    }
+}
+
 /// Read every row of a query as raw values, to be checked after the page checks of
 /// [`Database::read`]. A text that is not UTF-8 becomes a floating-point number, which no field
 /// accepts.
@@ -511,15 +524,17 @@ impl Store {
 fn rows<const N: usize>(
     db: &Connection,
     sql: &str,
-    params: impl Params,
+    params: &[&dyn ToSql],
 ) -> rusqlite::Result<Vec<[Value; N]>> {
     let mut statement = db.prepare(sql)?;
-    let found = statement.query_map(params, |row| {
-        Ok(std::array::from_fn(|column| {
+    let mut rows = statement.query(params)?;
+    let mut found = Vec::new();
+    while let Some(row) = rows.next()? {
+        found.push(std::array::from_fn(|column| {
             row.get(column).unwrap_or(Value::Real(0.0))
-        }))
-    })?;
-    found.collect()
+        }));
+    }
+    Ok(found)
 }
 
 /// Save the row of a version.
@@ -527,7 +542,7 @@ fn rows<const N: usize>(
 /// # Errors
 /// [`StoreError::Storage`] when its identifier or its number exists already, a field breaks a rule
 /// of the table or the write fails, [`StoreError::Damaged`] when a page does.
-fn insert_version(db: &Connection, row: impl Params) -> Result<(), StoreError> {
+fn insert_version(db: &Connection, row: &[&dyn ToSql]) -> Result<(), StoreError> {
     db.execute(
         "INSERT INTO item_version
             (version_id, item_id, number, created_at, key_epoch, origin, sealed)

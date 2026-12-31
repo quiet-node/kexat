@@ -1,6 +1,6 @@
 //! The one way to open an encrypted database (ADR 0013). No other code of Kexat opens one.
 
-use std::{path::Path, sync::OnceLock};
+use std::{cell::RefCell, path::Path, sync::OnceLock};
 
 use kexat_sys::SecretBuf;
 use rusqlite::{
@@ -32,8 +32,14 @@ const BUILD: Build = Build {
 };
 
 /// The settings of every connection, each with the answer that proves it. `journal_mode` is the
-/// first that reads the file, so it comes last.
-const SETTINGS: [(&str, &str, &str); 5] = [
+/// first that reads the file, so it comes last. The first one caps the memory of SQLite, so that a
+/// file with a huge value ends in an error; a valid value has at most about 1 MiB.
+const SETTINGS: [(&str, &str, &str); 6] = [
+    (
+        "PRAGMA hard_heap_limit = 67108864",
+        "PRAGMA hard_heap_limit",
+        "67108864",
+    ),
     ("PRAGMA synchronous = FULL", "PRAGMA synchronous", "2"),
     ("PRAGMA fullfsync = ON", "PRAGMA fullfsync", "1"),
     ("PRAGMA secure_delete = ON", "PRAGMA secure_delete", "1"),
@@ -48,7 +54,10 @@ const SWITCHES: [(DbConfig, bool); 4] = [
 ];
 
 /// An open encrypted database whose first read has passed the page checks of SQLCipher.
-pub(crate) struct Database(Connection);
+///
+/// It holds no connection any more after a page has failed a check (ADR 0013, amendment of
+/// 2026-12-26, point 1). Every later call then ends with [`StoreError::Damaged`].
+pub(crate) struct Database(RefCell<Option<Connection>>);
 
 impl Database {
     /// Create the database at an absolute path where no file is.
@@ -96,14 +105,15 @@ impl Database {
             true,
         )?;
         configure(&connection)?;
-        let database = Self(connection);
-        database.read(|db| db.query_one("SELECT count(*) FROM sqlite_schema", (), |_| Ok(())))?;
+        let first = connection.query_one("SELECT count(*) FROM sqlite_schema", (), |_| Ok(()));
+        intact(&connection)?;
+        first.map_err(|e| failure(&e))?;
         set_switch(
-            &database.0,
+            &connection,
             DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
             false,
         )?;
-        Ok(database)
+        Ok(Self(RefCell::new(Some(connection))))
     }
 
     /// Run queries and give back their result only after SQLCipher confirms that every page it
@@ -112,9 +122,14 @@ impl Database {
         &self,
         queries: impl FnOnce(&Connection) -> rusqlite::Result<T>,
     ) -> Result<T, StoreError> {
-        let result = queries(&self.0).map_err(|e| failure(&e))?;
-        intact(&self.0)?;
-        Ok(result)
+        let (result, intact) = match &*self.0.borrow() {
+            Some(db) => (queries(db).map_err(|e| failure(&e)), intact(db)),
+            None => return Err(StoreError::Damaged),
+        };
+        if intact.is_err() {
+            self.0.replace(None);
+        }
+        intact.and(result)
     }
 
     /// Run one change in one transaction. `Ok` means that it is saved; after an error nothing of
@@ -123,25 +138,40 @@ impl Database {
         &mut self,
         change: impl FnOnce(&Transaction<'_>) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
-        let transaction = self
-            .0
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|e| failure(&e))?;
-        match change(&transaction).and_then(|result| intact(&transaction).map(|()| result)) {
-            Ok(result) => {
-                transaction.commit().map_err(|e| failure(&e))?;
-                Ok(result)
-            }
-            Err(error) => {
-                transaction.rollback().map_err(|_| StoreError::Storage)?;
-                Err(error)
-            }
+        let connection = self.0.get_mut();
+        let db = connection.as_mut().ok_or(StoreError::Damaged)?;
+        let result = in_transaction(db, change);
+        if result.is_err() && intact(db).is_err() {
+            *connection = None;
         }
+        result
     }
 
     /// Close the database. The write-ahead log goes into the file.
     pub(crate) fn close(self) -> Result<(), StoreError> {
-        self.0.close().map_err(|(_, e)| failure(&e))
+        let connection = self.0.into_inner().ok_or(StoreError::Damaged)?;
+        connection.close().map_err(|(_, e)| failure(&e))
+    }
+}
+
+/// Run one change in one transaction, which commits only when every page it read was authentic.
+fn in_transaction<T>(
+    db: &mut Connection,
+    change: impl FnOnce(&Transaction<'_>) -> Result<T, StoreError>,
+) -> Result<T, StoreError> {
+    let transaction = db
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(|e| failure(&e))?;
+    let result = change(&transaction);
+    match intact(&transaction).and(result) {
+        Ok(result) => {
+            transaction.commit().map_err(|e| failure(&e))?;
+            Ok(result)
+        }
+        Err(error) => {
+            transaction.rollback().map_err(|_| StoreError::Storage)?;
+            Err(error)
+        }
     }
 }
 
@@ -189,8 +219,10 @@ fn strings(db: &Connection, sql: &str) -> Result<Vec<String>, StoreError> {
 /// Whether the options are those of ADR 0013: temporary data in memory only, SQLCipher ready
 /// before the first connection, and none of the modules that Kexat leaves out.
 fn build_is_expected(options: &[String]) -> bool {
-    const LISTED: [&str; 4] = [
+    const LISTED: &[&str] = &[
         "OMIT_LOAD_EXTENSION",
+        "MAX_COLUMN=16",
+        "MAX_EXPR_DEPTH=16",
         "TEMP_STORE=3",
         "EXTRA_INIT=sqlcipher_extra_init",
         "EXTRA_INIT_MUTEXED=sqlcipher_extra_init",
@@ -314,4 +346,4 @@ pub(crate) fn failure(error: &rusqlite::Error) -> StoreError {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

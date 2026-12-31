@@ -28,6 +28,9 @@ pub enum VaultError {
     Guard,
     /// SQLCipher did not start. Final for the process.
     NotStarted,
+    /// Another account could reach a new folder or file of a setup, because the folder around it
+    /// hands down an access list or a mode. No vault was made.
+    NotPrivate,
     /// The system gives no random bytes. Nothing is saved.
     Random,
     /// The system refused memory, a read or a write. After a refused save, only a new open shows
@@ -51,6 +54,7 @@ impl VaultError {
             | Self::Invalid
             | Self::BadHost
             | Self::Conflict
+            | Self::NotPrivate
             | Self::Random
             | Self::Storage => (12, 0),
         }
@@ -68,6 +72,7 @@ impl From<StoreError> for VaultError {
             StoreError::Conflict => Self::Conflict,
             StoreError::Guard => Self::Guard,
             StoreError::NotStarted => Self::NotStarted,
+            StoreError::NotPrivate => Self::NotPrivate,
             StoreError::Storage => Self::Storage,
         }
     }
