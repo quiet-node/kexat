@@ -10,6 +10,7 @@ Exit codes: 0 when every rule holds, 1 when one is broken, 2 when the check cann
 
 import json
 import os
+import re
 import sys
 import tarfile
 import zlib
@@ -19,18 +20,58 @@ from pathlib import Path, PurePosixPath
 sys.dont_write_bytecode = True
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-from check_allowlist import LISTS, CheckError, lock_packages, part, read_lists, text_of, toml  # noqa: E402
+from check_allowlist import CRATES_IO, LISTS, CheckError, lock_packages, part, read_lists, text_of, toml  # noqa: E402
 from log_text import quoted  # noqa: E402
 
-# How the file starts in which Cargo keeps its lines of the index, and the keys that a line and a dependency in it may have.
+# How the file starts in which Cargo keeps its lines of the index, and the keys that a line, a dependency in it and a dependency in a manifest may have. Cargo knows more keys of a dependency, among them those for another registry, a path, a repository, a program and a public one: each is refused.
 INDEX_FORM = bytes([3, 2, 0, 0, 0])
 LINE_KEYS = {"cksum", "deps", "features", "features2", "links", "name", "pubtime", "rust_version", "v", "vers", "yanked"}
 DEPENDENCY_KEYS = {"default_features", "features", "kind", "name", "optional", "package", "req", "target"}
+MANIFEST_KEYS = {"default-features", "features", "optional", "package", "version"}
+# The numbers in the header of an entry, from its mode to its checksum, as the published packages hold them. Other forms exist, and not every reader takes each of them for the same number.
+NUMBERS = re.compile(rb"(?:[0-7]{7}\0|\0{8}){3}[0-7]{11}\0(?:[0-7]{11}\0|\0{12})[0-7]{6}(?:[0-7][\0 ]|\0 )")
+# The largest unpacked package and the longest name that are read, in bytes. Every package seen so far is far below both.
+LARGEST_PACKAGE = 1 << 27
+LONGEST_NAME = 1024
 
 
 def stop(error):
     """Raise the error of a folder that cannot be listed: `os.walk` would skip the folder, and the compiler can still read a file in it."""
     raise error
+
+
+def published_files(crate):
+    """Return the name and the content of each file that a published package holds.
+
+    Cargo writes a plain file, and a name over 100 bytes as an entry of its own before the file. Everything else that a tar file can hold is refused, because two readers can take it for two different things. Fields that no file gets, such as the name of an owner or a comment in the gzip header, are not looked at.
+    """
+    files, long_name, at = {}, None, 0
+    try:
+        packed = zlib.decompressobj(zlib.MAX_WBITS | 16)
+        data = packed.decompress(crate.read_bytes(), LARGEST_PACKAGE)
+        if not packed.eof or packed.unused_data:
+            raise CheckError(f"{crate.name} is not one whole gzip file of at most {LARGEST_PACKAGE} unpacked bytes")
+        while (header := data[at : at + tarfile.BLOCKSIZE]) != bytes(tarfile.BLOCKSIZE):
+            entry = tarfile.TarInfo.frombuf(header, "utf-8", "strict")
+            start = at + tarfile.BLOCKSIZE
+            end = start + entry.size
+            at = end + -end % tarfile.BLOCKSIZE
+            content = data[start:end]
+            known = header[257:265] in (tarfile.GNU_MAGIC, tarfile.POSIX_MAGIC) and NUMBERS.fullmatch(header, 100, 156) and not header[345:500].strip(b"\0")
+            whole = len(data) >= at and not data[end:at].strip(b"\0")
+            name = long_name or entry.name
+            if known and whole and entry.type == tarfile.GNUTYPE_LONGNAME and long_name is None and content.find(b"\0") == len(content) - 1 in range(1, LONGEST_NAME + 1):
+                long_name = content[:-1].decode()
+            elif known and whole and entry.type == tarfile.REGTYPE and name not in files and name == str(PurePosixPath(name)) and not name.startswith("/") and ".." not in name.split("/"):
+                files[name] = content
+                long_name = None
+            else:
+                raise CheckError(f"{crate.name} holds an entry that Cargo does not write, or two with one name")
+        if long_name is not None or data[at:].strip(b"\0"):
+            raise CheckError(f"{crate.name} holds data after its last entry")
+    except (tarfile.TarError, UnicodeDecodeError, zlib.error) as error:
+        raise CheckError(f"{crate.name} cannot be read: {error}") from None
+    return files
 
 
 def differs(crate, folder):
@@ -40,24 +81,17 @@ def differs(crate, folder):
     """
     top = folder.parent
     published = {PurePosixPath(folder.name, ".cargo-ok")}
-    try:
-        with tarfile.open(crate, "r:gz") as archive:
-            for member in archive:
-                if member.isdir():
-                    continue
-                path = top / member.name
-                if not member.isfile() or path.is_symlink() or not path.is_file() or path.stat().st_size != member.size or path.read_bytes() != archive.extractfile(member).read():
-                    return True
-                published.add(PurePosixPath(member.name))
-    except (tarfile.TarError, EOFError, zlib.error) as error:
-        raise CheckError(f"{crate.name} cannot be read: {error}") from None
+    for name, content in published_files(crate).items():
+        path = top / name
+        if path.is_symlink() or not path.is_file() or path.read_bytes() != content:
+            return True
+        published.add(PurePosixPath(name))
     found = {Path(at, name) for at, folders, names in os.walk(folder, onerror=stop) for name in names + [name for name in folders if Path(at, name).is_symlink()]}
     return folder.is_symlink() or (folder / ".cargo-ok").is_symlink() or {PurePosixPath(path.relative_to(top)) for path in found} != published
 
 
-def outside_packages(root):
-    """Return the name, the version and the checksum of each outside package of the lockfiles."""
-    locks = ["Cargo.lock", *(["fuzz/Cargo.lock"] if (root / "fuzz/Cargo.toml").exists() else [])]
+def outside_packages(root, *locks):
+    """Return the name, the version and the checksum of each outside package of these lockfiles."""
     return {(package.get("name"), package.get("version"), package.get("checksum")) for lock in locks for package in lock_packages(root, lock) if "source" in package}
 
 
@@ -68,12 +102,13 @@ def check(root, fetched):
         return bad
     rows = {key: row for listed in lists.values() for key, row in listed.items()}
     found = []
-    for name, version in sorted({key[:2] for key in outside_packages(root)}):
+    locks = ["Cargo.lock", *(["fuzz/Cargo.lock"] if (root / "fuzz/Cargo.toml").exists() else [])]
+    for name, version in sorted({key[:2] for key in outside_packages(root, *locks)}):
         manifest = f"{name}-{version}/Cargo.toml"
         declared = part(toml(fetched, manifest), "package", dict, manifest)
         if (name, version) not in rows or [declared.get(key) for key in ("name", "version", "license")] != [name, version, rows[name, version]["Declared licence"]]:
             found.append(f"{name} {version}: the fetched package does not declare the licence of {LISTS}")
-        if differs(fetched.parents[1] / "cache" / fetched.name / f"{name}-{version}.crate", fetched / f"{name}-{version}"):
+        if differs(fetched.parent.parent / "cache" / fetched.name / f"{name}-{version}.crate", fetched / f"{name}-{version}"):
             found.append(f"{name} {version}: the unpacked files are not those of the published package")
     return found
 
@@ -117,40 +152,57 @@ def of_index(line):
         implied = f"dep:{dependency['name']}"
         if dependency["optional"] and implied not in named: # Cargo gives such a dependency a feature of its name.
             features.setdefault(dependency["name"], [implied])
-    return entry([(dependency["name"], dependency.get("package") or dependency["name"], dependency["kind"], dependency["target"], dependency["req"], dependency["optional"], dependency["default_features"], sorted(dependency["features"])) for dependency in line["deps"]], features)
+    # A dependency has another name in the code of the package exactly when the line holds the key `package`.
+    return entry([(dependency["name"] if dependency.get("package") else None, dependency.get("package") or dependency["name"], dependency["kind"], dependency["target"], dependency["req"], dependency["optional"], dependency["default_features"], sorted(dependency["features"])) for dependency in line["deps"]], features)
 
 
 def of_manifest(package):
     """Return the entry that Cargo made of the manifest of a package."""
-    return entry([(dependency["rename"] or dependency["name"], dependency["name"], dependency["kind"] or "normal", dependency["target"], dependency["req"], dependency["optional"], dependency["uses_default_features"], sorted(dependency["features"])) for dependency in package["dependencies"]], package["features"])
+    return entry([(dependency["rename"], dependency["name"], dependency["kind"] or "normal", dependency["target"], dependency["req"], dependency["optional"], dependency["uses_default_features"], sorted(dependency["features"])) for dependency in package["dependencies"]], package["features"])
 
 
-def check_graph(text, root, fetched):
-    """Return one line for each outside package whose line of the index differs from its own manifest, or to which Cargo gives other dependencies than the manifest names.
+def from_elsewhere(manifest):
+    """Return whether a manifest gives a dependency any key but the known ones, such as one with which it could come from elsewhere than crates.io, or writes a known key or the name of a table of dependencies with an underscore in place of the hyphen.
 
-    No checksum covers the line, and Cargo takes the dependencies and the features of a package from it. In the output of `cargo metadata` the nodes follow the line, but the entries of the packages keep what their manifests say. A line may differ in `yanked`, which changes after the publication and is the matter of cargo-deny, in `pubtime`, which no manifest holds, and in `links` and `rust_version`: these four play a part only when Cargo chooses versions, and the lockfile has chosen them. The nodes are compared by name and not by version, so a package that needs two versions of another one is refused.
+    The output of `cargo metadata` shows neither: of a published package Cargo skips a `path` without a word, and beside the form with the hyphen it skips the other one.
     """
-    found, outside = [], outside_packages(root)
+    tables = [manifest, *manifest.get("target", {}).values()]
+    named = [dependency for table in tables for key, listed in table.items() if key.endswith("dependencies") for dependency in listed.values()]
+    return any(key.endswith("_dependencies") for table in tables for key in table) or any(not isinstance(dependency, str) and dependency.keys() - MANIFEST_KEYS for dependency in named)
+
+
+def check_graph(text, fetched):
+    """Return one line for each outside package whose line of the index differs from its own manifest in the dependencies or the features, whose manifest takes a dependency from elsewhere than crates.io, or to which Cargo gives other dependencies than the manifest names. Each outside package of the lockfile must be in the output.
+
+    No checksum covers the line, and Cargo takes the dependencies and the features of a package from it. In the output of `cargo metadata` the nodes follow the line, but the entries of the packages keep what their manifests say. A line may differ in `yanked`, which changes after the publication and is the matter of cargo-deny, in `pubtime` and `v`, which no manifest holds, and in `links` and `rust_version`: these five play a part only when Cargo chooses versions, and the lockfile has chosen them. The nodes are compared by name and not by version, so a package that needs two versions of another one is refused. So is a line that leaves out a field which Cargo would fill in, as a few old ones do, or that writes the condition of a system in another way than Cargo prints it.
+    """
+    found, compared = [], set()
     try:
         metadata = json.loads(text)
+        outside = outside_packages(Path(metadata["workspace_root"]), "Cargo.lock")
         packages = {package["id"]: package for package in metadata["packages"]}
         for node in metadata["resolve"]["nodes"]:
             package = packages[node["id"]]
             if package["source"] is None:
                 continue
             name, version = package["name"], package["version"]
-            line = index_line(fetched.parents[1] / "index" / fetched.name / ".cache", name, version)
-            if (name, version, line["cksum"]) not in outside:
-                raise CheckError(f"{name} {version}: the lockfiles do not name this package with the checksum that the index has")
+            line = index_line(fetched.parent.parent / "index" / fetched.name / ".cache", name, version)
+            if package["source"] != CRATES_IO or (name, version, line["cksum"]) not in outside:
+                raise CheckError(f"{name} {version}: the lockfile does not name this package from crates.io with the checksum that the index has")
+            compared.add((name, version, line["cksum"]))
             if of_index(line) != of_manifest(package):
                 found.append(f"{name} {version}: the line of the crates.io index differs from the manifest of the package")
+            if from_elsewhere(toml(fetched, f"{name}-{version}/Cargo.toml")):
+                found.append(f"{name} {version}: the manifest takes a dependency from elsewhere than crates.io, or in a form that this check does not know")
             given = [packages[dependency["pkg"]]["name"] for dependency in node["deps"]]
             graph = {(packages[dependency["pkg"]]["name"], use["kind"], use["target"]) for dependency in node["deps"] for use in dependency["dep_kinds"]}
             named = {(dependency["name"], dependency["kind"], dependency["target"]) for dependency in package["dependencies"] if dependency["kind"] != "dev"}
             required = {(dependency["name"], dependency["kind"], dependency["target"]) for dependency in package["dependencies"] if dependency["kind"] != "dev" and not dependency["optional"]}
             if len(set(given)) != len(given) or not required <= graph <= named:
                 found.append(f"{name} {version}: Cargo gives this package other dependencies than its manifest names, or two versions of one package")
-    except (KeyError, TypeError, AttributeError) as error:
+        if compared != outside:
+            raise CheckError("the output of cargo metadata leaves out an outside package of the lockfile")
+    except (KeyError, TypeError, AttributeError, RecursionError) as error:
         raise CheckError(f"the index or the output of cargo metadata has another form than expected: {error!r}") from None
     return found
 
@@ -158,13 +210,13 @@ def check_graph(text, root, fetched):
 def main():
     """Check what the command line names, print the result and return the exit code."""
     try:
-        graph, folder = sys.argv[1:-1], Path(sys.argv[-1])
-        if len(sys.argv) < 2 or graph not in ([], ["graph"]):
-            raise CheckError("usage: check_fetched.py FOLDER | graph FOLDER")
-        if graph:
-            found = check_graph(text_of(sys.stdin.buffer, "the output of cargo metadata"), Path.cwd(), folder)
-        else:
-            found = check(Path.cwd(), folder)
+        match sys.argv[1:]:
+            case ["graph", folder]:
+                found = check_graph(text_of(sys.stdin.buffer, "the output of cargo metadata"), Path(folder))
+            case [folder] if folder != "graph":
+                found = check(Path.cwd(), Path(folder))
+            case _:
+                raise CheckError("usage: check_fetched.py FOLDER | graph FOLDER")
     except (CheckError, OSError, ValueError) as error:
         print(f"::error::{quoted(str(error))}")
         return 2
