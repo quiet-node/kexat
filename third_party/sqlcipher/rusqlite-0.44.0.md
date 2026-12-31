@@ -5,7 +5,7 @@ This record is a reading of source code by an AI agent on 2026-12-27, made for t
 | Item | Value |
 |---|---|
 | Package | `rusqlite` 0.44.0, published crate file, SHA-256 `18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9`; the hash was computed again, and the 76 unpacked files match the archive byte for byte |
-| Declared features | `default-features = false`, `bundled-sqlcipher` (ADR 0013, amendments of 2026-12-27 on the features of `rusqlite` and of 2026-12-31). `serialize` is off in 0.0.1, which has no backup; the review below also covers it, for the change that brings the backup export |
+| Declared features | `default-features = false`, `bundled-sqlcipher` (ADR 0013, amendments of 2026-12-27 on the features of `rusqlite` and of 2026-12-31). `serialize` stays off until the backup export is built; the review below also covers it, and its counts and its list of compiled files were made with it on |
 | Features on in the package | `bundled-sqlcipher`, `bundled`, `modern_sqlite`, `codec` (`Cargo.toml:79`, `:87`, `:98`, `:151`); `default` would add `cache` and `ffi-sqlite-wasm-rs` (`Cargo.toml:106`) |
 | Target | `aarch64-apple-darwin`; the package has no build script (`build = false`) |
 
