@@ -82,14 +82,14 @@ python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
 python3 .github/scripts/check_path_classes.py
 ```
 
-Local git hook (ADR 0047, amendment of 2026-12-31): `.claude/hooks/commit-msg` runs three checks of CI on each commit before git makes it: the secret scan, the commit rules (title only, sign-off, no attribution lines) and the text lint. Each clone installs it once, for all its worktrees, and again after the file has changed:
+Local git hook (ADR 0047, amendment of 2026-12-31): `.claude/hooks/pre-push` runs three checks of CI on the commits of a push before they leave the machine: the secret scan, the commit rules (title only, sign-off, no attribution lines) and the text lint. It takes the check scripts from `origin/main`, so fetch `main` first when it says that `origin/main` is missing or not the newest. Each clone installs it once, for all its worktrees, and again after the file has changed:
 
 ```bash
 hooks="$(git rev-parse --path-format=absolute --git-common-dir)/hooks"
-mkdir -p "$hooks" && cp .claude/hooks/commit-msg "$hooks/" && git config core.hooksPath "$hooks"
+mkdir -p "$hooks" && cp .claude/hooks/pre-push "$hooks/" && git config core.hooksPath "$hooks"
 ```
 
-The hook helps, and CI decides: `git commit --no-verify` skips the hook, and a clone without it commits unchecked. When it finds a secret, take the value out of the file, stage the file again and treat a real value as exposed: `git add` has already stored it in the clone, where it stays until git cleans up.
+The hook helps, and CI decides: `git push --no-verify` skips the hook, and a clone without it pushes unchecked. A commit itself is not checked, so a secret can stay in a local commit until the push is tried. Then make that commit again without the value, with `git commit --amend` or, for an earlier commit, `git rebase -i origin/main`: a new commit that deletes the value leaves it in the old one. Treat a real value as exposed: the old commit stays in the clone until git cleans up.
 
 Test tiers and gates planned for M1, with the facts no other record carries: T1 is `cargo test` on Linux and macOS; T2 (installer, launchd, socket admission, update tests) runs on free GitHub-hosted macOS runners with a test identity, the macOS 27 leg included, and the owner's Mac is no automatic fallback for that leg (PD-132); T3 (Touch ID and Secure Enclave matrix) runs on the project's Mac in the separate test account with a person present, per release candidate, and Touch ID in a VM is UNVERIFIED and not relied on; coverage is 95 percent on decision logic and 85 percent elsewhere (PD-54); every parser joins the 24-hour cargo-fuzz zero-crash gate, which runs on GitHub-hosted runners in chained jobs (PD-131); the release build is for the release lead only.
 

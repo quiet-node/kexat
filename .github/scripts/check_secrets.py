@@ -30,7 +30,7 @@ or within the next 30 lines before an END line, by a base64 run of 40 or more ch
 that mixes upper case, lower case and digits (a key written as quoted string pieces); and
 lines that hold only base64, joined and checked for a base64-wrapped private key (a key
 wrapped narrowly). test_check_secrets.py holds samples for each pattern and for both rules.
-The local git hook (.claude/hooks/commit-msg) runs this same file.
+The local git hook (.claude/hooks/pre-push) runs this same file.
 
 The rules that span lines (the PEM header rules and the two rules above) run on the whole
 of each changed file, and on the parents' versions of it: a hit counts when the commit's

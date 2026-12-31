@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Git hook, layer 2 of ADR 0047 (local gates): runs the commit checks of CI on the commits of a push before they leave the machine.
+# AGENTS.md section 4 says how a clone installs it. Never point core.hooksPath at this folder: git would then run every hook that a branch brings, some already at its checkout.
+# It catches mistakes and proves nothing: `git push --no-verify` skips it, and CI runs the same checks on every pull request.
+set -euo pipefail
+umask 077
+
+refuse() {
+  printf 'Nothing was pushed: %s\n' "$1" >&2
+  exit 1
+}
+
+# As in CI, the scripts and the start of the range come from main and never from the branch that is judged.
+main=$(git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}') || refuse "this clone has no origin/main. Run: git fetch origin main"
+newest=$(git ls-remote origin refs/heads/main </dev/null) || refuse "the remote origin did not answer."
+[ "${newest%%[[:space:]]*}" = "$main" ] || refuse "origin/main is not the newest main. Run: git fetch origin main"
+scripts=$(mktemp -d)
+trap 'rm -rf -- "$scripts"' EXIT
+for name in check_secrets check_commits lint_text log_text; do
+  git cat-file blob "$main:.github/scripts/$name.py" >"$scripts/$name.py" || refuse "origin/main has no $name.py."
+done
+
+while read -r ref oid _; do
+  # Git gives only zeros for a ref that the push deletes.
+  [ -n "${oid//0/}" ] || continue
+  commit=$(git rev-parse --verify --quiet "$oid^{commit}") || refuse "$ref is not a commit."
+  # A ref whose commits are all in main brings nothing new.
+  if git merge-base --is-ancestor "$commit" "$main"; then continue; fi
+  # The secret scan runs first and shows only the start of a finding. The others can show a whole line, so they run once it has passed.
+  for check in check_secrets check_commits lint_text; do
+    if ! output=$(python3 -I "$scripts/$check.py" "$main" "$commit" 2>&1 </dev/null); then
+      printf '%s\n' "$output" >&2
+      refuse "$check.py stopped $ref. Correct the commit that it names: a later commit does not take the fault out of an earlier one."
+    fi
+  done
+done

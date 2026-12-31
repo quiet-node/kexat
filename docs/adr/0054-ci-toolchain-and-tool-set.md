@@ -1029,7 +1029,7 @@ The amendment of 2026-12-24 admits the C compiler of the image as the linker of 
 
 **Status of this amendment: Accepted** by the maintainers (2026-12-31), with the ADR 0047 amendment of the same day "one git hook in place of the local agent hooks". It takes effect with the merge of the pull request that adds both.
 
-**Decision.** The uses that the entry "Image programs" of the tool set gives to `commit-checks.sh`, `stop-checks.sh` and `test-hooks.sh` end with these files: `jq` for hook input and replies, the `cargo` calls of the hooks and of their tests, `pgrep` and `pkill`. `jq` stays admitted for the `required` job, and `cargo` for every other use that this ADR names. The new hook and its test use `git`, `bash`, `python3` and the POSIX utilities `cat`, `head`, `mktemp`, `rm` and `sed`, all of them admitted above.
+**Decision.** The uses that the entry "Image programs" of the tool set gives to `commit-checks.sh`, `stop-checks.sh` and `test-hooks.sh` end with these files: `jq` for hook input and replies, the `cargo` calls of the hooks and of their tests, `pgrep` and `pkill`. `jq` stays admitted for the `required` job, and `cargo` for every other use that this ADR names. The new hook and its test use `git`, `bash`, `python3` and the POSIX utilities `mktemp` and `rm`, all of them admitted above.
 
 **Consequences.** No new program, action or package.
 

@@ -674,21 +674,24 @@ Accepted by the maintainers (2026-12-31); it takes effect when the pull request 
 **Decision.** By the maintainers' decision of 2026-12-31:
 
 - **`commit-checks.sh`, `stop-checks.sh` and `test-hooks.sh` are removed**, with their entries in `.claude/settings.json`. The rules there that deny a push stay.
-- **One git hook replaces them:** `.claude/hooks/commit-msg`. Git runs it for a commit of an agent and of a person alike. It builds the pending commit in a temporary object store and runs three scripts of CI on it: `check_secrets.py`, `check_commits.py` and `lint_text.py`. So each rule stands in one place. A missing or failing script stops the commit.
+- **One git hook replaces them:** `.claude/hooks/pre-push`. Git runs it before a push, of an agent and of a person alike. For each ref that the push brings it runs three scripts of CI on the commits that are not yet in `main`: `check_secrets.py`, `check_commits.py` and `lint_text.py`. So each rule stands in one place, and it makes no difference which command made a commit. The hook takes the scripts from `origin/main` and not from the checkout, as CI takes them from the base, so a branch cannot change the check that judges it. It refuses the push when a script finds something, is missing or fails, and when `origin/main` is missing or is not the newest `main` of the remote. A deleted ref, and a ref whose commits are all in `main`, bring nothing to judge.
 - **Each clone installs it** with the commands of AGENTS.md section 4. The hook is copied, and `core.hooksPath` never points into the checkout, because git would then run every hook that a branch brings.
-- **Its test runs in CI** with the tests of the check scripts.
+- **Its test runs in CI** with the tests of the check scripts. A second test, `test_agent_settings.py`, takes over what `test-hooks.sh` tested of `.claude/settings.json`: which pushes the rules there deny, and that Keel, pinned to one commit, is the only plugin.
 - **The list of approved paths** in the step on missing tests (amendment of the same day on the rules paths) now holds `.claude/hooks/test-hooks.sh` alone, approved by the maintainers. The earlier name is out.
 
-**A found secret.** The scan runs first and shows the place, the kind and at most the first 4 characters; the other checks, which can show a whole line, run only after it has passed. The temporary store is readable by its user only and is deleted when the hook ends, also after a refusal. Two copies are outside the reach of the hook: `git add` has put the content of a staged file into the object store of the clone, where it stays until git cleans up, and git keeps a refused message in `COMMIT_EDITMSG` until the next commit.
+**A found secret.** The scan runs first and shows the place, the kind and at most the first 4 characters; the other checks, which can show a whole line, run only after it has passed. The hook does not judge a commit when it is made, so a secret can stay in a local commit until the push is tried. A later commit that deletes the value does not help, because the scan reads each commit: the author makes the commit that holds it again, with `git commit --amend` or `git rebase -i origin/main`. The old commit stays in the clone until git cleans up, so a real value counts as exposed.
 
 **What is no longer checked on the machine of the author.**
 
 - `cargo fmt` and `cargo check` before a commit, and Clippy and the tests before an agent ends its turn. The `rust` job runs them on every pull request.
 - That a commit is signed. The ruleset of `main` requires signed commits.
-- Commits made by a command that skips or never runs the hook, such as `git commit --no-verify` or `git commit-tree`, and commits in a clone that has not installed it. The `checks` job judges every commit of a pull request, but only after the push: a secret in such a commit has then left the machine and counts as exposed.
+- Any commit before it is pushed: the old hooks stopped a fault at the commit, the new one stops it at the push.
+- A push with `git push --no-verify`, and a push from a clone that has not installed the hook. The `checks` job judges every commit of a pull request, but only after the push: a secret in such a commit has then left the machine and counts as exposed.
+- The message of an annotated tag. The hook judges the commits of a tag, as CI does.
+- The word "co-authored-by" in a title, and "generated with" in a title that does not start with it. Below the title every line with these words is still refused.
 
 **Unchanged.** Layer 1, layer 3 and every check in CI.
 
-**Not chosen.** A hook with patterns of its own: two lists would have to be kept equal. A ready-made hook manager: one more outside program on every machine, for one file.
+**Not chosen.** A `commit-msg` hook: it runs earlier, but `git cherry-pick`, `git revert` and `git rebase` do not run it, and it would have to work out what git is about to commit from the options of each command. A hook with patterns of its own: two lists would have to be kept equal. A ready-made hook manager: one more outside program on every machine, for one file.
 
-**Evidence.** The maintainers' decision of 2026-12-31: UNVERIFIED in the repository, since it was given outside it. The behaviour of the hook: VERIFIED by `.github/scripts/test_commit_msg_hook.py` (2026-12-31).
+**Evidence.** The maintainers' decision of 2026-12-31: UNVERIFIED in the repository, since it was given outside it. The behaviour of the hook: VERIFIED by `.github/scripts/test_pre_push_hook.py` (2026-12-31).
