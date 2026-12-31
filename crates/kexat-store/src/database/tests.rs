@@ -404,8 +404,22 @@ fn a_damaged_later_page_is_never_half_an_answer() {
     database.close().unwrap();
     let length = fs::metadata(place.file()).unwrap().len();
     place.change_byte(usize::try_from(length).unwrap() - 2000);
-    let database = place.open().unwrap();
+    let mut database = place.open().unwrap();
     assert_eq!(saved(&database), Err(StoreError::Damaged));
+    // The connection is closed, so nothing is read or saved after the damage.
+    assert!(database.0.borrow().is_none());
+    let read = database.read(|db| db.query_one("SELECT 1", (), |_| Ok(())));
+    assert_eq!(read, Err(StoreError::Damaged));
+    assert_eq!(database.write(|_| Ok(())), Err(StoreError::Damaged));
+    assert_eq!(database.close(), Err(StoreError::Damaged));
+
+    let mut database = place.open().unwrap();
+    let written = database.write(|db| {
+        db.execute("UPDATE made_up SET value = value || 'more'", ())
+            .map_err(|e| failure(&e))
+    });
+    assert_eq!(written, Err(StoreError::Damaged));
+    assert!(database.0.borrow().is_none());
 }
 
 #[test]

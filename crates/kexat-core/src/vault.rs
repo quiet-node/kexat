@@ -85,8 +85,8 @@ pub struct Vault {
 
 impl Vault {
     /// Makes a new vault with a new random master key in `folder`, an absolute path, and opens it.
-    /// The caller holds a lock on `folder`. A call that is cut off leaves no vault, and the next one
-    /// removes what it left.
+    /// The caller holds a lock on `folder` for as long as the vault is open. A call that fails or is cut
+    /// off leaves no vault or a whole one, and the next one removes what is left of none.
     ///
     /// # Errors
     ///
@@ -107,7 +107,9 @@ impl Vault {
         )?)
     }
 
-    /// Opens the vault in `folder`, an absolute path.
+    /// Opens the vault in `folder`, an absolute path. The caller holds the same lock as for
+    /// [`Vault::create`]: a change reads a record and then writes it, so only one process has the vault
+    /// open.
     ///
     /// # Errors
     ///
@@ -205,7 +207,7 @@ impl Vault {
         expected: VersionNumber,
         value: &Value<'_>,
     ) -> Result<VersionNumber, VaultError> {
-        let current = self.current(id)?;
+        let current = self.expected(id, expected)?;
         let generated;
         let (value, origin) = match value {
             Value::Given(value) => (*value, Origin::AgentTyped),
@@ -241,7 +243,7 @@ impl Vault {
         if name.is_none() && username.is_none() {
             return Err(VaultError::Invalid);
         }
-        let current = self.current(id)?;
+        let current = self.expected(id, expected)?;
         let change = Change {
             name,
             username,
@@ -363,6 +365,15 @@ impl Vault {
             .current(id)?
             .filter(|version| !version.deleted)
             .ok_or(VaultError::NotFound)
+    }
+
+    /// The current version of a record that is not deleted, if it is the one that a change builds on.
+    fn expected(&self, id: ItemId, expected: VersionNumber) -> Result<StoredVersion, VaultError> {
+        let current = self.current(id)?;
+        if current.number != expected {
+            return Err(VaultError::Conflict);
+        }
+        Ok(current)
     }
 
     /// One version of a record, deleted or not.

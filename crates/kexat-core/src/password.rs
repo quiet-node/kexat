@@ -27,24 +27,25 @@ fn draw(
     // The byte that a character is made from tells the character, so it is kept as one.
     let mut byte = SecretBuf::new(1)?;
     for place in password.expose_mut() {
-        *place = character(byte.expose_mut(), &mut fill)?;
+        character(place, byte.expose_mut(), &mut fill)?;
     }
     Ok(password)
 }
 
-/// Draws one character. A byte from 248 on is refused, because 248 is the largest multiple of 62 in a
+/// Draws one character straight into its place. A byte from 248 on is refused, because 248 is the largest multiple of 62 in a
 /// byte: with the rest, the first characters would be more likely than the others.
 fn character(
+    place: &mut u8,
     byte: &mut [u8],
     fill: &mut impl FnMut(&mut [u8]) -> Result<(), VaultError>,
-) -> Result<u8, VaultError> {
+) -> Result<(), VaultError> {
     for _ in 0..TRIES {
         fill(byte)?;
         if let [drawn @ 0..248] = *byte {
-            return ALPHABET
+            *place = *ALPHABET
                 .get(usize::from(drawn % 62))
-                .copied()
-                .ok_or(VaultError::Random);
+                .ok_or(VaultError::Random)?;
+            return Ok(());
         }
     }
     Err(VaultError::Random)

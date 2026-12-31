@@ -54,8 +54,9 @@ pub struct OpenVault {
 /// vault is on the disk and has been opened from there.
 /// The path to `folder` may lead through links; below `folder` a link is refused.
 ///
-/// It leaves a whole vault or none, also when the process is killed: what such an end leaves is in
-/// `data.new`, and the next call removes it. The caller holds a lock on `folder`, so that no two calls
+/// It leaves a whole vault or none, also after an error and when the process is killed: what such an
+/// end leaves is in `data.new`, and the next call removes it. After a whole vault, only the flush and
+/// the open that follow the last rename can have failed, and [`open`] does both again. The caller holds a lock on `folder`, so that no two calls
 /// run at once.
 ///
 /// `derive` makes the database key of 32 bytes from the master key and the vault id. It runs with the
@@ -295,12 +296,20 @@ fn new_folder(path: &Path) -> Result<(), StoreError> {
 /// Removes what a setup that was cut off left. It never had the name `data`, so nobody was told of a
 /// vault in it.
 ///
+/// A folder that failed the check of [`new_folder`] is empty and still open to others or with an access
+/// list. An empty folder holds nothing to lose, so it goes without the check: otherwise no later setup
+/// could work, even when the cause is gone.
+///
 /// # Errors
 ///
 /// [`StoreError::Storage`], with nothing removed, when an entry is not one that a setup makes.
 fn remove_leftover(new_data: &Path, generation: &Path) -> Result<(), StoreError> {
     let name = generation_name(GenerationNumber::FIRST);
+    // Each removal fails when the folder is not empty, and then the checks decide. The one of
+    // `new_data` comes first, because `generation` is only looked for in a folder that is private.
+    let _ = fs::remove_dir(new_data);
     let mut files = known_entries(new_data, &[name.as_str(), CURRENT, NEXT_CURRENT])?;
+    let _ = fs::remove_dir(generation);
     files.retain(|path| path != generation);
     files.extend(known_entries(generation, &GENERATION_FILES)?);
     for file in files {
