@@ -73,12 +73,12 @@ class CheckReleaseTag(unittest.TestCase):
                 self.assertEqual(result.stdout, "")
                 self.assertIn("::error::", result.stderr)
 
-    def test_names_that_are_no_version(self):
-        for tag in ("0.0.1", "v0.0", "v0.0.1-rc", "v0.0.01", "v0.0.1\n", "main", "v0.0.1/x"):
+    def test_names_that_are_no_trial_version(self):
+        for tag in ("0.0.1", "v0.0", "v0.0.0", "v0.0.01", "v0.0.1-rc", "v0.0.1\n", "v0.0.1/x", "v0.1.0", "v1.0.1", "main"):
             with self.subTest(tag):
                 result = self.run_script(tag=tag)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn("not v and three numbers", result.stderr)
+                self.assertIn("not v0.0. and a number", result.stderr)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ tag=$2
 
 refuse() { echo "::error::$1" >&2; exit 1; }
 
-[[ $tag =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || refuse "The tag is not v and three numbers."
+[[ $tag =~ ^v0\.0\.[1-9][0-9]*$ ]] || refuse "The tag is not v0.0. and a number. This workflow releases trial versions only."
 
 read -r kind object < <(gh api "repos/$repository/git/ref/tags/$tag" --jq '.object | "\(.type) \(.sha)"') || refuse "The tag could not be read."
 [ "$kind" = tag ] || refuse "The tag is not an annotated tag, so it has no signature."
