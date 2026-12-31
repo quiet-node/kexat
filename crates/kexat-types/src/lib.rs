@@ -1,5 +1,6 @@
-//! The types that the other Kexat crates share: the identifiers, the kind of a record, the key epoch
-//! and the version number. Each checks its value when it is made, so a value that exists is valid.
+//! The types that the other Kexat crates share: the identifiers, the kind of a record, the key epoch,
+//! the version number and the generation number. Each checks its value when it is made, so a value
+//! that exists is valid.
 
 #![forbid(unsafe_code)]
 
@@ -12,9 +13,9 @@ pub enum InvalidValue {
     ZeroId,
     /// The number belongs to no kind of record.
     UnknownRecordKind,
-    /// A key epoch or version number is never 0.
+    /// A counter is never 0.
     ZeroCounter,
-    /// The largest key epoch or version number has no next one.
+    /// The largest value of a counter has no next one.
     CounterExhausted,
 }
 
@@ -163,6 +164,12 @@ counter! {
     VersionNumber
 }
 
+counter! {
+    /// Counts the generations of the vault's files (ADR 0016, amendment of 2026-12-30). It is not the
+    /// key epoch: a migration makes a new generation with the same keys.
+    GenerationNumber
+}
+
 #[cfg(test)]
 mod tests {
     use std::any::TypeId;
@@ -194,8 +201,9 @@ mod tests {
             TypeId::of::<VersionId>(),
             TypeId::of::<KeyEpoch>(),
             TypeId::of::<VersionNumber>(),
+            TypeId::of::<GenerationNumber>(),
         ]);
-        assert_eq!(types.len(), 5);
+        assert_eq!(types.len(), 6);
     }
 
     #[test]
@@ -251,6 +259,12 @@ mod tests {
             VersionNumber::new,
             VersionNumber::get,
             VersionNumber::next,
+        );
+        check_counter(
+            GenerationNumber::FIRST,
+            GenerationNumber::new,
+            GenerationNumber::get,
+            GenerationNumber::next,
         );
     }
 }

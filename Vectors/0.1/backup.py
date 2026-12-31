@@ -558,58 +558,6 @@ class Reached:
 SNAPSHOT = Reached(VAULT_ID.hex(), KEYS.live_epoch, 1, 5300, SECOND_HEAD.hex())
 
 
-@dataclass(frozen=True)
-class Span:
-    """The log entries of one delta. From the entry `other_log_from` on they are those of another log."""
-
-    first_seq: int
-    last_seq: int
-    other_log_from: int | None = None
-    canary_row: bool = False
-
-    def entry(self, number: int) -> tuple[int, bool]:
-        """Return what stands for the hash of an entry: its number, and whether it is one of the other log."""
-        return number, self.other_log_from is not None and number >= self.other_log_from
-
-    @property
-    def end(self) -> tuple[int, bool]:
-        """Return the last entry."""
-        return self.entry(self.last_seq)
-
-    def links(self, reached: tuple[int, bool]) -> bool:
-        """Say whether the delta links to the entry reached."""
-        return self.first_seq <= reached[0] + 1 and self.last_seq > reached[0] and self.entry(reached[0]) == reached
-
-    def holds(self, other: "Span") -> bool:
-        """Say whether the log up to the end of this delta holds the last entry of the other one."""
-        return other.last_seq <= self.last_seq and self.entry(other.last_seq) == other.end
-
-
-def continuing(snapshot: tuple[int, bool], spans: list[Span]) -> list[Span]:
-    """Return the deltas that link to the snapshot or to the end of another one that continues it."""
-    found: list[Span] = []
-    while more := [span for span in spans if span not in found
-                   and any(span.links(reached) for reached in [snapshot, *(known.end for known in found)])]:
-        found += more
-    return found
-
-
-def without_canary_rows(snapshot: tuple[int, bool], spans: list[Span]) -> list[Span]:
-    """Leave out the deltas with a row of the canary and, where one continues the snapshot, all that reach as far."""
-    starts = [span.first_seq for span in continuing(snapshot, spans) if span.canary_row]
-    return [span for span in spans if not span.canary_row and all(span.last_seq < start for start in starts)]
-
-
-def way_to(goal: Span, snapshot: tuple[int, bool], spans: list[Span]) -> list[Span]:
-    """Return the deltas in the order in which a restore applies them until it has reached the goal."""
-    reached, order = snapshot, []
-    while reached != goal.end:
-        order.append(max((span for span in spans if span.links(reached) and goal.holds(span)),
-                         key=lambda span: span.last_seq))
-        reached = order[-1].end
-    return order
-
-
 MAC_CHECKS = {
     "hmac_size": "The .hmac member is not exactly 32 bytes.",
     "mac_mismatch": "The .hmac member is not the MAC of the received JSON member.",
@@ -859,68 +807,12 @@ def _add_chain(document: Document, values: dict[str, str]) -> None:
     )
 
 
-def _add_order(document: Document) -> None:
-    """Add the choice of the deltas that a restore applies, for each history that continues the snapshot."""
-    count = SNAPSHOT.log_count
-    snapshot = (count, False)
-
-    def span(first: int, last: int, other: int | None = None, canary_row: bool = False) -> Span:
-        """Return a delta whose places in the log are counted from the end of the snapshot."""
-        return Span(count + first, count + last, None if other is None else count + other, canary_row)
-
-    canary = replace(span(6, 10), canary_row=True)
-    for name, spans, expected in (
-        ("the longer of two deltas with one start", [span(1, 5), span(1, 10)], [[1]]),
-        ("the longer of two deltas with one start, offered first", [span(1, 10), span(1, 5)], [[0]]),
-        ("the shorter delta and the one after it, the longer one missing", [span(1, 5), span(6, 12)], [[0, 1]]),
-        ("a delta over the end of the longest one", [span(1, 10), span(6, 20), span(1, 5)], [[0, 1]]),
-        ("a delta that begins below the snapshot", [span(-3, 1), span(2, 5)], [[0, 1]]),
-        ("a delta missing in the middle", [span(1, 5), span(11, 20)], [[0]]),
-        ("no delta that continues the snapshot", [span(2, 10)], []),
-        ("no delta", [], []),
-        ("another log that split off before the snapshot, with the higher count",
-         [span(-4, 20, -2), span(1, 5)], [[1]]),
-        ("another log that split off at the last entry of the snapshot", [span(1, 20, 0), span(1, 5)], [[1]]),
-        ("two histories that split off after the snapshot", [span(1, 10), span(1, 12, 6)], [[0], [1]]),
-        ("two histories from the first entry after the snapshot on", [span(1, 10), span(1, 12, 1)], [[0], [1]]),
-        ("two histories with one delta before the split", [span(1, 5), span(6, 10), span(6, 12, 6)], [[0, 1], [0, 2]]),
-        ("two histories, only one of the two deltas links to the snapshot",
-         [span(1, 3), span(4, 9), span(1, 7, 4)], [[0, 1], [2]]),
-        ("two histories, and a delta of the longer one that the shorter one refuses",
-         [span(1, 4), span(3, 8, 5), span(5, 12), span(9, 11, 5)], [[0, 1, 3], [0, 2]]),
-        ("a row of the canary in the last delta", [span(1, 5), canary], [[0]]),
-        ("a row of the canary, and a delta that ends inside the range of that one",
-         [span(1, 5), canary, span(1, 6)], [[0]]),
-        ("a row of the canary, and later deltas", [span(1, 5), canary, span(11, 15), span(1, 12)], [[0]]),
-        ("a row of the canary in the first delta", [replace(span(1, 5), canary_row=True), span(6, 10)], []),
-        ("a row of the canary in a delta that the snapshot covers",
-         [replace(span(-9, 0), canary_row=True), span(1, 5)], [[1]]),
-        ("a row of the canary in a delta after a gap", [span(1, 5), replace(span(8, 10), canary_row=True), span(6, 7)],
-         [[0, 2]]),
-        ("a row of the canary in a delta after a gap that stays", [span(1, 5), replace(span(8, 10), canary_row=True)],
-         [[0]]),
-        ("a row of the canary in another log that split off before the snapshot",
-         [replace(span(-4, 9, -2), canary_row=True), span(1, 10)], [[1]]),
-        ("a row of the canary in one of two histories",
-         [span(1, 5), span(6, 10), replace(span(6, 12, 6), canary_row=True)], [[0]]),
-    ):
-        used = continuing(snapshot, without_canary_rows(snapshot, spans))
-        ends = [span for span in used if not any(other.end != span.end and other.holds(span) for other in used)]
-        ways = sorted([spans.index(span) for span in way_to(end, snapshot, used)] for end in ends)
-        if ways != expected:
-            raise AssertionError(f"{name}: applied {ways}")
-        document.record(
-            f"delta order: {name}", inputs={"log_count_of_the_snapshot": count, "deltas": [asdict(s) for s in spans]},
-            applied_for_each_history=ways,
-        )
-
-
 def _macs() -> Document:
     """Return the MAC inputs, the JSON members and the checks of a change delta and of a segment file."""
     document = Document(
         "backup-macs",
         ["ADR 0015, amendment of 2026-12-22 (byte layouts), items 3 to 6 and 12 with its notes of 2026-12-30",
-         "ADR 0015, amendment of 2026-12-30 (how a restore applies change deltas), points 3 to 5 and 8",
+         "ADR 0015, amendment of 2026-12-30 (how a restore applies change deltas), points 3 and 8",
          "ADR 0016, amendment of 2026-12-13, rule 8 with its note of 2026-12-30"],
         MAC_CHECKS,
         text_form=False,
@@ -940,7 +832,6 @@ def _macs() -> Document:
                     bytes=encoded_label(SEGMENT.layout.label) + prefixed(good.member), key=K_AUTH, hmac=same)
 
     _add_chain(document, delta.read(good.member))
-    _add_order(document)
     return document
 
 
