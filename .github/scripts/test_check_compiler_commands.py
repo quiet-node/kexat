@@ -33,7 +33,9 @@ def output(folder, aead=(), sha1=("--cfg 'sha1_backend=\"soft\"'",), program=(),
     text += f"     Running `CHECKOUT/target/release/build/sha1-{BUILD}/build-script-build`\n"
     externs = [f"--extern aead=CHECKOUT/target/release/deps/libaead-{AEAD}.rmeta", f"--extern sha1=CHECKOUT/target/release/deps/libsha1-{SHA1}.rmeta"]
     text += command("crates/kexat/src/main.rs", "kexat", "bin", PROGRAM, *externs, *program)
-    return (text + "    Finished `release` profile [optimized] target(s) in 1.00s\n").replace("CHECKOUT", str(folder))
+    text += "    Finished `release` profile [optimized] target(s) in 1.00s\n"
+    text += f'running: "cc" "--version"\nrunning: "cc" "-O3" "-DFIRST=2" "-UFIRST" "-DFIRST=3" "-o" "CHECKOUT/target/release/build/a.o" "-c" "{packages}/sqlcipher-src-1.0.0+a-1/sqlcipher/sqlcipher.c"\n'
+    return text.replace("CHECKOUT", str(folder))
 
 
 class CompilerCommands(unittest.TestCase):
@@ -59,7 +61,7 @@ class CompilerCommands(unittest.TestCase):
     def test_a_recorded_build_passes_in_any_order_and_width(self):
         text = output(self.folder)
         self.record(text)
-        self.assertEqual(self.run_check(text), (0, "All 4 commands are as recorded.\n"))
+        self.assertEqual(self.run_check(text), (0, "All 4 commands and the one for SQLCipher are as recorded.\n"))
         self.assertEqual(self.run_check(text.replace("--diagnostic-width=120 ", ""))[0], 0)
         lines = text.splitlines(keepends=True)
         lines[5], lines[6] = lines[6], lines[5]
@@ -92,6 +94,9 @@ class CompilerCommands(unittest.TestCase):
             (text.replace("a" * 40, "b" * 40), "now version: rustc 1.90.0 " + "b" * 40),
             (text.replace("/home/user/.rustup", "/home/other/.rustup"), "sha1 0.11.0 (lib)"),
             (text.replace(AEAD, "5" * 16), "2 more commands differ only in hashes"),
+            (text.replace('"-DFIRST=3" ', ""), "now C: cc -O3 -DFIRST=2 -UFIRST -o"),
+            (text.replace('"-UFIRST" "-DFIRST=3"', '"-DFIRST=3" "-UFIRST"'), "was C: cc -O3 -DFIRST=2 -UFIRST -DFIRST=3 -o"),
+            (text.replace('"cc" "-O3"', '"other-cc" "-O3"'), "now C: other-cc -O3"),
         ):
             with self.subTest(part):
                 code, said = self.run_check(changed)
@@ -133,6 +138,10 @@ class CompilerCommands(unittest.TestCase):
             text.replace("release: 1.90.0", "release: 1.91.0", 1),
             text.replace(RUSTC, "/tmp/wrapper"),
             text.replace(" --crate-type bin", " --crate-type lib"),
+            text.replace('"-c"', '"-E"'),
+            text + text.splitlines()[-1] + "\n",
+            text + 'running: "cc" "-c" "/tmp/other.c"\n',
+            text.replace("sqlcipher/sqlcipher.c", "sqlcipher/other.c"),
         ):
             with self.subTest(other[:60]):
                 self.assertEqual(self.run_check(other)[0], 2)

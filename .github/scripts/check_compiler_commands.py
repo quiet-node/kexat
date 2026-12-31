@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the compiler commands of a release build with the record of them (ADR 0045, amendment of 2026-12-26, item 5).
+"""Compare the compiler commands of a release build with the record of them (ADR 0045, amendment of 2026-12-26, item 5; ADR 0013, "Compiler command").
 
 Usage, in the root folder of the checkout:
   check_compiler_commands.py RECORD < OUTPUT      refuse a command that item 5 does not allow, and any difference from RECORD
@@ -7,6 +7,7 @@ Usage, in the root folder of the checkout:
                                                    here OUTPUT may also hold a run of the tests that builds on the first build
 
 OUTPUT holds what `rustc -vV` and `cargo -vV` print, and then what Cargo prints with `-v` for a build into a new target folder in the checkout.
+The lines `running: ...` that the build scripts leave in that folder come after it: one of them has to be the command that compiles SQLCipher, and no other C file may be compiled.
 A difference is named on standard output, and the record that fits this build follows it, so that a wanted change can be recorded after its review.
 
 Exit codes: 0 when all is as recorded, 1 when it is not, 2 when the check cannot decide (fail closed).
@@ -23,8 +24,10 @@ from pathlib import Path
 RUNNING = re.compile(r"\s*Running `(.*)`")
 OUTSIDE = re.compile(r"<packages>/([A-Za-z0-9_-]+?)-([0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*)/")
 BUILD_SCRIPT = re.compile(r"<checkout>/target/release/build/[^\s]+/build[-_]script[-_][A-Za-z0-9_-]+")
-# The two lines of the record that are no commands begin with this.
+SQLCIPHER = re.compile(r"<packages>/sqlcipher-src-[^/\s]+/sqlcipher/sqlcipher\.c")
+# The two lines of the record that are no commands begin with VERSION, and the one for SQLCipher with C_COMMAND. In that one the order counts: a later option undoes an earlier one.
 VERSION = "version: "
+C_COMMAND = "C: "
 HASH = re.compile(r"-?[0-9a-f]{16}")
 # Options whose value is the next word.
 WITH_VALUE = {"--crate-name", "--crate-type", "--out-dir", "--extern", "--cap-lints", "--cfg", "--check-cfg", "-C", "-L", "-l"}
@@ -91,13 +94,27 @@ def versions(output, toolchain):
     return [f"{VERSION}rustc {releases[0]} {hashes[0]}", f"{VERSION}cargo {releases[1]} {hashes[1]}"]
 
 
+def with_fixed_names(text, checkout):
+    """The text with fixed names for the folder of the packages and the checkout."""
+    return re.sub(r"/[^\s'\"=:]*/registry/src/[^/\s]+/", "<packages>/", text).replace(f"{checkout}/", "<checkout>/")
+
+
+def c_command(output, checkout):
+    """The line of the record for the command that compiles SQLCipher, the only C file of the build."""
+    commands = [shlex.split(with_fixed_names(text, checkout)) for text in re.findall(r"^running: (.+)$", output, re.M)]
+    compiling = [words for words in commands if "-c" in words]
+    if len(compiling) != 1 or not SQLCIPHER.fullmatch(compiling[0][-1]):
+        raise CheckError(f"SQLCipher has to be the one C file that the build compiles, and these are: {', '.join(words[-1] for words in compiling) or 'none'}")
+    return C_COMMAND + shlex.join(compiling[0])
+
+
 def commands_of(output, checkout, whole):
     """Every command of the compiler in the output. The folders of the checkout and of the packages get fixed names. With whole, the output has to be that of one build."""
     if whole and (not re.search(r"^\s*Finished `release` profile", output, re.M) or re.search(r"^\s*Fresh ", output, re.M)):
         raise CheckError("the output is not that of a finished release build into a new target folder")
     commands = []
     for text in RUNNING.findall(output):
-        words = shlex.split(re.sub(r"/[^\s'\"=:]*/registry/src/[^/\s]+/", "<packages>/", text).replace(f"{checkout}/", "<checkout>/"))
+        words = shlex.split(with_fixed_names(text, checkout))
         if words[0].endswith("/bin/rustc") or words[0] == "rustc":
             commands.append(Command(words))
         elif whole and not BUILD_SCRIPT.fullmatch(words[0]):
@@ -141,12 +158,12 @@ def differences(recorded, found):
     old, new = (list((Counter(a) - Counter(b)).elements()) for a, b in ((recorded, found), (found, recorded)))
     said, hashes = [], 0
     for line in new:
-        if line.startswith(VERSION):
+        if line.startswith((VERSION, C_COMMAND)):
             said.append(f"now {line}")
             continue
         command = Command(shlex.split(line))
         name = command.name()
-        same = [other for other in old if not other.startswith(VERSION) and Command(shlex.split(other)).name() == name]
+        same = [other for other in old if not other.startswith((VERSION, C_COMMAND)) and Command(shlex.split(other)).name() == name]
         if not same:
             said.append(f"new command: {name}")
             continue
@@ -157,7 +174,7 @@ def differences(recorded, found):
             said.append(f"{name}: " + "; ".join(parts))
         else:
             hashes += 1
-    said += [f"was {line}" if line.startswith(VERSION) else f"command gone: {Command(shlex.split(line)).name()}" for line in old]
+    said += [f"was {line}" if line.startswith((VERSION, C_COMMAND)) else f"command gone: {Command(shlex.split(line)).name()}" for line in old]
     return said + ([f"{hashes} more commands differ only in hashes"] if hashes else [])
 
 
@@ -172,7 +189,7 @@ def main():
         print("\n".join(sorted({f"{c.package[0]} v{c.package[1]} [{','.join(c.features)}]" for c in commands if c.package})))
         return 0
     toolchain = tomllib.loads(Path("rust-toolchain.toml").read_text(encoding="utf-8"))["toolchain"]["channel"]
-    found = versions(output, toolchain) + sorted(command.line() for command in commands)
+    found = [*versions(output, toolchain), c_command(output, os.getcwd())] + sorted(command.line() for command in commands)
     bad = refused(commands)
     for line in bad:
         print(f"::error::{line}")
@@ -184,7 +201,7 @@ def main():
     if changed:
         print("The record that fits this build:", *found, "End of the record.", sep="\n")
     if not bad and not changed:
-        print(f"All {len(commands)} commands are as recorded.")
+        print(f"All {len(commands)} commands and the one for SQLCipher are as recorded.")
     return 1 if bad or changed else 0
 
 

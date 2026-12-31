@@ -90,7 +90,7 @@ jobs:
       - name: Build the programs of the trial
         id: programs
         env:
-          PROGRAMS: 0e2fbd1e9ce216658f77aa1d464debf718b4dfa6
+          PROGRAMS: 922e946b298519e12e254d5aaf56c20b9072c33b
           OLDER: a4ec7378f2704a6227649f847b50c878c9f44eb2
           CARGO_NET_OFFLINE: true
         run: |
@@ -124,7 +124,7 @@ jobs:
           grep -rl --include='*output*' --include='*stdout*' . target/release/build | while read -r output; do echo "== $output"; cat "$output"; done
       # Only until install.sh is on main.
       - name: Take the installer of its own pull request
-        run: git fetch -q --depth 1 origin 287f5daf8a4e332dbc035c17208cb8b802e74919 && git show 287f5daf8a4e332dbc035c17208cb8b802e74919:install.sh > install.sh
+        run: git fetch -q --depth 1 origin 4a0cd10a3e39dfbcfb5b3448bc1d4eb2296a2cdb && git show 4a0cd10a3e39dfbcfb5b3448bc1d4eb2296a2cdb:install.sh > install.sh
       - name: Sign and pack
         id: pack
         run: |
@@ -203,7 +203,7 @@ jobs:
       # For the trial only, as in the job above.
       - name: Build the programs of the trial
         env:
-          PROGRAMS: 0e2fbd1e9ce216658f77aa1d464debf718b4dfa6
+          PROGRAMS: 922e946b298519e12e254d5aaf56c20b9072c33b
           KEXAT: ${{ needs.build.outputs.kexat }}
           KEXATD: ${{ needs.build.outputs.kexatd }}
         run: |
@@ -252,7 +252,7 @@ jobs:
         run: cd "$RUNNER_TEMP/packed" && printf '%s  %s\n' "$ARCHIVE" "kexat-$TAG-aarch64-apple-darwin.tar.gz" "$INSTALLER" install.sh | shasum -a 256 -c
       # Only until install.sh is on main.
       - name: Take the installer of its own pull request
-        run: git fetch -q --depth 1 origin 287f5daf8a4e332dbc035c17208cb8b802e74919 && git show 287f5daf8a4e332dbc035c17208cb8b802e74919:install.sh > install.sh
+        run: git fetch -q --depth 1 origin 4a0cd10a3e39dfbcfb5b3448bc1d4eb2296a2cdb && git show 4a0cd10a3e39dfbcfb5b3448bc1d4eb2296a2cdb:install.sh > install.sh
       # For the trial only: an older build of the programs.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
