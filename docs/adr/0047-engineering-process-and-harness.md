@@ -700,7 +700,7 @@ Accepted by the maintainers (2026-12-31); it takes effect when the pull request 
 
 Accepted by the maintainers (2026-12-31); it takes effect when the pull request that adds it merges. Everything above stays as written and is read with this amendment.
 
-**Context.** The amendment on the rules paths says that a test demands the levels of the root manifest from every member of the workspace. Those levels forbid `unsafe` code, and a lint at `forbid` cannot be relaxed at one place. AGENTS.md section 7.1 puts all `unsafe` code of the product into one crate, `kexat-sys`, and Cargo lets a member take the levels of the workspace only as they are.
+**Context.** The amendment on the rules paths says that a test demands the levels of the root manifest from every member of the workspace. Those levels forbid `unsafe` code, and a lint at `forbid` cannot be relaxed at one place. AGENTS.md section 7.1 confines the `unsafe` code of the Rust core to one small reviewed crate, which is `kexat-sys`, and Cargo lets a member take the levels of the workspace only as they are.
 
 **Decision.** `crates/kexat-sys/Cargo.toml` states a lint table of its own, and the test accepts exactly this one: every level of the root manifest, with three differences.
 

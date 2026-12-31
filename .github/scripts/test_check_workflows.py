@@ -1186,6 +1186,11 @@ class HarnessTest(unittest.TestCase):
             *((crate, exact | {"clippy": {name: level for name, level in clippy.items() if name != left_out}}) for left_out in clippy),
             *((crate, exact | {"clippy": clippy | {name: "warn"}}) for name in (*clippy, "d")),
             (crate, {name: table for name, table in exact.items() if name != "rustdoc"}),
+            (crate, exact | {"e": {"f": "allow"}}),
+            (crate, exact | {"workspace": True}),
+            (crate, exact | {"rustdoc": {"c": "warn"}}),
+            (crate, exact | {"rustdoc": {"c": "deny", "d": "allow"}}),
+            (other, {"workspace": True, "e": {"f": "allow"}}),
         ):
             with self.subTest(manifest=manifest, lints=lints):
                 self.assertEqual(wrong_lints({manifest: lints}, root), [manifest])
