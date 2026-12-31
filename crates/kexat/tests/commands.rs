@@ -89,7 +89,8 @@ fn a_login_is_there_after_a_restart() {
     let list = home.works(&["list"], "");
     let lines: Vec<_> = list.lines().collect();
     assert!(
-        lines[0].ends_with("  bank  ") && lines[1].ends_with("  mail  ana"),
+        lines[0].ends_with("  login    bank  -  -")
+            && lines[1].ends_with("  login    mail  ana  -"),
         "{list}"
     );
     assert_eq!(home.works(&["get", "mail"], ""), MARK);
@@ -306,6 +307,84 @@ fn a_typed_password_can_be_as_long_as_one_from_a_pipe() {
     assert_eq!(home.works(&["list"], "").lines().count(), 1);
 }
 
+/// Checks that this is a password that the vault made.
+fn is_generated(password: &str) {
+    let is_plain = password.bytes().all(|byte| byte.is_ascii_alphanumeric());
+    assert!(password.len() == 20 && is_plain, "{password}");
+}
+
+#[test]
+fn a_website_and_a_generated_password_are_saved() {
+    let home = Home::new("cli-generate");
+    home.works(&["setup"], "");
+    let words = ["add", "mail", "--website", "example.com", "--generate"];
+    let saved = home.works(&words, "");
+    let first = home.works(&["get", "mail"], "");
+    is_generated(&first);
+    assert!(!saved.contains(&first));
+    let list = home.works(&["list"], "");
+    assert!(
+        list.ends_with("  login    mail  -  example.com\n"),
+        "{list}"
+    );
+
+    for host in ["https://example.com", "example.com/a", "a b", "a\u{7}"] {
+        let problem = home.fails(13, &["add", "bank", "--website", host], MARK);
+        assert!(problem.contains("such as example.com"), "{problem}");
+    }
+    assert_eq!(home.works(&["list"], "").lines().count(), 1);
+
+    let shown = typed(&home, &["set-value", "mail", "--generate"], &[(SURE, "n")]);
+    assert!(!shown.contains("code:0"), "{shown}");
+    assert_eq!(home.works(&["get", "mail"], ""), first);
+    let shown = typed(&home, &["set-value", "mail", "--generate"], &[(SURE, "y")]);
+    let second = home.works(&["get", "mail"], "");
+    is_generated(&second);
+    assert!(
+        shown.contains("the password of \"mail\" by a random one?")
+            && shown.contains("code:0")
+            && !shown.contains(&second),
+        "{shown}"
+    );
+    assert_ne!(second, first);
+}
+
+#[test]
+fn an_api_key_is_saved_shown_and_replaced() {
+    let home = Home::new("cli-api-key");
+    home.works(&["setup"], "");
+    let shown = typed(
+        &home,
+        &["add", "cloud", "--api-key"],
+        &[(PASSWORD, &format!("{MARK}\n"))],
+    );
+    assert!(
+        shown.contains("Type the API key") && shown.contains("code:0") && !shown.contains(MARK),
+        "{shown}"
+    );
+    assert_eq!(home.works(&["get", "cloud"], ""), MARK);
+    let list = home.works(&["list"], "");
+    assert!(list.ends_with("  API key  cloud\n"), "{list}");
+
+    for words in [
+        ["edit", "cloud", "--username", "ana"].as_slice(),
+        &["set-value", "cloud", "--generate"],
+    ] {
+        assert!(home.fails(2, words, "").contains("This is an API key"));
+    }
+    let new = [(SURE, "y"), (PASSWORD, "another-made-up\n")];
+    let shown = typed(&home, &["set-value", "cloud"], &new);
+    assert!(
+        shown.contains("Replace the API key of \"cloud\"?") && shown.contains("code:0"),
+        "{shown}"
+    );
+    assert_eq!(home.works(&["get", "cloud"], ""), "another-made-up");
+    assert_eq!(
+        home.works(&["edit", "cloud", "--name", "server"], ""),
+        "Saved as version 3.\n"
+    );
+}
+
 #[test]
 fn a_changed_login_keeps_its_earlier_versions() {
     let home = Home::new("cli-change");
@@ -328,7 +407,10 @@ fn a_changed_login_keeps_its_earlier_versions() {
     let words = ["edit", "mail", "--name", "post", "--username", ""];
     assert_eq!(home.works(&words, ""), "Saved as version 3.\n");
     assert!(home.fails(3, &["get", "mail"], "").contains("No login"));
-    assert!(home.works(&["list"], "").ends_with("  post  \n"));
+    assert!(
+        home.works(&["list"], "")
+            .ends_with("  login    post  -  -\n")
+    );
     assert_eq!(home.works(&["get", "post"], ""), "another-made-up");
 
     let versions = home.works(&["versions", "post"], "");

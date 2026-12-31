@@ -2,7 +2,7 @@
 
 use std::io::{self, Read};
 
-use kexat_types::{BorrowedSecret, ItemId, VersionNumber};
+use kexat_types::{BorrowedSecret, ItemId, RecordKind, VersionNumber};
 
 use super::*;
 
@@ -94,26 +94,35 @@ fn answered(op_id: u64, kind: Kind, state: VaultState, answer: &Answer<'_>) -> V
 fn sent_again(op_id: u64, request: &Request, value: &[u8]) -> Vec<u8> {
     let read = |bytes: &[u8]| Text::new(bytes.to_vec());
     let read_new = |bytes: &Option<Vec<u8>>| bytes.as_deref().map(read).transpose();
+    let given = |length: Option<u32>| {
+        length.map(|length| {
+            assert_eq!(usize::try_from(length), Ok(value.len()));
+            BorrowedSecret::new(value)
+        })
+    };
     match request {
         Request::Hello { build } => sent(op_id, &Call::Hello { build: *build }),
         Request::Setup => sent(op_id, &Call::Setup),
         Request::Create {
+            kind,
             name,
             username,
+            website,
             value_length,
         } => {
-            assert_eq!(usize::try_from(*value_length), Ok(value.len()));
             // A text that breaks a rule is refused after the decoder, so it cannot be written again.
-            let (Ok(name), Ok(username)) = (read(name), read(username)) else {
+            let (Ok(name), Ok(username), Ok(website)) = (read(name), read(username), read(website))
+            else {
                 return Vec::new();
             };
-            let value = BorrowedSecret::new(value);
             sent(
                 op_id,
                 &Call::Create {
+                    kind: *kind,
                     name: &name,
                     username: &username,
-                    value,
+                    website: &website,
+                    value: given(*value_length),
                 },
             )
         }
@@ -121,18 +130,14 @@ fn sent_again(op_id: u64, request: &Request, value: &[u8]) -> Vec<u8> {
             id,
             expected,
             value_length,
-        } => {
-            assert_eq!(usize::try_from(value_length), Ok(value.len()));
-            let value = BorrowedSecret::new(value);
-            sent(
-                op_id,
-                &Call::SetValue {
-                    id,
-                    expected,
-                    value,
-                },
-            )
-        }
+        } => sent(
+            op_id,
+            &Call::SetValue {
+                id,
+                expected,
+                value: given(value_length),
+            },
+        ),
         Request::Edit {
             id,
             expected,
@@ -174,16 +179,19 @@ fn sent_again(op_id: u64, request: &Request, value: &[u8]) -> Vec<u8> {
 
 /// One frame of each call, with its operation id.
 fn every_call() -> Vec<(u64, Vec<u8>)> {
-    let (name, username) = (text("mail"), text("ana"));
-    let value = || BorrowedSecret::new(b"made-up");
+    let (name, username, none) = (text("mail"), text("ana"), text(""));
+    let website = text("example.com");
+    let value = || Some(BorrowedSecret::new(b"made-up"));
     [
         (1, Call::Hello { build: 42 }),
         (2, Call::Setup),
         (
             3,
             Call::Create {
+                kind: RecordKind::Login,
                 name: &name,
                 username: &username,
+                website: &website,
                 value: value(),
             },
         ),
@@ -271,6 +279,34 @@ fn every_call() -> Vec<(u64, Vec<u8>)> {
                 after: Some(version(100)),
             },
         ),
+        (
+            16,
+            Call::Create {
+                kind: RecordKind::ApiKey,
+                name: &name,
+                username: &none,
+                website: &none,
+                value: value(),
+            },
+        ),
+        (
+            17,
+            Call::Create {
+                kind: RecordKind::Login,
+                name: &name,
+                username: &none,
+                website: &none,
+                value: None,
+            },
+        ),
+        (
+            18,
+            Call::SetValue {
+                id: id(7),
+                expected: version(258),
+                value: None,
+            },
+        ),
     ]
     .iter()
     .map(|(op_id, call)| (*op_id, sent(*op_id, call)))
@@ -294,6 +330,8 @@ fn the_calls_have_the_bytes_of_the_format() {
             &[
                 field(0x10, b"mail"),
                 field(0x11, b"ana"),
+                field(0x12, &[3]),
+                field(0x13, b"example.com"),
                 field(0x15, b"made-up"),
             ]
             .concat(),
@@ -335,6 +373,38 @@ fn the_calls_have_the_bytes_of_the_format() {
         ),
         frame(1, 0x0063, 14, &item()),
         frame(1, 0x0063, 15, &[item(), number(0x11, [0, 100])].concat()),
+        frame(
+            1,
+            0x0013,
+            16,
+            &[
+                field(0x10, b"mail"),
+                field(0x11, b""),
+                field(0x12, &[1]),
+                field(0x13, b""),
+                field(0x15, b"made-up"),
+            ]
+            .concat(),
+        ),
+        frame(
+            1,
+            0x0013,
+            17,
+            &[
+                field(0x10, b"mail"),
+                field(0x11, b""),
+                field(0x12, &[3]),
+                field(0x13, b""),
+                field(0x14, &[1]),
+            ]
+            .concat(),
+        ),
+        frame(
+            1,
+            0x0014,
+            18,
+            &[item(), number(0x11, [1, 2]), field(0x12, &[1])].concat(),
+        ),
     ];
     let calls: Vec<_> = every_call().into_iter().map(|(_, bytes)| bytes).collect();
     assert_eq!(calls, expected);
@@ -446,16 +516,70 @@ fn the_header_is_checked_in_order_and_before_the_payload_is_read() {
 
 #[test]
 fn a_payload_that_breaks_a_rule_is_refused() {
-    let (name, username, value) = (
-        field(0x10, b"mail"),
-        field(0x11, b"ana"),
-        field(0x15, b"made-up"),
-    );
+    let (name, value) = (field(0x10, b"mail"), field(0x15, b"made-up"));
+    let (login, api_key) = (field(0x12, &[3]), field(0x12, &[1]));
+    let (no_username, no_website) = (field(0x11, b""), field(0x13, b""));
+    let rest = [login.clone(), no_website.clone()].concat();
+    let username = [field(0x11, b"ana"), rest.clone()].concat();
+    let generate = field(0x14, &[1]);
     let build = field(0x10, &[0, 0, 0, 1]);
     let create = |fields: &[&[u8]]| (0x0013, 2, fields.concat());
     let cases = [
         ("no name", create(&[&username, &value])),
-        ("no username", create(&[&name, &value])),
+        ("no username", create(&[&name, &rest, &value])),
+        (
+            "no kind",
+            create(&[&name, &no_username, &no_website, &value]),
+        ),
+        ("no website", create(&[&name, &no_username, &login, &value])),
+        (
+            "a kind that 0.0.1 does not have",
+            create(&[&name, &no_username, &field(0x12, &[2]), &no_website, &value]),
+        ),
+        (
+            "a long website",
+            create(&[
+                &name,
+                &no_username,
+                &login,
+                &field(0x13, &[b'a'; 254]),
+                &value,
+            ]),
+        ),
+        (
+            "a wish for a password that is no wish",
+            create(&[&name, &username, &field(0x14, &[0])]),
+        ),
+        (
+            "a password beside the wish for one",
+            create(&[&name, &username, &generate, &value]),
+        ),
+        (
+            "an API key with a username",
+            create(&[&name, &field(0x11, b"ana"), &api_key, &no_website, &value]),
+        ),
+        (
+            "an API key with a website",
+            create(&[&name, &no_username, &api_key, &field(0x13, b"a.b"), &value]),
+        ),
+        (
+            "an API key that the vault shall make",
+            create(&[&name, &no_username, &api_key, &no_website, &generate]),
+        ),
+        (
+            "a new password beside the wish for one",
+            (
+                0x0014,
+                2,
+                [
+                    item(),
+                    number(0x11, [0, 1]),
+                    field(0x12, &[1]),
+                    field(0x13, b"made-up"),
+                ]
+                .concat(),
+            ),
+        ),
         ("no value", create(&[&name, &username])),
         ("two names", create(&[&name, &name, &username, &value])),
         ("two values", create(&[&name, &username, &value, &value])),
@@ -466,7 +590,7 @@ fn a_payload_that_breaks_a_rule_is_refused() {
         ),
         (
             "a field after the last",
-            create(&[&name, &username, &value, &field(0x13, b"x")]),
+            create(&[&name, &username, &value, &field(0x16, b"x")]),
         ),
         (
             "a byte after the last",
@@ -482,7 +606,7 @@ fn a_payload_that_breaks_a_rule_is_refused() {
         ),
         (
             "a long username",
-            create(&[&name, &field(0x11, &[b'a'; 257]), &value]),
+            create(&[&name, &field(0x11, &[b'a'; 257]), &rest, &value]),
         ),
         (
             "an empty value",
@@ -575,14 +699,18 @@ fn every_answer() -> Vec<(Kind, Vec<u8>, Reply)> {
     let rows = [
         Row {
             id: id(7),
+            kind: RecordKind::ApiKey,
             name: text("mail"),
             username: text(""),
+            website: text(""),
             version: version(1),
         },
         Row {
             id: id(8),
+            kind: RecordKind::Login,
             name: text("bank"),
             username: text("ana"),
+            website: text("example.com"),
             version: version(258),
         },
     ];
@@ -619,8 +747,19 @@ fn every_answer() -> Vec<(Kind, Vec<u8>, Reply)> {
         ),
         (
             Kind::Create,
-            answered(9, Kind::Create, open, &Answer::Created { id: id(7) }),
-            Reply::Created { id: id(7) },
+            answered(
+                9,
+                Kind::Create,
+                open,
+                &Answer::Created {
+                    id: id(7),
+                    version: version(1),
+                },
+            ),
+            Reply::Created {
+                id: id(7),
+                version: version(1),
+            },
         ),
         (
             Kind::Reveal,
@@ -743,6 +882,10 @@ fn the_answers_have_the_bytes_of_the_format() {
         field(0x12, b""),
         field(0x12, b"ana"),
         field(0x13, &[1]),
+        field(0x14, &[1]),
+        field(0x14, &[3]),
+        field(0x15, b""),
+        field(0x15, b"example.com"),
         number(0x16, [0, 1]),
         number(0x16, [1, 2]),
     ];
@@ -772,7 +915,7 @@ fn the_answers_have_the_bytes_of_the_format() {
             1,
             0x8013,
             9,
-            &[common(0, 6), field(0x10, &[7; 16])].concat(),
+            &[common(0, 6), field(0x10, &[7; 16]), number(0x11, [0, 1])].concat(),
         ),
         frame(
             1,
@@ -867,7 +1010,20 @@ fn an_answer_that_breaks_a_rule_is_refused() {
             field(0x11, b"a").repeat(names),
             field(0x12, b"").repeat(count),
             field(0x13, &[0]),
+            field(0x14, &[3]).repeat(count),
+            field(0x15, b"").repeat(count),
             number(0x16, [0, 1]).repeat(count),
+        ]
+        .concat()
+    };
+    let row = |kind: u8| {
+        [
+            common(0, 6),
+            field(0x10, &[7; 16]),
+            field(0x11, b"a"),
+            field(0x12, b""),
+            field(0x13, &[0]),
+            field(0x14, &[kind]),
         ]
         .concat()
     };
@@ -910,14 +1066,19 @@ fn an_answer_that_breaks_a_rule_is_refused() {
             "a row without its version",
             Kind::List,
             0x8061,
-            [
-                common(0, 6),
-                field(0x10, &[7; 16]),
-                field(0x11, b"a"),
-                field(0x12, b""),
-                field(0x13, &[0]),
-            ]
-            .concat(),
+            [row(3), field(0x15, b"")].concat(),
+        ),
+        (
+            "a row without its website",
+            Kind::List,
+            0x8061,
+            [row(3), number(0x16, [0, 1])].concat(),
+        ),
+        (
+            "a row of a kind that 0.0.1 does not have",
+            Kind::List,
+            0x8061,
+            [row(2), field(0x15, b""), number(0x16, [0, 1])].concat(),
         ),
         (
             "a change without a version",
@@ -1044,9 +1205,11 @@ fn a_value_out_of_its_bounds_is_not_written() {
     for value in [vec![], vec![b'a'; 1025]] {
         let mut bytes = Vec::new();
         let call = Call::Create {
+            kind: RecordKind::Login,
             name: &name,
             username: &username,
-            value: BorrowedSecret::new(&value),
+            website: &username,
+            value: Some(BorrowedSecret::new(&value)),
         };
         assert_eq!(
             write_call(&mut bytes, 2, &call).unwrap_err().kind(),

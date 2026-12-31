@@ -162,7 +162,7 @@ mod with_peers {
     use kexat_ipc::{
         BUILD, Call, Kind, Refusal, Reply, Text, VAULT_FOLDER, VaultState, read_reply, write_call,
     };
-    use kexat_types::{BorrowedSecret, ItemId, VersionNumber};
+    use kexat_types::{BorrowedSecret, ItemId, RecordKind, VersionNumber};
 
     use super::*;
 
@@ -203,14 +203,21 @@ mod with_peers {
         fn add(&mut self, name: &str) -> ItemId {
             let name = Text::new(name.as_bytes().to_vec()).unwrap();
             let username = Text::new(b"ana".to_vec()).unwrap();
-            let value = BorrowedSecret::new(MARK);
-            let call = Call::Create {
+            self.create(&Call::Create {
+                kind: RecordKind::Login,
                 name: &name,
                 username: &username,
-                value,
-            };
-            match self.ask(Kind::Create, &call) {
-                Reply::Created { id } => id,
+                website: &Text::new(Vec::new()).unwrap(),
+                value: Some(BorrowedSecret::new(MARK)),
+            })
+        }
+
+        fn create(&mut self, call: &Call<'_>) -> ItemId {
+            match self.ask(Kind::Create, call) {
+                Reply::Created { id, version } => {
+                    assert_eq!(version, VersionNumber::FIRST);
+                    id
+                }
                 other => panic!("{other:?}"),
             }
         }
@@ -337,6 +344,76 @@ mod with_peers {
         );
     }
 
+    /// The password of a login that the vault made.
+    fn generated(client: &mut Client, id: ItemId) -> String {
+        let reveal = Call::Reveal { id, version: None };
+        let reply = client.ask(Kind::Reveal, &reveal);
+        assert_eq!(reply, Reply::Value { length: 20 });
+        let mut value = [0; 20];
+        client.0.read_exact(&mut value).unwrap();
+        assert!(value.iter().all(u8::is_ascii_alphanumeric));
+        String::from_utf8(value.to_vec()).unwrap()
+    }
+
+    #[test]
+    fn a_website_an_api_key_and_a_generated_password_are_saved() {
+        let home = Home::new("kinds");
+        let _daemon = home.start();
+        let mut client = Client::new(&home, VaultState::Uninitialized);
+        assert_eq!(client.ask(Kind::Setup, &Call::Setup), Reply::Done);
+        let text = |value: &str| Text::new(value.as_bytes().to_vec()).unwrap();
+        let (name, none, host) = (text("bank"), text(""), text("example.com"));
+        let login = |website| Call::Create {
+            kind: RecordKind::Login,
+            name: &name,
+            username: &none,
+            website,
+            value: None,
+        };
+        let id = client.create(&login(&host));
+        let first = generated(&mut client, id);
+        let bad = text("https://example.com");
+        let reply = client.ask(Kind::Create, &login(&bad));
+        assert_eq!(reply, Reply::Refused(Refusal::BadHost));
+
+        let set_value = Call::SetValue {
+            id,
+            expected: VersionNumber::FIRST,
+            value: None,
+        };
+        let version = VersionNumber::new(2).unwrap();
+        let reply = client.ask(Kind::SetValue, &set_value);
+        assert_eq!(reply, Reply::Changed { version });
+        assert_ne!(generated(&mut client, id), first);
+
+        let api_key = client.create(&Call::Create {
+            kind: RecordKind::ApiKey,
+            name: &text("cloud"),
+            username: &none,
+            website: &none,
+            value: Some(BorrowedSecret::new(MARK)),
+        });
+        client.is_mark(api_key);
+        let set_value = Call::SetValue {
+            id: api_key,
+            expected: VersionNumber::FIRST,
+            value: None,
+        };
+        let invalid = Reply::Refused(Refusal::InvalidRequest);
+        assert_eq!(client.ask(Kind::SetValue, &set_value), invalid);
+
+        let Reply::Rows { rows, more: false } = client.ask(Kind::List, &ALL) else {
+            panic!("no rows");
+        };
+        let mut rows: Vec<_> = rows
+            .iter()
+            .map(|row| (row.name.as_str(), row.kind.number(), row.website.as_str()))
+            .collect();
+        rows.sort_unstable();
+        assert_eq!(rows, [("bank", 3, "example.com"), ("cloud", 1, "")]);
+        is_sealed(&home.folder());
+    }
+
     #[test]
     fn a_login_is_changed_deleted_and_brought_back() {
         let home = Home::new("changes");
@@ -354,7 +431,7 @@ mod with_peers {
         let set_value = |expected| Call::SetValue {
             id,
             expected: version(expected),
-            value: BorrowedSecret::new(OTHER_MARK),
+            value: Some(BorrowedSecret::new(OTHER_MARK)),
         };
         assert_eq!(client.ask(Kind::SetValue, &set_value(1)), changed(2));
         assert_eq!(client.ask(Kind::SetValue, &set_value(1)), conflict);
