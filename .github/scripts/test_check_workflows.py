@@ -345,8 +345,18 @@ RUST_JOB = """\
             status=0; grep -E '^[^/]+/.+/\\.cargo-ok$' "$published.list" || status=$?
             test "$status" -eq 1
           done
+      # Cargo merges the features of all that it builds together. So each package of Kexat is also checked alone: without its development dependencies, as a program is built (ADR 0013, amendment "a failed first start of SQLCipher is final"), and with them, for a package that holds tests only.
       - name: Refuse a package or a feature that is not admitted
-        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --workspace --locked --prefix none --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build
+        run: |
+          tree() { bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --locked --prefix none "$@"; }
+          compare() { tree --format "{p} [{f}]" "$@" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build; }
+          compare --workspace
+          members=$(tree --workspace --depth 0 --format "{p}")
+          for member in $(cut -d " " -f 1 <<< "$members"); do
+            echo "$member alone, without and with its tests:"
+            compare --package "$member" --edges no-dev
+            compare --package "$member"
+          done
       # A settings file of rustfmt, or one of clippy other than the root clippy.toml, could switch a check off.
       - name: Check the format
         run: |
@@ -924,6 +934,7 @@ class HarnessTest(unittest.TestCase):
             ("only its own tests switch it on", plain + tests + wiped, "", "z 1.0.0: this build gives it the features none"),
             ("only another package switches it on", plain, wiped, "z 1.0.0: this build gives it the features none"),
             ("the same in the other order", wiped, plain, "z 1.0.0: this build gives it the features none"),
+            ("its tests alone do not have it", tests + plain, wiped, "z 1.0.0: this build gives it the features none"),
             ("only the tests switch another one on", wiped + tests + wiped.replace('"wipe"', '"more"'), "", "z 1.0.0: this build gives it the features more,wipe"),
             ("only the tests need a package without a row", wiped + tests + 't = "=1.0.0"\n', "", "t 1.0.0: this build needs it, and it has no row"),
         )
@@ -947,6 +958,16 @@ class HarnessTest(unittest.TestCase):
                 result = subprocess.run(["bash", "-eo", "pipefail", "-c", textwrap.dedent(step)], cwd=root, env=env, capture_output=True, text=True, timeout=60)
                 self.assertEqual(result.returncode, 1 if message else 0, result.stdout + result.stderr)
                 self.assertIn(message, result.stdout)
+
+    def test_the_comparison_of_features_stops_when_cargo_fails(self):
+        """The step starts Cargo six times for two packages. Each start that fails makes the step red, also when it has printed a good graph."""
+        step = HARNESS.read_text(encoding="utf-8").split("      - name: Refuse a package or a feature that is not admitted\n        run: |\n")[1].split("      - name:")[0]
+        # These functions stand in for the start script and for the check, which has tests of its own.
+        script = 'bash() { echo >> starts; echo "a v1.0.0"; echo; echo "b v1.0.0"; [ "$(wc -l < starts)" -ne "$FAILS" ]; }\npython3() { cat; }\n' + textwrap.dedent(step)
+        for fails in range(8):
+            with self.subTest(fails=fails), tempfile.TemporaryDirectory() as folder:
+                result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=folder, env=ENV | {"FAILS": str(fails)}, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 1 if fails in range(1, 7) else 0, result.stdout + result.stderr)
 
     def test_the_comparison_passes_only_the_published_files(self):
         """The step passes without any outside package and with an equal copy in vendor/, and fails on a difference, on one side alone, on a package with a hidden `.cargo-ok` file or one that is damaged, and when the download holds no package file."""
