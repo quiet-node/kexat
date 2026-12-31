@@ -34,7 +34,8 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -I -B .github/built-code/test_check_built_code.py
-      - run: rustup toolchain install --profile minimal --no-self-update --target aarch64-apple-darwin
+      - run: rustup toolchain install --profile minimal --no-self-update
+      - run: rustup target add aarch64-apple-darwin
       - name: Fetch the packages and check them before the compiler starts
         run: |
           start() { bash .github/scripts/start_cargo.sh "$@"; }
@@ -51,7 +52,7 @@ jobs:
         env:
           CARGO_NET_OFFLINE: true
         run: |
-          bash .github/scripts/start_cargo.sh cargo build --verbose --release --locked --package kexat-crypto --lib --target aarch64-apple-darwin --config 'build.rustflags=["--emit=asm"]' 2>&1 | grep -v '^ *Compiling' | cut -c1-900
+          bash .github/scripts/start_cargo.sh cargo build --verbose --release --locked --package kexat-crypto --lib --target aarch64-apple-darwin --config 'build.rustflags=["--emit=asm"]' 2>&1 | grep -v '^ *Compiling' | cut -c1-1800
           ls -l target/aarch64-apple-darwin/release/deps/*.s
       - name: Read it
         run: python3 -I .github/built-code/check_built_code.py crates/kexat-crypto/src/stack.rs target/aarch64-apple-darwin/release/deps/*.s
