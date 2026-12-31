@@ -1,6 +1,6 @@
 # Sealed bytes from libsodium
 
-`seals.json` holds the last step of the two seals of release 0.1, which `Vectors/0.1/` leaves out because it has no cipher. libsodium makes it (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). Two more files hold published vectors of the same construction, as ADR 0013 (amendment of 2026-12-30, "Vectors") names them: `draft-xchacha-03.json` has the two examples of the draft, and the folder `wycheproof/` has the file of Wycheproof.
+`seals.json` holds the last step of the two seals of release 0.1, which `Vectors/0.1/` leaves out because it has no cipher. libsodium makes it (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). The other files hold published vectors. `draft-xchacha-03.json` has the two examples of the draft that ADR 0013 (amendment of 2026-12-30, "Vectors") names, and `wycheproof/` has the file of Wycheproof that it names, with two more for HMAC and HKDF. `cavp/` has two files of NIST for SHA-256.
 
 For each seal input in `value-seal.json`, `kval-wrap.json` and `canary-item.json` of `Vectors/0.1/`, `seals.json` gives:
 
