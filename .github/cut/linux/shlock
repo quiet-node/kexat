@@ -1,5 +1,10 @@
 #!/bin/bash
-# shlock -f FILE -p PID, as the manual describes it
+# shlock -f FILE -p PID, as Apple's: it does not take over the file of a dead process in the second in which that process made it.
 f=$2; p=$4; t=$f.$$; echo "$p" >"$t"
-for i in 1 2; do ln "$t" "$f" 2>/dev/null && { rm "$t"; exit 0; }; kill -0 "$(cat "$f")" 2>/dev/null && break; rm -f "$f"; done
+for i in 1 2; do
+  ln "$t" "$f" 2>/dev/null && { rm "$t"; exit 0; }
+  kill -0 "$(cat "$f")" 2>/dev/null && break
+  [ "$(stat -c %Z "$f")" -lt "$(stat -c %Z "$t")" ] || break
+  rm -f "$f"
+done
 rm "$t"; exit 1
