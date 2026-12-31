@@ -827,6 +827,27 @@ fn a_record_without_its_own_current_version_is_damage() {
     assert_stored(&store, &record(1));
 }
 
+/// The build takes 16 columns at most, and 12 is what Kexat needs (ADR 0013, the amendment on the two
+/// limits). A wider table or query needs a new decision there before it comes near the limit.
+#[test]
+fn no_table_and_no_query_is_wider_than_the_measured_need() {
+    let place = Place::new();
+    let store = place.create();
+    let selected = [
+        format!("{COLUMNS} FROM {CURRENT}"),
+        "* FROM vault".to_owned(),
+        "* FROM item".to_owned(),
+        "* FROM item_version".to_owned(),
+    ];
+    for from in selected {
+        let count = store.database.read(|db| {
+            let statement = db.prepare(&format!("SELECT {from}"))?;
+            Ok(statement.column_count())
+        });
+        assert!(count.unwrap() <= 12, "{from}");
+    }
+}
+
 #[test]
 fn a_new_database_holds_exactly_the_objects_of_the_schema() {
     let place = Place::new();

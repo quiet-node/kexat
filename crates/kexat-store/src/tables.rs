@@ -552,8 +552,10 @@ impl Store {
     }
 }
 
-/// The rows of `sqlite_schema` in a vault, without the numbers of the root pages. A wrong number leads
-/// to other contents, and each row that is read is checked as if it were forged.
+/// The rows of `sqlite_schema` in a vault: the four values that ADR 0013 names. The number of the root
+/// page is left out on purpose. A wrong number only makes a table read other pages of this file, and
+/// whoever can change it could write any content into the right ones. Each row that is read is checked
+/// for that reason.
 fn expected_schema() -> [[Value; 4]; 10] {
     SCHEMA.map(|row| row.map(|text| Value::Text(text.to_owned())))
 }
