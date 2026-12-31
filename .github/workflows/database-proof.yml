@@ -75,6 +75,30 @@ jobs:
           cut -c1-300 "$RUNNER_TEMP/log" | head -100
           grep -c made-up-probe "$RUNNER_TEMP/log"
           if grep -E '(ERROR|WARN|INFO|DEBUG|TRACE|ANY) (NONE|CORE|MEMORY|MUTEX|PROVIDER|ANY) ' "$RUNNER_TEMP/log"; then exit 1; fi
+      - name: Time a save
+        if: ${{ !cancelled() }}
+        run: |
+          cat >> crates/kexat-store/src/database/tests.rs <<'END'
+
+          #[test]
+          fn time_of_a_save() {
+              let place = Place::new("time");
+              let mut database = place.create();
+              save(&mut database, MARKER);
+              let start = std::time::Instant::now();
+              for _ in 0..200 {
+                  save(&mut database, MARKER);
+              }
+              let with = start.elapsed();
+              let start = std::time::Instant::now();
+              for _ in 0..200 {
+                  save_in_log(&database, MARKER);
+              }
+              eprintln!("200 saves: {with:?} with the move into the file, {:?} without it", start.elapsed());
+          }
+          END
+          bash .github/scripts/start_cargo.sh cargo test --locked --release -p kexat-store --lib -- --exact database::tests::time_of_a_save --nocapture
+          git checkout -q -- crates
       - name: Show that the two limits of the build prevent the crash
         if: ${{ !cancelled() }}
         run: |
