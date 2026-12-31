@@ -77,7 +77,7 @@ mod tests {
     #[test]
     fn every_other_form_is_refused_by_the_first_check_that_fails() {
         use GenerationNameError::*;
-        let refused: [(&[u8], GenerationNameError); 26] = [
+        let refused: [(&[u8], GenerationNameError); 27] = [
             (b"", TooShort),
             (b"g", TooShort),
             (b"7", TooShort),
@@ -97,6 +97,7 @@ mod tests {
             (b"g7/", NotADigit),
             (b"g7:", NotADigit),
             (b"g07\n", NotADigit),
+            (b"g7a", NotADigit),
             (b"g07x", NotADigit),
             ("g\u{0667}".as_bytes(), NotADigit),
             (b"g0", LeadingZero),
