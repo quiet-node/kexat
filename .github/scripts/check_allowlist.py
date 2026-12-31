@@ -24,7 +24,7 @@ from log_text import quoted  # noqa: E402
 CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
 LISTS = "third_party/ALLOWLIST.md"
 COLUMNS = ("Package", "Version", "SHA-256", "Key or secret", "Reason", "Declared licence")
-# The lists, each with the names of its columns.
+# The lists, each with the names of its columns. CI judges a pull request with this script as main has it, so a new form of a list, or of the output of `cargo tree`, takes two pull requests: the first lets the script accept both forms, and the second changes the form and takes the old one out.
 LISTED = {"Product": (*COLUMNS, "Features"), "Never built": (*COLUMNS, "Other licences in its files", "Brought in by"), "Test only (fuzz)": COLUMNS}
 SETTINGS = ".cargo/config.toml"
 TOOLCHAIN = "rust-toolchain.toml"
