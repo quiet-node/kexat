@@ -75,10 +75,11 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ needs.start.outputs.commit }}
-      # For the trial only: the commands of the two programs as another pull request has them. It goes when the build of the programs replaces the stand-ins.
-      - name: Show the compiler commands of the programs
+      # For the trial only: the two programs as another pull request has them. The build of the programs on main replaces it.
+      - name: Build the programs of the trial
         env:
-          PROGRAMS: 513d1d2d4932b4bb50489b3d70e1412a89788316
+          PROGRAMS: a4ec7378f2704a6227649f847b50c878c9f44eb2
+          CARGO_NET_OFFLINE: true
         run: |
           rustup toolchain install --profile minimal --no-self-update
           git fetch -q --depth 1 origin "$PROGRAMS"
@@ -86,22 +87,26 @@ jobs:
           check=$GITHUB_WORKSPACE/.github/scripts/check_compiler_commands.py
           export GITHUB_WORKSPACE="$RUNNER_TEMP/source" # The script that starts Cargo expects the checkout there.
           cd "$GITHUB_WORKSPACE"
-          mkdir "$RUNNER_TEMP/cargo-home"
+          mkdir "$RUNNER_TEMP/cargo-home" "$RUNNER_TEMP/programs"
           CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh cargo fetch --locked
           python3 -I .github/scripts/check_fetched.py "$RUNNER_TEMP"/cargo-home/registry/src/*
           rustc -vV > "$RUNNER_TEMP/commands"
           bash .github/scripts/start_cargo.sh cargo -vV >> "$RUNNER_TEMP/commands"
-          CARGO_NET_OFFLINE=true bash .github/scripts/start_cargo.sh cargo build --release --locked -v -p kexat -p kexatd >> "$RUNNER_TEMP/commands" 2>&1 || true
-          cat "$RUNNER_TEMP/commands"
-          python3 -I "$check" features < "$RUNNER_TEMP/commands" || true
-          python3 -I "$check" .github/compiler-commands.txt < "$RUNNER_TEMP/commands" || true
-      - name: Build the stand-ins
-        run: |
-          mkdir "$RUNNER_TEMP/programs"
-          for name in kexat kexatd; do rustc -O -o "$RUNNER_TEMP/programs/$name" .github/trial/stand-in.rs; done
+          bash .github/scripts/start_cargo.sh cargo build --release --locked -v -p kexat -p kexatd >> "$RUNNER_TEMP/commands" 2>&1 || { cat "$RUNNER_TEMP/commands"; exit 1; }
+          cp target/release/kexat target/release/kexatd "$RUNNER_TEMP/programs/"
+          python3 -I "$check" .github/compiler-commands.txt < "$RUNNER_TEMP/commands" | tail -3 | cut -c1-300 || true
+          # The same build once more, with the variable that prints the commands of the C compiler and the one that fixes the time in a build: the programs have to be the same.
+          mv target "$RUNNER_TEMP/first-target"
+          sed 's/^exec env -i \\$/exec env -i CC_ENABLE_DEBUG_OUTPUT=1 SOURCE_DATE_EPOCH=1798675200 \\/' .github/scripts/start_cargo.sh > "$RUNNER_TEMP/start_cargo.sh"
+          if cmp -s .github/scripts/start_cargo.sh "$RUNNER_TEMP/start_cargo.sh"; then echo "::error::The variables were not added."; exit 1; fi
+          bash "$RUNNER_TEMP/start_cargo.sh" cargo build --release --locked -p kexat -p kexatd
+          shasum -a 256 "$RUNNER_TEMP"/programs/* target/release/kexat target/release/kexatd
+          for program in kexat kexatd; do cmp "$RUNNER_TEMP/programs/$program" "target/release/$program" || echo "::warning::$program differs"; done
+          echo "What the build scripts print with the variable:"
+          for output in target/release/build/*/output; do echo "== $output"; cat "$output"; done
       # Only until install.sh is on main.
       - name: Take the installer of its own pull request
-        run: git fetch -q --depth 1 origin 09c4e8fa49fa9cc5c043286a955ca9c4af114f6e && git show 09c4e8fa49fa9cc5c043286a955ca9c4af114f6e:install.sh > install.sh
+        run: git fetch -q --depth 1 origin a2658ebbaad4f0a32cf81c73546897847dbf0fcb && git show a2658ebbaad4f0a32cf81c73546897847dbf0fcb:install.sh > install.sh
       - name: Sign and pack
         id: pack
         run: |
@@ -154,9 +159,14 @@ jobs:
         run: cd "$RUNNER_TEMP/packed" && printf '%s  %s\n' "$ARCHIVE" "kexat-$TAG-aarch64-apple-darwin.tar.gz" "$INSTALLER" install.sh | shasum -a 256 -c
       # Only until install.sh is on main.
       - name: Take the installer of its own pull request
-        run: git fetch -q --depth 1 origin 09c4e8fa49fa9cc5c043286a955ca9c4af114f6e && git show 09c4e8fa49fa9cc5c043286a955ca9c4af114f6e:install.sh > install.sh
+        run: git fetch -q --depth 1 origin a2658ebbaad4f0a32cf81c73546897847dbf0fcb && git show a2658ebbaad4f0a32cf81c73546897847dbf0fcb:install.sh > install.sh
       - name: Try the installer
         run: PATH=$SYSTEM_PATH bash .github/scripts/try_trial_install.sh install.sh "$RUNNER_TEMP/packed" "$TAG" "$LINE"
+      - name: Try the programs from the outside
+        if: ${{ !cancelled() }}
+        run: |
+          tar -xzf "$RUNNER_TEMP/packed/kexat-$TAG-aarch64-apple-darwin.tar.gz" -C "$RUNNER_TEMP"
+          PATH=$SYSTEM_PATH /usr/bin/python3 -I -B .github/scripts/try_trial_vault.py "$RUNNER_TEMP/kexat-$TAG-aarch64-apple-darwin/kexat" "$RUNNER_TEMP/kexat-$TAG-aarch64-apple-darwin/kexatd"
 
   publish:
     if: github.event_name == 'push'
