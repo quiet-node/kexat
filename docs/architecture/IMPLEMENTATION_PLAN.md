@@ -759,10 +759,10 @@ One monorepo, one release train (ADR 0002). A Cargo workspace builds every Rust 
 
 This section states the Cargo workspace of release 0.1. Sections 3.2 to 3.4 stand as written for 0.2; this section states what 0.1 changes in the packages, their links and the place of each parser, with the record that sets it. The contents column of section 3.2 also lists features that ADR 0059 leaves out of 0.1: where a row and ADR 0059 differ, ADR 0059 holds, whether or not this section repeats the difference. Where this section names a record that is still Proposed, that part waits for its acceptance. No table here admits a third-party crate or an `unsafe` site: rules 6 and 7 of section 3.4 decide those.
 
-**Packages.** 0.1 has 21 packages, all under `crates/`: 18 libraries and four programs, with the courier package counted in both. The workspace names each member, with no glob.
+**Packages.** 0.1 has 21 packages, all under `crates/`: 18 libraries and four programs, with the courier package counted in both. The workspace names each member, with no glob. Until `kexat-crypto` exists there is one more package, `kexat-known-answers`, a crate for tests only that is in no release (ADR 0045 amendment of 2026-12-31). The numbers here do not count it.
 
 ```text
-Cargo.toml                 the 21 members by name; exclude = ["fuzz"]
+Cargo.toml                 the 21 members by name, and kexat-known-answers for as long as it exists; exclude = ["fuzz"]
 Cargo.lock
 crates/
   kexatd/                  src/main.rs: program kexatd
@@ -772,6 +772,7 @@ crates/
   kexat-types/  kexat-wire/  kexat-ipc/  kexat-parsers/  kexat-policy/  kexat-crypto/
   kexat-import/  kexat-egress/  kexat-mcp/  kexat-sys/  kexat-store/  kexat-log/
   kexat-files/  kexat-backup/  kexat-core/  kexat-ipc-server/  kexat-ipc-client/        src/lib.rs in each
+  kexat-known-answers/     tests/known_answers/: a test only, until kexat-crypto exists
 fuzz/                      a workspace and lock file of its own, outside the product graph
 ```
 
@@ -802,7 +803,7 @@ A further OS call that 0.1 turns out to need also goes into `kexat-sys`, with th
 | `kexat` | `kexat-mcp`, `kexat-import`, `kexat-parsers`, `kexat-ipc-client`, `kexat-ipc`, `kexat-wire`, `kexat-types`, `kexat-sys` | `sha2`, `zeroize`, `libc` | `kexat-core`, `kexat-store`, SQLCipher, `kexat-crypto`, `kexat-policy`, `kexat-log`, `kexat-files`, `kexat-backup`, `kexat-egress`, `kexat-courier`, `kexat-ipc-server`, any HTTP or TLS client crate, Argon2 |
 | `kexat-uninstall` | `kexat-types` | None | Everything else |
 
-- **Which Kexat crate may name a package of the ADR 0045 list (ADR 0045 amendment of 2026-12-27; accepted 2026-12-31 for `kexat-crypto` and `kexat-sys` with the first group of packages, Proposed for `kexat-backup` and `kexat`).** Only `kexat-crypto`, `kexat-sys`, `kexat-backup` and the program `kexat`, each for the uses and items that the amendment lists. Every other crate calls a function of one of the first three, where its row below lets it link that crate. So the `zeroize` and `libc` of the courier and of `kexat` come through `kexat-sys`. `check-deps` fails on any other pair, and on a pair whose condition is still open, and the item check of that amendment runs beside it.
+- **Which Kexat crate may name a package of the ADR 0045 list (ADR 0045 amendment of 2026-12-27; accepted 2026-12-31 for `kexat-crypto` and `kexat-sys` with the first group of packages, Proposed for `kexat-backup` and `kexat`).** Four of the 21 packages: `kexat-crypto`, `kexat-sys`, `kexat-backup` and the program `kexat`, each for the uses and items that the amendment lists. A fifth crate, for tests only, is named at the end of this point. Every other package of the 21 calls a function of one of the first three, where its row below lets it link that crate. So the `zeroize` and `libc` of the courier and of `kexat` come through `kexat-sys`. `check-deps` fails on any other pair, and on a pair whose condition is still open, and the item check of that amendment runs beside it. Until `kexat-crypto` exists, `kexat-known-answers`, a crate for tests only on which nothing depends, may name, as dev-dependencies only, `chacha20poly1305`, `hkdf`, `hmac` and `sha2`, which its test calls, and `cipher`, `poly1305` and `zeroize` for a feature alone (ADR 0045 amendment of 2026-12-31, accepted 2026-12-31).
 - **`kexat` differs from its row in section 3.3.** It links `kexat-parsers` and `kexat-import`, because ADR 0059 items 12 and 15 move the agent-data parsers and the import into it. It uses `sha2`, which the ADR 0045 set admits for the command line, to compare each backup copy with the SHA-256 that the core records (ADR 0059 item 21). It still holds no vault key and links no storage, policy or key-hierarchy code (rule 5 of section 3.4).
 - **`kexat-import` holds only the mapping of the unencrypted Bitwarden JSON, the 1Password CSV and the generic CSV** (ADR 0059 items 13 and 14). It links no cryptography crate, so Argon2 links into no program of 0.1; rule 3 of section 3.4 applies to it again with the helper in 0.2.
 
@@ -825,6 +826,7 @@ A further OS call that 0.1 turns out to need also goes into `kexat-sys`, with th
 | `kexatd` | core, sys |
 | `kexat` | types, wire, ipc, parsers, import, mcp, ipc-client, sys |
 | `kexat-uninstall` | types |
+| known-answers (for tests only) | None |
 
 A pure crate cannot link `kexat-sys`, so it cannot name the secret buffer type. It takes and returns a secret only as a borrowed slice (`&[u8]`, `&mut [u8]`) of a secret buffer that its caller owns, never as an owned type (AGENTS.md section 7.2).
 
@@ -1285,7 +1287,7 @@ Every box is checked, with a pointer to the test or review that proves it, befor
 
 **Memory hygiene**
 
-- [ ] Secret values in the core and helper only in the secret buffer of `kexat-sys` (`zeroize` on drop plus `mlock`); never in `String`, plain `Vec<u8>` fields, `Debug` or `Display` output, error values or panic messages; unsealed only at use and wiped after; VMK and subkeys wiped on lock, logout and exit; `RLIMIT_CORE` zero for core and helper. SEC 6, SA 10.
+- [ ] Secret values in the core and helper only in the secret buffer of `kexat-sys` (`zeroize` on drop plus `mlock`); never in `String`, plain `Vec<u8>` fields, `Debug` or `Display` output, error values or panic messages; unsealed only at use and wiped after; VMK and subkeys wiped on lock, logout and exit; a program that decides to end, by `std::process::exit` too, first wipes the buffers that it holds (after a panic, a memory fault or a signal that ends it they stay unwiped), and no buffer of a secret is leaked or held in a `static` (ADR 0045, amendments of 2026-12-31); `RLIMIT_CORE` zero for core and helper. SEC 6, SA 10.
 - [ ] App: values only in `AppSecretBuffer`; concealed pasteboard type, local only, cleared after 90 seconds; revealed values, RK and passphrase views not accessible to assistive technology and excluded from window sharing where honoured. SEC 6.
 - [ ] CLI: values never in argv; handed-over value wiped before waiting on the child. SEC 6, SA 4.6.
 
