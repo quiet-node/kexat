@@ -1,0 +1,150 @@
+"""Tests of start_cargo.sh."""
+
+import itertools
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parent / "start_cargo.sh"
+
+
+class StartCargo(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.top = Path(folder.name).resolve()
+        self.checkout = self.top / "work" / "checkout"
+        self.checkout.mkdir(parents=True)
+        (self.checkout / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.100.1"\n')
+        (self.top / "temp").mkdir()
+        self.programs = self.toolchain("1.100.1-a-machine")
+
+    def toolchain(self, name):
+        """Make an installed toolchain with a stand-in for Cargo, which starts its arguments, and return its folder of programs."""
+        programs = self.top / ".rustup" / "toolchains" / name / "bin"
+        programs.mkdir(parents=True)
+        (programs / "cargo").write_text("#!/bin/sh\necho pinned\n[ -z \"$1\" ] || exec \"$@\"\n")
+        (programs / "cargo").chmod(0o755)
+        return programs
+
+    def start(self, *command, folder=None, without=None, **variables):
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.top), "RUNNER_TEMP": str(self.top / "temp"), "GITHUB_WORKSPACE": str(self.checkout)}
+        env = {name: value for name, value in (env | variables).items() if name != without}
+        return subprocess.run(["bash", str(SCRIPT), *command], cwd=folder or self.checkout, env=env, capture_output=True, text=True, timeout=60)
+
+    def test_only_the_listed_variables_reach_the_command(self):
+        result = self.start("cargo", "/usr/bin/env", RUSTFLAGS="-C x", CARGO_BUILD_RUSTC="x", RUSTC_WRAPPER="x", RUSTUP_TOOLCHAIN="nightly", CARGO_HOME="/x", CARGO_NET_OFFLINE="true")
+        self.assertEqual(dict(line.split("=", 1) for line in result.stdout.splitlines()[1:]), {
+            "PATH": f"{self.programs}:/usr/bin:/bin", "HOME": str(self.top), "RUSTUP_HOME": f"{self.top}/.rustup",
+            "RUSTUP_TOOLCHAIN": "1.100.1", "CARGO_HOME": f"{self.top}/temp/cargo-home", "CARGO_NET_OFFLINE": "true",
+            "CARGO": f"{self.programs}/cargo",
+            "PWD": str(self.checkout),  # The shell of the stand-in sets this one.
+        }, result.stderr)
+        self.assertIn("CARGO_NET_OFFLINE=false\n", self.start("cargo", "/usr/bin/env").stdout)
+        self.assertIn(f"CARGO_HOME={self.top}/temp/other\n", self.start("cargo", "/usr/bin/env", KEXAT_CARGO_HOME="other").stdout)
+
+    def refused(self, message, *command, **variables):
+        """The script stops with the message on the error output. Standard output belongs to the command."""
+        result = self.start(*command, **variables)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "", f"::error::{message}\n"))
+
+    def test_it_starts_the_three_programs_and_nothing_else(self):
+        tools = self.top / "temp" / "tools"
+        tools.mkdir()
+        for name in ("cargo-deny", "cargo-vet", "other"):
+            (tools / name).write_text("#!/bin/sh\necho started\n")
+            (tools / name).chmod(0o755)
+        for name in ("cargo-deny", "cargo-vet"):
+            self.assertEqual(self.start(f"{tools}/{name}").stdout, "started\n")
+        for command in ((), ("",), ("CARGO_HOME=/x", "cargo"), ("-u", "CARGO_HOME", "cargo"), ("env", "CARGO_HOME=/x", "cargo"), ("/usr/bin/env", "cargo"), ("bash", "-c", "cargo"), (f"{self.programs}/cargo",), ("cargo-deny",), (f"{tools}/other",), (f"{tools}/../tools/cargo-deny",)):
+            with self.subTest(command):
+                self.refused("This script starts Cargo, cargo-deny and cargo-vet and nothing else.", *command)
+
+    def test_a_settings_file_above_the_checkout_or_in_the_cargo_home_stops_it(self):
+        own = self.checkout / ".cargo" / "config.toml"
+        own.parent.mkdir()
+        own.write_text("")
+        self.assertEqual(self.start("cargo").returncode, 0)
+        homes = {"temp/cargo-home/": {}, "temp/other/": {"KEXAT_CARGO_HOME": "other"}}
+        cases = [(folder + name, variables) for folder, variables in ({"work/.cargo/": {}, ".cargo/": {}} | homes).items() for name in ("config", "config.toml")]
+        for (path, variables), link in itertools.product(cases, (True, False)):
+            with self.subTest(path, link=link):
+                file = self.top / path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                if link:
+                    file.symlink_to("nowhere")
+                else:
+                    file.write_text("")
+                self.refused(f"Cargo would read a settings file: {file}", "cargo", **variables)
+                file.unlink()
+
+    def test_the_current_folder_counts_unless_it_is_the_checkout(self):
+        """Cargo reads the settings of the real folder, also where the shell came through a link."""
+        (self.checkout / ".cargo").mkdir()
+        (self.checkout / ".cargo" / "config.toml").write_text("")
+        empty = self.top / "temp" / "empty"
+        empty.mkdir()
+        (self.top / "links").mkdir()
+        links = {}
+        for folder in (empty, self.checkout):
+            links[folder] = self.top / "links" / folder.name
+            links[folder].symlink_to(folder)
+        for folder in (empty, links[empty], self.checkout, links[self.checkout]):
+            self.assertEqual(self.start("cargo", folder=folder, PWD=str(folder)).stdout, "pinned\n")
+        self.assertEqual(self.start("cargo", GITHUB_WORKSPACE=str(links[self.checkout])).stdout, "pinned\n")
+        for place in (empty, empty.parent):
+            file = place / ".cargo" / "config.toml"
+            file.parent.mkdir()
+            file.write_text("")
+            for folder in (empty, links[empty]):
+                with self.subTest(place=place, folder=folder):
+                    self.refused(f"Cargo would read a settings file: {file}", "cargo", folder=folder, PWD=str(folder))
+            file.unlink()
+
+    def test_a_settings_file_above_the_home_folder_stops_it(self):
+        home = self.top / "home"
+        home.mkdir()
+        (self.top / ".rustup").rename(home / ".rustup")
+        inside = home / "checkout"
+        self.checkout.rename(inside)
+        (self.top / ".cargo").mkdir()
+        (self.top / ".cargo" / "config.toml").write_text("")
+        self.refused(f"Cargo would read a settings file: {self.top}/.cargo/config.toml", "cargo", folder=inside, HOME=str(home), GITHUB_WORKSPACE=str(inside))
+
+    def test_a_toolchain_that_is_no_version_stops_it(self):
+        (self.checkout / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "stable"\n')
+        self.refused("rust-toolchain.toml names no version", "cargo")
+
+    def test_cargo_is_the_one_of_the_pinned_toolchain(self):
+        """A Cargo elsewhere, that of rustup included, is not the one that starts."""
+        other = self.top / ".cargo" / "bin" / "cargo"
+        other.parent.mkdir(parents=True)
+        other.write_text("#!/bin/sh\necho other\n")
+        other.chmod(0o755)
+        self.toolchain("1.100.10-a-machine")
+        self.assertEqual(self.start("cargo", PATH=f"{other.parent}:{os.environ['PATH']}").stdout, "pinned\n")
+
+    def test_a_toolchain_that_is_missing_or_there_twice_stops_it(self):
+        stopped = "The pinned toolchain is not installed, or for more than one kind of machine."
+        self.toolchain("1.100.1-another-machine")
+        self.refused(stopped, "cargo")
+        for name in ("1.100.1-a-machine", "1.100.1-another-machine"):
+            (self.top / ".rustup" / "toolchains" / name / "bin" / "cargo").unlink()
+        (self.top / ".rustup" / "toolchains" / "1.100.1-another-machine" / "bin").rmdir()
+        self.refused(stopped, "cargo")
+
+    def test_a_missing_variable_of_the_job_stops_it(self):
+        for name in ("RUNNER_TEMP", "GITHUB_WORKSPACE", "HOME"):
+            with self.subTest(name):
+                result = self.start("cargo", without=name)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+
+    def test_the_exit_code_of_the_command_is_kept(self):
+        self.assertEqual(self.start("cargo", "bash", "-c", "exit 7").returncode, 7)
+
+
+if __name__ == "__main__":
+    unittest.main()

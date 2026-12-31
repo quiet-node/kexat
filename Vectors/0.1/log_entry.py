@@ -208,6 +208,14 @@ def _add_accepted(document: Document, previous: str) -> None:
         raise AssertionError("two field tuples give the same bytes")
     _add(document, "merged entry whose last time is before its first time", _entry(
         previous, 7, 1, item=ITEM, version=1, place=PLACE_443, count=2, last_time=START_OF_DAY - 5))
+    # Both numbers have a presence byte of their own, so 0 is a value and each may be there without the other.
+    for name, start_time, session_id in (
+        ("a caller with start time 0 and audit session id 0", 0, 0),
+        ("a caller with start time 0 and no audit session id", 0, None),
+        ("a caller with audit session id 0 and no start time", None, 0),
+    ):
+        _add(document, name, _entry(
+            previous, 7, 21, reason_code=3, program_start_time=start_time, audit_session_id=session_id))
     # Two bytes for each character: the caps count bytes.
     _add(document, "program label and agent text at their caps, in half as many characters", _entry(
         previous, 7, 21, reason_code=3, program_label="\u00e9" * (PROGRAM_CAP // 2),

@@ -1,0 +1,31 @@
+# Sealed bytes from libsodium
+
+`seals.json` holds the last step of the two seals of release 0.1, which `Vectors/0.1/` leaves out because it has no cipher. libsodium makes it (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). The other files hold published vectors. `draft-xchacha-03.json` has the two examples of the draft that ADR 0013 (amendment of 2026-12-30, "Vectors") names, section 2.2.1 and appendix A.1, and `wycheproof/` has the file of Wycheproof that it names, with two more for HMAC and HKDF. `cavp/` has two files of NIST for SHA-256.
+
+No program of Kexat reads the files of `cavp/` or the two files for HMAC and HKDF yet. Until the known-answer test of the cryptography packages does (#613), they show nothing about these packages.
+
+TESTING_STRATEGY 6.10 asks for published vectors of every primitive of ADR 0045. These files cover XChaCha20-Poly1305, SHA-256, HMAC-SHA-256 and HKDF-SHA-256 only. Still missing are the vectors of RFC 8439 (ChaCha20-Poly1305), RFC 9180 (HPKE), RFC 8032 (Ed25519) and RFC 7748 (X25519), so 6.10 is not met.
+
+For each seal input in `value-seal.json`, `kval-wrap.json` and `canary-item.json` of `Vectors/0.1/`, `seals.json` gives:
+
+- `stored`: the format byte, the nonce, the ciphertext and the tag. A form of more than 1024 bytes is given by its `size` and its `sha256`.
+- `refused_changes`: how many changed inputs libsodium refused. The field of the same name at the top of the file says which changes these are.
+
+Every key, nonce and plaintext is made up. Several cases use one key with one nonce, so that they are easy to compare. A real seal draws a new random nonce each time (ADR 0013).
+
+`draft-xchacha-03.json` gives, in hexadecimal and as the draft prints them:
+
+- `hchacha20`: the test vector of section 2.2.1, the subkey that HChaCha20 makes from a key and the first 16 bytes of a nonce.
+- `aead_xchacha20_poly1305`: the example of appendix A.1, with the Poly1305 key as a step in between.
+
+The source is https://www.ietf.org/archive/id/draft-irtf-cfrg-xchacha-03.txt, read on 2026-12-31, with the SHA-256 `fa796b50265eeee383d40e82fed880267c7835e1b3d64c50c4f06162adaa1cfd`.
+
+## What the bytes show
+
+They are the work of one implementation. libsodium is checked with published vectors, and the inputs come from the second implementation in `Vectors/0.1/`. The bytes become a comparison of two implementations when the known-answer test on the `chacha20poly1305` crate gives the same ones. Until then the verdict on both layouts stays provisional, and these bytes open no gate (ADR 0042).
+
+## How they were made
+
+The job `seal-check` of the harness workflow printed them on 2026-12-31, in run 52901411450 (job 163776920654) at commit `497e09ad58cda8b56b947fea75827a909a23acbb`. It used the Ubuntu package `libsodium23` 1.0.18-1ubuntu0.24.04.1 with the SHA-256 `74d6f8fbd65f7f71b6f4f4223bef5fb57c1c14cd4e9ce788ead2b88e8c3ee236`. It loaded the unpacked `libsodium.so.23.3.0` by its full path, after a check that this file has the SHA-256 `fe00408090ea084504d7cb0130af56a22554fe299034b864551b65a64ca8a7b5`. In that run the library first gave the published result of draft-irtf-cfrg-xchacha-03, appendix A.1, and passed the 306 tests of Wycheproof with a nonce of 24 bytes. The job was red, because this file did not exist yet.
+
+A changed or new seal input in `Vectors/0.1/` needs new bytes here. They come from that job too.
