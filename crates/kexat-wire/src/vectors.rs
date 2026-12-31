@@ -19,6 +19,11 @@ const OTHER_LAYOUTS: [&str; 3] = [
 const OTHER_REFUSALS: [&str; 4] = ["wrong_label", "zero_identifier", "duplicate", "wrong_order"];
 
 fn unhex(text: &str) -> Vec<u8> {
+    let hexadecimal = |digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f');
+    assert!(
+        text.len().is_multiple_of(2) && text.bytes().all(hexadecimal),
+        "not whole bytes in hexadecimal: {text}"
+    );
     let digits = text.as_bytes().chunks(2);
     digits
         .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())

@@ -6,6 +6,11 @@ use kexat_types::GenerationNumber;
 
 /// The bytes that a column holds in hexadecimal.
 fn unhex(digits: &str) -> Vec<u8> {
+    let hexadecimal = |digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f');
+    assert!(
+        digits.len().is_multiple_of(2) && digits.bytes().all(hexadecimal),
+        "not whole bytes in hexadecimal: {digits}"
+    );
     let pairs = digits.as_bytes().chunks(2);
     pairs
         .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
@@ -47,6 +52,10 @@ fn the_vectors_of_current_hold() {
             "generation_range" => {
                 unnamed += 1;
                 assert_eq!(bytes, "-", "{case}");
+                assert!(
+                    !number.is_empty() && number.bytes().all(|digit| digit.is_ascii_digit()),
+                    "{case}"
+                );
                 assert!(
                     generation.is_none_or(|generation| generation.is_err()),
                     "{case}"
