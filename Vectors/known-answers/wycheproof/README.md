@@ -1,6 +1,6 @@
 # Wycheproof tests
 
-Three files of the folder `testvectors_v1` of the project Wycheproof (https://github.com/C2SP/wycheproof), unchanged. ADR 0013 (amendment of 2026-12-30, "Vectors") names the one for XChaCha20-Poly1305 as a source of vectors for the construction of the two seals of release 0.1. The other two are published vectors for HMAC and HKDF, as TESTING_STRATEGY 6.10 asks.
+Three files of the folder `testvectors_v1` of the project Wycheproof (https://github.com/C2SP/wycheproof), unchanged. ADR 0013 (amendment of 2026-12-30, "Vectors") names the one for XChaCha20-Poly1305 as a source of vectors for the construction of the two seals of release 0.1. The other two are published vectors for HMAC and HKDF. No program of Kexat reads these two yet, so they show nothing about a package. `../README.md` says what is still missing.
 
 - **Commit:** `cb2308fa39a7451e03405ef4796d62dc9924d82d`, fetched on 2026-12-31.
 - **Licence:** Apache License 2.0, whose text is in `LICENSE`, unchanged from the same commit. The project has no `NOTICE` file at that commit. The licence covers the files of the project, not this one.
@@ -29,6 +29,6 @@ A seal of Kexat always has a nonce of 24 bytes. A program that takes no other no
 
 ## HKDF-SHA-256
 
-83 tests are valid. 3 are invalid with the mark `SizeTooLarge`: they ask for more than 8,160 bytes, the longest output of HKDF with SHA-256 (RFC 5869). `okm` is the output for `ikm`, `salt`, `info` and the length `size`. 23 of the valid tests have an empty salt.
+83 tests are valid. 3 are invalid with the mark `SizeTooLarge`: they ask for more than 8,160 bytes, the longest output of HKDF with SHA-256 (RFC 5869). In a valid test, `okm` is the output for `ikm`, `salt`, `info` and the length `size`. In the 3 invalid ones it is empty, so the length to ask for is always `size` and never the length of `okm`. 23 of the valid tests have an empty salt.
 
 The keys are test values that everybody can read. They protect nothing.
