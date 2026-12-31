@@ -1,0 +1,42 @@
+# Reads the lock file of the proof programs with the two tools of the package check. It compiles nothing.
+name: proof-packages
+on:
+  push:
+    branches: [chore/682-proof-packages]
+permissions:
+  contents: read
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          mkdir "$RUNNER_TEMP/proof-packages" && cp -R .github/item-check/proof/. "$RUNNER_TEMP/proof-packages/" && cd "$RUNNER_TEMP/proof-packages"
+          for folder in . stand-ins/*; do mv "$folder/manifest.toml" "$folder/Cargo.toml"; done
+          mv lock.toml Cargo.lock
+      - name: Refuse a package that is not from crates.io
+        run: |
+          python3 -I -c 'import sys, tomllib; lock = tomllib.load(sys.stdin.buffer); other = (lock.keys() - {"version", "package"}) | ({package.get("source") for package in lock.get("package", [])} - {None, "registry+https://github.com/rust-lang/crates.io-index"}); print(len([p for p in lock["package"] if "source" in p]), "packages from crates.io"); sys.exit(str(other) if other else 0)' < "$RUNNER_TEMP/proof-packages/Cargo.lock"
+      - run: rustup toolchain install --profile minimal --no-self-update
+      - name: Install cargo-deny and cargo-vet
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL --proto '=https' -o deny.tar.gz https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+          curl -sSfL --proto '=https' -o vet.tar.xz https://github.com/mozilla/cargo-vet/releases/download/v0.10.5/cargo-vet-x86_64-unknown-linux-gnu.tar.xz
+          sha256sum -c - <<< 'f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  deny.tar.gz
+          b4f365ae6acf5f4600e3d4f39102e1ea01228e8b91690ca928324a0aadc267ae  vet.tar.xz'
+          mkdir tools
+          tar -xzf deny.tar.gz -C tools --strip-components=1
+          tar -xJf vet.tar.xz -C tools --strip-components=1
+      - name: cargo-deny
+        run: |
+          mkdir "$RUNNER_TEMP/empty" && cd "$RUNNER_TEMP/empty"
+          bash "$GITHUB_WORKSPACE/.github/scripts/start_cargo.sh" "$RUNNER_TEMP/tools/cargo-deny" --workspace --manifest-path "$RUNNER_TEMP/proof-packages/Cargo.toml" --config "$GITHUB_WORKSPACE/deny.toml" --locked check -D index-failure
+      - name: cargo-vet
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/empty" && cd "$RUNNER_TEMP/empty"
+          bash "$GITHUB_WORKSPACE/.github/scripts/start_cargo.sh" "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$RUNNER_TEMP/proof-packages/Cargo.toml" --locked --store-path "$GITHUB_WORKSPACE/supply-chain"
