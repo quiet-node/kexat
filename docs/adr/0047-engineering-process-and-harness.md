@@ -645,6 +645,7 @@ Accepted by the maintainers (2026-12-31); it takes effect when the pull request 
 **Decision.** By the maintainers' decision of 2026-12-31:
 
 - **The script and its step in CI are removed.** The one-concern rule is the rule that Keel checks: a pull request that changes a path of `paths.rules` in `.claude/keel.toml` changes nothing outside that list. This replaces "One concern" and "Allowed co-travel" of item 7.
+- **The list that Keel reads is pinned.** A test fails when `paths.rules` lacks a harness path of AGENTS.md section 12, or when that section and the test name different ones.
 - **The two kinds of tables are no harness paths any more.** A test pins `[workspace.lints]` and `[profile]` of the root `Cargo.toml` instead: it accepts listed values only.
 - **Checks still run from the base commit.** What item 7 says of its script holds for the scripts of the `checks` job, as the harness workflow already does it. The test of the two tables is no such script: it runs as the pull request has it, with the other tests, and holds because a pull request that changes the test cannot change `Cargo.toml`. The tests run with `python3 -I`, so a file at the root of the repository cannot stand in for a module of Python.
 - **A test file is removed by name.** The `script-tests` job fails when a test of the base commit is missing at the head. The step now holds a list of full paths whose removal the maintainers have approved, today `.github/scripts/test_harness_paths.py` alone. Each name needs their approval and stands in an amendment of this ADR. The next pull request takes it out again, and no name is listed in advance. A name has effect only while nothing is at its path.
@@ -654,6 +655,7 @@ Accepted by the maintainers (2026-12-31); it takes effect when the pull request 
 - That a change of a `[lints]` or `[profile.*]` table stands alone. In the workspace a test demands the levels of the root manifest from every member, and Cargo reads profiles from the root manifest only. The manifests under `fuzz/` and `experiments/` are outside the workspace, so only review sees a change of these tables there.
 - That the harness files stay apart from the decision records and the design documents. `paths.rules` lists both, so one pull request may now change a workflow and an ADR that is not about it.
 - That a change of a `Cargo.toml` which alters no setting, such as a comment, stands alone.
+- What a push to `main` brings. The script also ran after each merge; Keel's check judges the pull request only. The ruleset lets nothing reach `main` except by a pull request that passed it.
 
 **Unchanged.** The other harness paths of item 7, the path classes, the merge rule with its maintainer-approval cases (a lowered lint level is one), and every other check.
 
@@ -661,4 +663,4 @@ Accepted by the maintainers (2026-12-31); it takes effect when the pull request 
 
 **Not chosen.** An exception in the script for a new package: it keeps a second check for work that Keel's check does.
 
-**Evidence.** The maintainers' decision of 2026-12-31: UNVERIFIED in the repository, since it was given outside it. Cargo ignores `[profile.*]` in the manifest of a member: VERIFIED in The Cargo Book, chapters "Workspaces" and "Profiles" (https://doc.rust-lang.org/cargo/reference/workspaces.html, https://doc.rust-lang.org/cargo/reference/profiles.html), read 2026-12-31.
+**Evidence.** The maintainers' decision of 2026-12-31: UNVERIFIED in the repository, since it was given outside it. Cargo ignores `[profile.*]` in the manifest of a member: VERIFIED in The Cargo Book, chapters "Workspaces" and "Profiles" (https://doc.rust-lang.org/cargo/reference/workspaces.html, https://doc.rust-lang.org/cargo/reference/profiles.html), read 2026-12-31. `pr-check / check` and a pull request are required on `main`, with no bypass: VERIFIED 2026-12-31 from the rulesets of the repository.
