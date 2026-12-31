@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-09 (maintainers; PRD PD-51). Replaces CryptoKit in the core (ADR 0003 superseded by ADR 0044). The no-custom-cryptography rule (AGENTS.md section 3 rule 1) and the review gate of ADR 0042 stand. Open checks listed under Evidence must close before M1. Amended 2026-12-11 (see Amendment, passkey signing and the courier): the passkey signing algorithm is an open gap that needs its own allowlist ADR before use; the courier's TLS crates come with the client-choice ADR. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "passkey signing and the courier". Amended 2026-12-13 (see Amendment, scope of the rejection; Proposed with ADR 0057 and accepted only with it): a proposed scope reading, not a clerical one; the rejection of `aws-lc-rs` and `ring` applies to the core, the helper and the CLI, as the Decision says; the courier's TLS cryptography is admitted by ADR 0057; this set is unchanged. Amended 2026-12-22 (see Amendment, TOTP for 0.1; Proposed): admits `hmac` and `sha1` for HOTP inside TOTP in the core only (ADR 0059 item 11); SHA-1 serves no other purpose; the seed never leaves the vault (PD-109); this amendment needs the ADR 0042 review before the TOTP code is built. Amended 2026-12-22 (see Amendment, byte layout of the TOTP seed record; its content is Proposed): byte layout of the TOTP seed record for release 0.1. Amended 2026-12-22 (see Amendment, facts on `ring` and `aws-lc-rs`; Proposed with ADR 0057 and accepted only with it): a 2020 audit that covers `ring` is recorded; the rejection of `aws-lc-rs` and `ring` for the core, the helper and the CLI stands, and the set is unchanged. Amended 2026-12-22 (see Amendment, corrections to the TOTP amendment; Proposed): the hash crates need their own `zeroize` features and a stack wipe, the seed lengths deviate from the RFCs, no division on the truncated value, and the full transitive crate list; no allowlist change. Amended 2026-12-24 (see Amendment, where the SQLCipher source comes from; accepted 2026-12-24 with the ADR 0013 amendment "the SQLCipher version and its source crate"): the SQLCipher source comes from the crate `sqlcipher-src`, with CommonCrypto as its only provider; the set is unchanged. Amended 2026-12-26 (see Amendment, exact versions of the set and of all that it depends on; items 1, 2 and 5 accepted 2026-12-31 for the first group, the rest Proposed): one version and one checksum for each crate of the set and for the 127 packages that they depend on, the features that Kexat asks for, three younger versions with their reasons, the rows of `libc` and `getrandom`, which the first group settles as `libc` 0.2.191 and `getrandom` 0.4.4, what an admission covers, and conditions for every build with the set; PRD OQ-183 stays open. Amended 2026-12-27 (see Amendment, what Kexat's code may call; accepted 2026-12-31 for the parts that the amendment on admission in groups names in its item 8, the rest Proposed): in 0.1 only `kexat-crypto`, `kexat-sys`, `kexat-backup` and the program `kexat` may name a package of the set, one function for each use; the list of items they may use, what the check of the build at M1 has to show, and seven rules for calls of `cpufeatures`, `subtle`, `zeroize`, `libc` and `rusqlite` that nothing else catches; no version and no allowlist entry changes, and the wider use of `zeroize`, an allowlist change for the maintainers to accept, is accepted 2026-12-31 for the accepted rows and stays proposed for the other rows. Amended 2026-12-27 (see the note on base32 text in the amendment on the TOTP seed record; Proposed): how an `otpauth` address is read. Amended 2026-12-30 (see Amendment, the AEAD of the value seal; accepted 2026-12-30, PRD PD-180): XChaCha20-Poly1305 with 24-byte nonces for the value seal, the K_val wrap and the inner slot D wrap; no package, version or feature changes. Amended 2026-12-30 (see Amendment, the clock range of a TOTP code; Proposed): every time from 1970 on that fits a u64 gives a code, and every other clock reading is refused with `clock_error`. Amended 2026-12-30 (see Amendment, the `libc` calls of the secret buffer; accepted 2026-12-30, in force since 2026-12-31): the eleven items of `libc` that `kexat-sys` may use for locked memory and against core dumps; no version, no feature and no allowlist entry changes. Amended 2026-12-30 (see Amendment, admission in groups; accepted 2026-12-31): the set is admitted in groups instead of all 140 packages at once; the first group holds the 23 packages that the vault needs, with `libc` 0.2.191 and with `hmac` for `hkdf` and the anchor MAC, which no longer waits for the TOTP amendments; `age`, `hpke`, `x25519-dalek`, `p256`, `ed25519-dalek` and `sha1` wait for later groups. Amended 2026-12-31 (see Amendment, limits of the secret buffer in plainer words; accepted 2026-12-31): six statements of the amendment on the `libc` calls are made more exact; no call is added. Amended 2026-12-31 (see Amendment, corrections before the secret buffer; accepted 2026-12-31): it says which notes on the calls are accepted, when a wipe does not run and that the Swift app needs its own rule on core dumps; no call, version or feature changes. Amended 2026-12-31 (see Amendment, a crate for tests only; accepted 2026-12-31): until `kexat-crypto` exists, the crate `kexat-known-answers` may name seven packages of the first group as dev-dependencies, to compare them with known answers; and it says how `Cargo.lock` is compared with the list of a group. Amended 2026-12-31 (see Amendment, what the known-answer test changes and puts together; accepted 2026-12-31): it says that the test changes the format byte in the associated data too, which refusals belong to the test, and what the test may put together; no package, feature or version changes. Amended 2026-12-31 (see Amendment, three corrections to what the known-answer test may do; Proposed): the list of what the test may put together is the exception to the ban, nine published cases fail before the cipher, and the check of the HChaCha20 vector may flip one bit of the subkey; no package, feature or version changes.
+Accepted 2026-12-09 (maintainers; PRD PD-51). Replaces CryptoKit in the core (ADR 0003 superseded by ADR 0044). The no-custom-cryptography rule (AGENTS.md section 3 rule 1) and the review gate of ADR 0042 stand. Open checks listed under Evidence must close before M1. Amended 2026-12-11 (see Amendment, passkey signing and the courier): the passkey signing algorithm is an open gap that needs its own allowlist ADR before use; the courier's TLS crates come with the client-choice ADR. Amended 2026-12-12 (see Amendment, ADR 0050 and ADR 0052 accepted): ADR 0050 and ADR 0052 accepted (PRD PD-93), keeping their pending conditions; accepted with them: the amendment of 2026-12-11 "passkey signing and the courier". Amended 2026-12-13 (see Amendment, scope of the rejection; Proposed with ADR 0057 and accepted only with it): a proposed scope reading, not a clerical one; the rejection of `aws-lc-rs` and `ring` applies to the core, the helper and the CLI, as the Decision says; the courier's TLS cryptography is admitted by ADR 0057; this set is unchanged. Amended 2026-12-22 (see Amendment, TOTP for 0.1; Proposed): admits `hmac` and `sha1` for HOTP inside TOTP in the core only (ADR 0059 item 11); SHA-1 serves no other purpose; the seed never leaves the vault (PD-109); this amendment needs the ADR 0042 review before the TOTP code is built. Amended 2026-12-22 (see Amendment, byte layout of the TOTP seed record; its content is Proposed): byte layout of the TOTP seed record for release 0.1. Amended 2026-12-22 (see Amendment, facts on `ring` and `aws-lc-rs`; Proposed with ADR 0057 and accepted only with it): a 2020 audit that covers `ring` is recorded; the rejection of `aws-lc-rs` and `ring` for the core, the helper and the CLI stands, and the set is unchanged. Amended 2026-12-22 (see Amendment, corrections to the TOTP amendment; Proposed): the hash crates need their own `zeroize` features and a stack wipe, the seed lengths deviate from the RFCs, no division on the truncated value, and the full transitive crate list; no allowlist change. Amended 2026-12-24 (see Amendment, where the SQLCipher source comes from; accepted 2026-12-24 with the ADR 0013 amendment "the SQLCipher version and its source crate"): the SQLCipher source comes from the crate `sqlcipher-src`, with CommonCrypto as its only provider; the set is unchanged. Amended 2026-12-26 (see Amendment, exact versions of the set and of all that it depends on; items 1, 2 and 5 accepted 2026-12-31 for the first group, the rest Proposed): one version and one checksum for each crate of the set and for the 127 packages that they depend on, the features that Kexat asks for, three younger versions with their reasons, the rows of `libc` and `getrandom`, which the first group settles as `libc` 0.2.191 and `getrandom` 0.4.4, what an admission covers, and conditions for every build with the set; PRD OQ-183 stays open. Amended 2026-12-27 (see Amendment, what Kexat's code may call; accepted 2026-12-31 for the parts that the amendment on admission in groups names in its item 8, the rest Proposed): in 0.1 only `kexat-crypto`, `kexat-sys`, `kexat-backup` and the program `kexat` may name a package of the set, one function for each use; the list of items they may use, what the check of the build at M1 has to show, and seven rules for calls of `cpufeatures`, `subtle`, `zeroize`, `libc` and `rusqlite` that nothing else catches; no version and no allowlist entry changes, and the wider use of `zeroize`, an allowlist change for the maintainers to accept, is accepted 2026-12-31 for the accepted rows and stays proposed for the other rows. Amended 2026-12-27 (see the note on base32 text in the amendment on the TOTP seed record; Proposed): how an `otpauth` address is read. Amended 2026-12-30 (see Amendment, the AEAD of the value seal; accepted 2026-12-30, PRD PD-180): XChaCha20-Poly1305 with 24-byte nonces for the value seal, the K_val wrap and the inner slot D wrap; no package, version or feature changes. Amended 2026-12-30 (see Amendment, the clock range of a TOTP code; Proposed): every time from 1970 on that fits a u64 gives a code, and every other clock reading is refused with `clock_error`. Amended 2026-12-30 (see Amendment, the `libc` calls of the secret buffer; accepted 2026-12-30, in force since 2026-12-31): the eleven items of `libc` that `kexat-sys` may use for locked memory and against core dumps; no version, no feature and no allowlist entry changes. Amended 2026-12-30 (see Amendment, admission in groups; accepted 2026-12-31): the set is admitted in groups instead of all 140 packages at once; the first group holds the 23 packages that the vault needs, with `libc` 0.2.191 and with `hmac` for `hkdf` and the anchor MAC, which no longer waits for the TOTP amendments; `age`, `hpke`, `x25519-dalek`, `p256`, `ed25519-dalek` and `sha1` wait for later groups. Amended 2026-12-31 (see Amendment, limits of the secret buffer in plainer words; accepted 2026-12-31): six statements of the amendment on the `libc` calls are made more exact; no call is added. Amended 2026-12-31 (see Amendment, corrections before the secret buffer; accepted 2026-12-31): it says which notes on the calls are accepted, when a wipe does not run and that the Swift app needs its own rule on core dumps; no call, version or feature changes. Amended 2026-12-31 (see Amendment, a crate for tests only; accepted 2026-12-31): until `kexat-crypto` exists, the crate `kexat-known-answers` may name seven packages of the first group as dev-dependencies, to compare them with known answers; and it says how `Cargo.lock` is compared with the list of a group. Amended 2026-12-31 (see Amendment, what the known-answer test changes and puts together; accepted 2026-12-31): it says that the test changes the format byte in the associated data too, which refusals belong to the test, and what the test may put together; no package, feature or version changes. Amended 2026-12-30 (see Amendment, the `libc` items for opening a private file; accepted 2026-12-31 by the CTO session, PRD PD-112, PD-144): three more items of `libc` for `kexat-sys`; no version, no feature and no allowlist entry changes. Amended 2026-12-31 (see Amendment, three corrections to what the known-answer test may do; Proposed): the list of what the test may put together is the exception to the ban, nine published cases fail before the cipher, and the check of the HChaCha20 vector may flip one bit of the subkey; no package, feature or version changes. Amended 2026-12-31 (see Amendment, the `libc` items for the user id of a peer and for the clock; accepted by the CTO session, PRD PD-112, PD-144): `getpeereid` and `clock_gettime` for `kexat-sys`; no version, no feature and no allowlist entry changes. Amended 2026-12-31 (see Amendment, the item check and Kexat 0.0.1; accepted by the maintainers, PRD PD-186): merges of code for 0.0.1 do not wait for the check, its publication does.
 
 ## Date
 
@@ -919,6 +919,52 @@ The table is for `aarch64-apple-darwin`. "Key or secret" is the mark of item 6 o
 
 **Revisit conditions.** A new vector file that needs something else put together; the end of the crate (item 8 of that amendment).
 
+## Amendment (2026-12-30): the `libc` items for opening a private file
+
+**Status.**
+
+Accepted 2026-12-31 by the CTO session (PRD PD-112, PD-144); the ADR 0008 amendment of 2026-12-30 on access control lists says on what basis, and that the checks count only together with the ADR 0008 amendment of 2026-12-22, which is Proposed. It adds two rows to the list of the amendment of 2026-12-27. For `kexat-sys` that list is accepted (item 8 of the amendment on admission in groups). The lint levels that let `kexat-sys` hold `unsafe` code are in force (ADR 0047, amendment of 2026-12-31). It changes no version, no feature and no allowlist entry of `libc`.
+
+**Context and problem.**
+
+The core has to open the key file, `CURRENT` and their folders without following a link, and has to know that they belong to its own account (ADR 0008, amendments of 2026-12-22 and 2026-12-30; ADR 0016, amendment of 2026-12-30 on `CURRENT`). The Rust standard library offers a safe way to pass flags to an open call, but not the values of the flags, and it has no call for the own user id.
+
+**Options considered.**
+
+1. **Three items of `libc`, and the standard library for the rest.** Chosen.
+2. **Calls relative to an open folder (`openat`, `renameat`).** Rejected: they guard against another account that swaps a folder in the path. Only the core's account and root can do that here, and neither is stopped by it. The standard library has such calls only in an unstable form.
+3. **The numbers of the flags in Kexat's own code.** Rejected: they differ between macOS and Linux, and between two processors on Linux.
+
+**Decision.**
+
+These two rows join the list in item 2 of the amendment of 2026-12-27, under all of its rules.
+
+| Crate | Function | Items | Condition | What the function makes sure of |
+|---|---|---|---|---|
+| `kexat-sys` | Open a private file or folder | `libc::O_NOFOLLOW`, `O_NONBLOCK` | none | It opens read-only through the standard library with both flags. It makes the checks of ADR 0008 on the open descriptor, in their order, and gives back the open file, the check that failed or a read error. It reads nothing through a second look at the path. Only after a failed open does it ask the standard library what kind of entry the path names (`symlink_metadata`), to tell a refused entry from a read error (ADR 0016) without the error numbers of each system |
+| `kexat-sys` | Own account | `libc::geteuid` | none | It takes nothing and cannot fail. The result is only compared: with the owner of an open file, with the recorded user id of the core's account, or with the user id of the peer on a local socket |
+
+The read of an access control list is not in `libc`. `kexat-sys` declares `acl_get_fd_np` and `acl_free` of macOS itself, with the number of `ACL_TYPE_EXTENDED`, as ADR 0008 asks. Both are OS calls without a safe binding, which ADR 0044 ("Unsafe and FFI sites") puts into the one reviewed crate. The list in AGENTS.md section 7.1 names both this read and `geteuid` since the acceptance. The function that reads the list takes an open file. Its only callers are the function of the first row and the code that creates `vault.key`, `CURRENT.tmp` and `g<n>/`. The checks of the ADR 0036 amendment of 2026-12-22 on the install identity files and the folders above them have to read the entries of a list; they get their own row with that amendment.
+
+**Security and operational implications.**
+
+No threat of the threat model and no claim of SEC section 11 changes. `O_NOFOLLOW` looks at the last part of the path only, and only without a slash at its end. `data/` and `g<n>/` are checked on their own (ADR 0008); the install root and the folders above it are the subject of the ADR 0036 amendment of 2026-12-22 (Proposed).
+
+**Evidence.** Read on 2026-12-30.
+
+- VERIFIED (`libc` 0.2.191; 0.2.192 has the same items with the same values): `src/unix/mod.rs` :1182 (`geteuid`); for macOS `src/unix/bsd/mod.rs` :275 and :276 (the flags); for Linux the values differ between `x86_64` and `aarch64` (`src/unix/linux_like/linux/gnu/b64/`).
+- VERIFIED (Rust 1.100.1, `library/std/src`): a new file with a mode and without replacing one, `O_CLOEXEC` on every open, the facts of an open file from its descriptor, rename and flush are all in the standard library (`sys/fs/unix.rs` :1235, :1247, :1266-1278, :1884). `fs::Dir` is unstable (`fs.rs` :187).
+- VERIFIED (macOS `open(2)`, `xnu` main branch, and Linux `open(2)`): with `O_NOFOLLOW` the open fails when the last part of the path is a symbolic link.
+
+**Consequences and accepted compromises.**
+
+- On Linux there is no such access control list. A test there checks owner, mode and links only; with an exact mode of 0600 or 0700 a POSIX list gives no other account access, because its mask shows in the group bits (`acl(5)`).
+
+**Revisit conditions.**
+
+- The standard library gets a stable way to open relative to a folder, or to read an access control list.
+- A new version of `libc`.
+
 ## Amendment (2026-12-31): three corrections to what the known-answer test may do
 
 **Status of this amendment: Proposed** until the CTO session accepts it under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. It is read with the amendment of this date "what the known-answer test changes and puts together", called the earlier amendment here. No package, feature, version, allowlist entry or byte of a layout changes, and no claim of SEC section 11 changes. A cryptography decision is recorded for it before the merge.
@@ -938,3 +984,78 @@ The table is for `aarch64-apple-darwin`. "Key or secret" is the mark of item 6 o
 **Consequences and accepted compromises.** None beyond those of the earlier amendment.
 
 **Revisit conditions.** Those of the earlier amendment.
+
+## Amendment (2026-12-31): the `libc` items for the user id of a peer and for the clock
+
+**Status.**
+
+Accepted 2026-12-31 by the CTO session (PRD PD-112, PD-144). It adds two rows to the list of the amendment of 2026-12-27, whose part for `kexat-sys` is accepted. It changes no version, no feature and no allowlist entry of `libc`.
+
+**Context and problem.**
+
+Both ends of a local socket have to know the user id of the other end before the first byte (ADR 0044; ADR 0059, item 12). And the time limits on a socket have to go on while the Mac sleeps, so they are measured with the clock that AGENTS.md section 7.1 names, `mach_continuous_time`. An item of `libc` that is not on the list may not be called, and the items for both are missing.
+
+**Options considered.**
+
+1. **`getpeereid` of `libc`.** Chosen. It is the call that both records already name.
+2. **`UnixStream::peer_cred` of the standard library.** Rejected: it is not stable in the pinned toolchain.
+3. **`clock_gettime` of `libc` with `CLOCK_MONOTONIC_RAW`.** Chosen for the clock. On macOS it reads `mach_continuous_time` and gives the result in seconds and nanoseconds.
+4. **`mach_continuous_time` itself.** Rejected: `libc` does not declare it, so Kexat would have to write the declaration and the conversion of its unit by hand, for the same clock.
+5. **`Instant` of the standard library.** Rejected: on macOS it stands still while the Mac sleeps.
+6. **`CLOCK_MONOTONIC`.** Rejected: on macOS it is the wall clock minus the time of the start, not a clock of its own.
+
+**Security and operational implications.**
+
+The rows make a required check and a required clock possible and loosen nothing. The user id tells accounts apart, not programs: a peer that runs in the same account passes.
+
+**Evidence.**
+
+- VERIFIED 2026-12-31 (published package `libc` 0.2.191, SHA-256 as in the list of the first group): `src/unix/bsd/mod.rs` :627 declares `getpeereid` with a descriptor and two pointers, for the user id and the group id. The package declares it for no Linux target.
+- VERIFIED 2026-12-31 (Rust 1.100.1, `library/std/src/os/unix/net/stream.rs` :277): `peer_cred` carries the mark of an unstable feature.
+- VERIFIED earlier ([R1](../research/tech/R1-macos-isolation-ipc.md), F-14): on macOS the user id is the one from the time of the connection.
+
+- VERIFIED 2026-12-31 (the same package): `src/unix/bsd/apple/mod.rs` declares `clock_gettime` (:4674) and `CLOCK_MONOTONIC_RAW` (:2225), and no `mach_continuous_time`; `src/unix/linux_like/mod.rs` declares `clock_gettime` (:1918) and `CLOCK_BOOTTIME` (:439).
+- VERIFIED 2026-12-31 (Apple's open source `Libc`, commit `71bbe350ab79eef58113991d817ccc6165061a64`, `gen/clock_gettime.c` :115, :116 and :167): `CLOCK_MONOTONIC_RAW` reads `mach_continuous_time`. Lines 148 to 156 show the calculation behind `CLOCK_MONOTONIC`. That the released macOS is built from this source is UNVERIFIED. The way the clock goes on during sleep is not tested on a Mac yet either.
+
+**Decision.**
+
+These rows join the list in item 2 of the amendment of 2026-12-27, under all of its rules.
+
+| Crate | Function | Items | Condition | What the function makes sure of |
+|---|---|---|---|---|
+| `kexat-sys` | User id of the peer of a connected Unix socket | `libc::getpeereid`, `uid_t`, `gid_t` | macOS only | It borrows the connected stream, so the descriptor stays open during the call. It gives back the user id only when the call reports success, and otherwise an error. On every other system it always gives back an error. The caller closes the connection after an error or another user id than the one it expects |
+| `kexat-sys` | Time since a fixed point, for the clock interface | `libc::clock_gettime`, `timespec`; `CLOCK_MONOTONIC_RAW` on macOS, `CLOCK_BOOTTIME` on Linux | none | It passes a structure of its own and reads it only when the call reports success. A failed call, or a number that does not fit, is an error and never a time of zero. The caller ends the wait after an error. It is not the wall clock and serves no date |
+
+**Consequences and accepted compromises.**
+
+- The Linux tests cannot run the real check. They use the seam that stands for it, and the macOS job runs the call itself.
+
+**Revisit conditions.**
+
+- The standard library makes `peer_cred` stable, or gets a clock that goes on during sleep on macOS.
+- A new version of `libc`.
+
+## Amendment (2026-12-31): the item check and Kexat 0.0.1
+
+**Status.**
+
+Accepted 2026-12-31 by the maintainers (PRD PD-186): that code merges before a check of the build exists is theirs to decide. It covers Kexat 0.0.1 only (ADR 0059, amendment of 2026-12-31) and takes effect with the merge of the pull request that adds it.
+
+**Context and problem.**
+
+The amendment of 2026-12-27 on what Kexat's code may call says that the item check comes with the first product build, and that no code goes into a release without it. The check compares every call of a listed package with the list and is not written yet. Kexat 0.0.1 is the first build of product code, and it is published as a pre-release on GitHub. So the check is due before its publication by the text as it stands. With the first product build it would also have to be there before the code merges, and that would stop the work on 0.0.1.
+
+**Decision.**
+
+1. The check is no condition for a merge of code for 0.0.1.
+2. No build is published, and none reaches the owner, before the item check has passed on the code that it is built from. The sentence of 2026-12-27 on releases stays whole.
+3. The list and rules 1 to 7 bind this code from its first line. Until the check runs, Clippy and the review of each change look for calls outside the list, which is weaker and replaces nothing.
+4. A call that the check finds in merged code is corrected before the programs go out. The list is not widened to let it pass.
+
+**Security and operational implications.**
+
+A forbidden call can be on `main` for some days. No program with such a call is published or runs on a Mac of the owner.
+
+**Revisit conditions.**
+
+- The check cannot be ready in time for 0.0.1. Then 0.0.1 comes later, not without the check.
