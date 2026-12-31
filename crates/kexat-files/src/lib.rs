@@ -5,6 +5,8 @@
 #![forbid(unsafe_code)]
 
 mod api_key_payload;
+#[cfg(test)]
+mod damaged;
 mod generation;
 mod key_file;
 mod login_payload;
