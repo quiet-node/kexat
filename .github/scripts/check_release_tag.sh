@@ -36,6 +36,13 @@ item=$(gh api --paginate "repos/$repository/actions/runs/${BASH_REMATCH[1]}/jobs
   refuse "The jobs of the Harness workflow could not be read."
 [ "$item" = success ] || refuse "The Harness workflow has not made the item check of the workspace."
 
+# The item check reads the code with a nightly compiler, which has to be of the version that builds the release (ADR 0054).
+file() { gh api "repos/$repository/contents/$1?ref=$commit" --jq '.content | @base64d'; }
+nightly=$(file .github/item-check/nightly.txt) || refuse "The compiler of the item check could not be read."
+toolchain=$(file rust-toolchain.toml) || refuse "The compiler of the release could not be read."
+[[ $nightly =~ ^nightly-[0-9]{4}-[0-9]{2}-[0-9]{2}\ ([0-9]+\.[0-9]+)\.[0-9]+$ ]] || refuse "The compiler of the item check is not written as expected."
+[ "${BASH_REMATCH[1]}" = "$(sed -n 's/^channel = "\([0-9]*\.[0-9]*\)\.[0-9]*"$/\1/p' <<<"$toolchain")" ] || refuse "The item check and the release use different versions of the compiler."
+
 # Started by hand on main. Its last job is green only when each decoder had its full run.
 runs=$(gh api "repos/$repository/actions/workflows/damaged-input.yml/runs?head_sha=$commit&event=workflow_dispatch&branch=main" --jq '.workflow_runs[0] | "\(.head_sha) \(.conclusion)"') ||
   refuse "The runs with damaged input could not be read."
