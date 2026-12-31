@@ -655,11 +655,12 @@ The job `review-record` of `.github/workflows/harness.yml` is the review-record 
 - Below class S3, a missing decision on a change that may touch cryptography goes unnoticed when none was ever posted.
 - It does not see whether a review record was signed off, or whether a newer record answers the findings of an earlier one.
 
-So the confirmation by the CTO session before each merge stays (amendment "merges by the CTO session"), and it looks at each of these points:
+So the confirmation by the CTO session before each merge stays (amendment "merges by the CTO session"). It does not rely on the green result: just before the merge the CTO session reads the records on the pull request itself, and it checks each of these points:
 
+- the newest round is clean, no needed cryptography decision is missing, and the newest one has no open blocking finding, or a ruling that is valid under "Maintainer ruling" covers what is not clean; all of them name the head commit. A record that arrived after the last run of the job is caught here;
 - every round came from a `/keel:review` run, and each cryptography decision from a `crypto-review` session that it started;
-- where a file under `.github/workflows/` changes, no other job is named `required`, and the job `review-record` and `review-record-rerun.yml` are still there and unweakened;
-- no needed cryptography decision is missing;
+- the CTO session or a maintainer wrote each ruling to merge, the maintainers really gave the decision that it records, and a ruling on a sixth round meets the conditions of the amendment "at most six review rounds";
+- where a file under `.github/workflows/` changes, `harness.yml` has the only job named `required`; that job still runs always, needs every other job of that file, `review-record` included, and fails unless each of them succeeded; and the job `review-record` and `review-record-rerun.yml` are still there and unweakened;
 - a review record is signed off as the merge rule asks, and every blocking finding of an earlier record is shown as closed in the newest one or has a ruling of the maintainers.
 
 This adds no claim: there is no independent human review (ADR 0042, SEC 11.2).
@@ -672,7 +673,7 @@ This adds no claim: there is no independent human review (ADR 0042, SEC 11.2).
 - Amendment "M1 entry without the review-record check": its statements that the check does not exist. M1 entry does not change.
 - Amendment "merges by the CTO session", first revisit condition: it is met, and the confirmation stays, for the reason above.
 
-**Accepted compromise.** When the job cannot be started again, the required check keeps its last result, so a later round that is not clean, or a later review record with an open blocking finding, can leave it green. The confirmation before the merge covers this.
+**Accepted compromise.** When the job cannot be started again, the required check keeps its last result, so a later round that is not clean, or a later review record with an open blocking finding, can leave it green. The first point of the confirmation before the merge covers this.
 
 **Evidence.** The project has one GitHub account that opens pull requests and posts reviews: VERIFIED 2026-12-30 from the GitHub REST API (the last 60 merged pull requests have one author; the rounds and decisions of the last 30 were posted by the same login). With the earlier rule on the login the check could never pass. The maintainers' decision of 2026-12-30 was given in chat: UNVERIFIED in the repository, since the chat is not in it.
 
@@ -686,9 +687,9 @@ Accepted by the maintainers (2026-12-30, PRD PD-183); it takes effect when the p
 
 **Decision.**
 
-- **Limit.** Six review rounds are the most that a pull request gets. Every posted round counts, whatever its number in Keel's own series and also when a clean one came before it. The word of the CTO session for a further round (amendment "procedural rulings by the CTO session") reaches no further than the sixth.
+- **Limit.** Six review rounds are the most that a pull request gets. Every posted round counts, whatever its number in Keel's own series and also when a clean one came before it, except a round that "Rounds that do not count" below leaves out. The word of the CTO session for a further round (amendment "procedural rulings by the CTO session") reaches no further than the sixth that counts.
 - **Sixth round without a clean result.** Keel may end it `stopped` or `not_clean`; both are treated alike. For this case the maintainers have ruled in advance that the change may merge, provided that the CTO session has looked at each finding still open and finds the merge safe. It opens a ticket for every one of them. Its ruling comment follows the amendment "the review-record check" (`Covers: review round that is not clean`), names the head commit of that round and this decision, and lists the findings with their tickets.
-- **Otherwise.** Where the merge is not safe, or the CTO session is unsure, the maintainers decide how the pull request goes on. They also decide when the branch has to change after the sixth round, because the new head commit then has no round. If they allow one more round, the job reads it like any other.
+- **Otherwise.** Where the merge is not safe, or the CTO session is unsure, the maintainers decide how the pull request goes on. They also decide when the branch has to change after the sixth round, because the new head commit then has no round. A branch that only takes in `main` after a clean sixth round is not such a case: its next round does not count. If they allow one more round, the job reads it like any other.
 - **Cryptography.** The advance ruling never reaches a blocking finding that a cryptography review record holds open. That finding is for the maintainers to rule on, after any round.
 - **What stays.** Every other condition of the merge rule, the maintainer-approval cases included. When Keel ends an earlier round `stopped`, a merge still needs a ruling of the maintainers for that pull request.
 
