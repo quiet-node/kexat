@@ -11,7 +11,7 @@ For each seal input in `value-seal.json`, `kval-wrap.json` and `canary-item.json
 - `stored`: the format byte, the nonce, the ciphertext and the tag. A form of more than 1024 bytes is given by its `size` and its `sha256`.
 - `refused_changes`: how many changed inputs libsodium refused. The field of the same name at the top of the file says which changes these are.
 
-Every key, nonce and plaintext is made up. Several cases use one key with one nonce, so that they are easy to compare. A real seal draws a new random nonce each time (ADR 0013).
+Every key and nonce is made up, and so is every plaintext except that of the good canary. That one is the fixed payload that every vault has (ADR 0051). It is public and no secret. Several cases use one key with one nonce, so that they are easy to compare. A real seal draws a new random nonce each time (ADR 0013).
 
 `draft-xchacha-03.json` gives, in hexadecimal and as the draft prints them:
 
@@ -35,5 +35,7 @@ They are the work of one implementation. libsodium is checked with published vec
 ## How they were made
 
 The job `seal-check` of the harness workflow printed them on 2026-12-31, in run 52901411450 (job 163776920654) at commit `497e09ad58cda8b56b947fea75827a909a23acbb`. It used the Ubuntu package `libsodium23` 1.0.18-1ubuntu0.24.04.1 with the SHA-256 `74d6f8fbd65f7f71b6f4f4223bef5fb57c1c14cd4e9ce788ead2b88e8c3ee236`. It loaded the unpacked `libsodium.so.23.3.0` by its full path, after a check that this file has the SHA-256 `fe00408090ea084504d7cb0130af56a22554fe299034b864551b65a64ca8a7b5`. In that run the library first gave the published result of draft-irtf-cfrg-xchacha-03, appendix A.1, and passed the 306 tests of Wycheproof with a nonce of 24 bytes. The job was red, because this file did not exist yet.
+
+The entries of four later seal inputs come from the same job in run 52921181123 (job 163841527797) at commit `12c00633e4a299ca1a93fd68f2bca4376e4f9ffb`, with the same package and the same library file: the value of 1,300 bytes, the wrap with the greatest key epoch and the two canaries that are refused after they open. The job was red until they stood here, and it gave the earlier entries unchanged.
 
 A changed or new seal input in `Vectors/0.1/` needs new bytes here. They come from that job too.
