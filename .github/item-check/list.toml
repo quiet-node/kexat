@@ -173,13 +173,40 @@ items = [
     'type libc::unix::rlimit',
 ]
 
-# The user id of a peer and the clock: amendment of 2026-12-31. The fields of `timespec` have no row there yet.
+# The user id of a peer, and the clock below: amendment of 2026-12-31. The fields of `timespec` have no row there yet.
 [[use]]
 name = "user id of a peer"
 crate = "kexat_sys.lib"
 functions = ["kexat_sys::peer::peer_uid"]
 items = [
     'call libc::unix::bsd::getpeereid',
+]
+
+# Two rows of the amendment of 2026-12-30 on opening a private file.
+[[use]]
+name = "own account"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::peer::own_uid"]
+items = [
+    'call libc::unix::geteuid',
+]
+
+[[use]]
+name = "open a private file"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::private_file::open_private"]
+items = [
+    'constant libc::unix::bsd::O_NOFOLLOW',
+    'constant libc::unix::bsd::O_NONBLOCK',
+]
+
+# The one checked call that starts SQLite: ADR 0044, amendment of 2026-12-26. Its result is compared with a constant that has no row there yet.
+[[use]]
+name = "start of sqlite"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::sqlite::start_sqlite"]
+items = [
+    'call libsqlite3_sys::bindings::sqlite3_initialize',
 ]
 
 [[use]]
