@@ -39,15 +39,23 @@ fn present(value: &str) -> Option<&str> {
     (value != "-").then_some(value)
 }
 
+/// The number that a cell holds in decimal. `None` when it is below zero or over the largest `u64`.
+fn decimal(text: &str) -> Option<u64> {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    assert!(
+        !digits.is_empty() && digits.bytes().all(|digit| digit.is_ascii_digit()),
+        "not a number in decimal: {text}"
+    );
+    text.parse().ok()
+}
+
 fn write_list(writer: &mut Writer, list: &str) -> Result<(), EncodeError> {
-    let elements: Vec<&str> = match list {
+    let elements: Vec<u64> = match list {
         "[]" => vec![],
-        _ => list.split(',').collect(),
+        _ => list.split(',').map(|it| decimal(it).unwrap()).collect(),
     };
     writer.count(elements.len(), 4)?;
-    elements
-        .iter()
-        .try_for_each(|element| writer.u64(element.parse().unwrap()))
+    elements.iter().try_for_each(|it| writer.u64(*it))
 }
 
 /// Writes the values in their layout. `None` is a refusal: by the writer, or by the type of an
@@ -58,10 +66,10 @@ fn encode(layout: &str, values: &str) -> Option<Vec<u8>> {
     writer.array(LABEL).unwrap();
     let values: Vec<&str> = values.split(';').collect();
     match (layout, &values[..]) {
-        ("u64", [a]) => writer.u64(a.parse().ok()?),
+        ("u64", [a]) => writer.u64(decimal(a)?),
         ("u64, u64", [a, b]) => {
-            writer.u64(a.parse().ok()?).unwrap();
-            writer.u64(b.parse().ok()?)
+            writer.u64(decimal(a)?).unwrap();
+            writer.u64(decimal(b)?)
         }
         ("identifier", [a]) => writer.array::<16>(&unhex(a).try_into().ok()?),
         ("raw 32", [a]) => writer.array::<32>(&unhex(a).try_into().ok()?),
@@ -75,7 +83,7 @@ fn encode(layout: &str, values: &str) -> Option<Vec<u8>> {
             Ok(())
         }
         ("optional u64", [a]) => {
-            writer.optional(present(a), |writer, a| writer.u64(a.parse().unwrap()))
+            writer.optional(present(a), |writer, a| writer.u64(decimal(a).unwrap()))
         }
         ("ascending list 0 to 4 of u64", [a]) => write_list(&mut writer, a),
         ("optional ascending list 0 to 4 of u64", [a]) => writer.optional(present(a), write_list),
@@ -123,43 +131,85 @@ fn a_damaged_hexadecimal_cell_is_refused() {
 }
 
 #[test]
+fn a_damaged_number_cell_is_refused() {
+    for cell in ["", "-", "?", "+7", "1844674407370955161x"] {
+        let read = std::panic::catch_unwind(|| decimal(cell));
+        assert!(read.is_err(), "{cell}");
+    }
+}
+
+/// What a line of the file is about.
+#[derive(PartialEq)]
+enum Kind {
+    Accepted,
+    Refused,
+    LeftOut,
+}
+
+/// Checks one line. Of a line that is left out, only the bytes are read.
+fn check(line: &str) -> Kind {
+    let columns: Vec<&str> = line.split('\t').collect();
+    let [result, bytes, layout, values, case] = columns[..] else {
+        panic!("a line without five columns: {line}");
+    };
+    if case == "the label of this file" {
+        assert_eq!((unhex(bytes).as_slice(), values), (&LABEL[..], "?"));
+        return Kind::Accepted;
+    }
+    if OTHER_LAYOUTS.contains(&layout) || OTHER_REFUSALS.contains(&result) {
+        // To compare these bytes is the task of the crate that owns the rule. Here the cell only
+        // has to hold whole bytes.
+        assert!(bytes == "-" || !unhex(bytes).is_empty(), "{case}");
+        return Kind::LeftOut;
+    }
+    if result == "ok" {
+        assert_eq!(encode(layout, values), Some(unhex(bytes)), "{case}");
+        if let Some(read) = decode(layout, &unhex(bytes)) {
+            assert_eq!(read, Ok(values.to_owned()), "{case}");
+        }
+        return Kind::Accepted;
+    }
+    let read = match bytes {
+        "-" => None,
+        _ => decode(layout, &unhex(bytes)),
+    };
+    assert!(read.is_some() || values != "?", "nothing to check: {case}");
+    assert!(read.is_none_or(|read| read.is_err()), "{case}");
+    if values != "?" {
+        assert_eq!(encode(layout, values), None, "{case}");
+    }
+    Kind::Refused
+}
+
+fn lines() -> impl Iterator<Item = &'static str> {
+    VECTORS.lines().filter(|line| !line.starts_with('#'))
+}
+
+#[test]
 fn the_vectors_of_the_encoding_rules_hold() {
-    let (mut accepted, mut refused, mut left_out) = (0, 0, 0);
-    for line in VECTORS.lines().filter(|line| !line.starts_with('#')) {
-        let columns: Vec<&str> = line.split('\t').collect();
-        let [result, bytes, layout, values, case] = columns[..] else {
-            panic!("a line without five columns: {line}");
+    let kinds: Vec<Kind> = lines().map(check).collect();
+    let count = |kind| kinds.iter().filter(|it| **it == kind).count();
+    // A case that is lost or left out by mistake changes one of the numbers.
+    assert_eq!(count(Kind::Accepted), 21);
+    assert_eq!(count(Kind::Refused), 16);
+    assert_eq!(count(Kind::LeftOut), 24);
+}
+
+#[test]
+fn a_damaged_cell_fails_in_every_line() {
+    for line in lines() {
+        let cells: &[usize] = match check(line) {
+            Kind::LeftOut => &[1],
+            _ => &[1, 3],
         };
-        if case == "the label of this file" {
-            accepted += 1;
-            assert_eq!(unhex(bytes), LABEL);
-            continue;
-        }
-        if OTHER_LAYOUTS.contains(&layout) || OTHER_REFUSALS.contains(&result) {
-            left_out += 1;
-            // Another crate compares these bytes, but a damaged cell fails here too.
-            assert!(bytes == "-" || !unhex(bytes).is_empty(), "{case}");
-            continue;
-        }
-        if result == "ok" {
-            accepted += 1;
-            assert_eq!(encode(layout, values), Some(unhex(bytes)), "{case}");
-            if let Some(read) = decode(layout, &unhex(bytes)) {
-                assert_eq!(read, Ok(values.to_owned()), "{case}");
-            }
-        } else {
-            refused += 1;
-            let read = match bytes {
-                "-" => None,
-                _ => decode(layout, &unhex(bytes)),
-            };
-            assert!(read.is_some() || values != "?", "nothing to check: {case}");
-            assert!(read.is_none_or(|read| read.is_err()), "{case}");
-            if values != "?" {
-                assert_eq!(encode(layout, values), None, "{case}");
-            }
+        for cell in cells {
+            let mut columns: Vec<String> = line.split('\t').map(str::to_owned).collect();
+            columns[*cell].push('x');
+            let damaged = columns.join("\t");
+            assert!(
+                std::panic::catch_unwind(|| check(&damaged)).is_err(),
+                "{damaged}"
+            );
         }
     }
-    // A case that is lost or left out by mistake changes one of the numbers.
-    assert_eq!((accepted, refused, left_out), (21, 16, 24));
 }
