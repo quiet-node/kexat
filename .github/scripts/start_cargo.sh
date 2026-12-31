@@ -3,10 +3,15 @@
 #
 # Usage, in a CI job: start_cargo.sh COMMAND [ARGUMENT ...]
 #
-# The command gets the variables listed below and no other. Its Cargo home is a folder of this job. The script stops when Cargo would read a settings file from that home or from a folder above the current one. A settings file inside the checkout is the matter of check_allowlist.py.
+# The command gets the variables listed below and no other. Two of them have an input: CARGO_NET_OFFLINE, and KEXAT_CARGO_HOME, the name of the folder, for a step that needs a Cargo home of its own. Every Cargo home is a folder of this job. The script stops when Cargo would read a settings file from that home or from a folder above the current one. A settings file inside the checkout is the matter of check_allowlist.py.
 set -euo pipefail
 
-cargo_home=$RUNNER_TEMP/cargo-home
+if [ "${1:-}" = env ]; then
+  echo "::error::A command sets no variable of its own."
+  exit 1
+fi
+
+cargo_home=$RUNNER_TEMP/${KEXAT_CARGO_HOME:-cargo-home}
 places=("$cargo_home")
 folder=$PWD
 while [ "$folder" != / ]; do
@@ -41,5 +46,6 @@ exec env -i \
   RUSTUP_HOME="$HOME/.rustup" \
   RUSTUP_TOOLCHAIN="$toolchain" \
   CARGO_HOME="$cargo_home" \
+  CARGO="${programs[0]}/cargo" \
   CARGO_NET_OFFLINE="${CARGO_NET_OFFLINE:-false}" \
   "$@"

@@ -591,15 +591,13 @@ jobs:
       - name: Check every package
         run: |
           root=$PWD
-          cargo=$(rustup which cargo)
           start() { bash "$root/.github/scripts/start_cargo.sh" "$@"; }
-          # cargo-vet stops without the variable CARGO when it is started by its own name.
           mkdir "$RUNNER_TEMP/empty"
           cd "$RUNNER_TEMP/empty"
           for manifest in "$root/Cargo.toml" "$root/fuzz/Cargo.toml"; do
             if [ ! -e "$manifest" ]; then continue; fi
             start "$RUNNER_TEMP/tools/cargo-deny" --workspace --manifest-path "$manifest" --config "$root/deny.toml" --locked check -D index-failure
-            start env CARGO="$cargo" "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
+            start "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
           done
 
   # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS; a pull request of documents alone runs on Linux only. The first step holds the start conditions under which the product's own tests may run on a hosted machine (ADR 0059, amendment of 2026-12-30, item 1); the other macOS versions of 0.1 join before the first such test. No secret, no cache, and the read-only token of the workflow. Cargo builds and tests offline, so a package that is not in the repository fails the job instead of being fetched and run; the job downloads the pinned toolchain. For the comparison it also downloads the published packages, into a folder that no later step reads.
@@ -649,7 +647,7 @@ jobs:
         run: |
           published=$RUNNER_TEMP/published
           if [ -e fuzz/Cargo.toml ]; then set -- --sync fuzz/Cargo.toml; fi
-          CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh env CARGO_HOME="$published" cargo vendor --locked "$@" "$published/vendor" > "$published.log"
+          KEXAT_CARGO_HOME=published CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh cargo vendor --locked "$@" "$published/vendor" > "$published.log"
           if [ ! -e vendor ] && [ ! -e "$published/vendor" ]; then exit 0; fi # No package comes from outside.
           diff -r --no-dereference "$published/vendor" vendor
           for crate in "$published"/registry/cache/*/*.crate; do

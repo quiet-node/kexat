@@ -1,5 +1,6 @@
 """Tests of check_allowlist.py. Each case changes one thing in a repository that passes."""
 
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -21,7 +22,10 @@ def package(name, version, source=CRATES, checksum=SUM):
 
 
 def table(heading, *rows):
-    return f"## {heading}\n\n| Package | Version | SHA-256 | Key or secret | Reason | Declared licence |\n|---|---|---|---|---|---|\n" + "".join(f"| `{n}` | {v} | `{s}` | no | x | MIT |\n" for n, v, s in rows) + "\n"
+    more = ("Other licences in its files", "Brought in by") if heading == "Never built" else ()
+    head = ("Package", "Version", "SHA-256", "Key or secret", "Reason", "Declared licence", *more)
+    lines = [head, ["---"] * len(head), *((f"`{n}`", v, f"`{s}`", "no", "x", "MIT", *("x" for _ in more)) for n, v, s in rows)]
+    return f"## {heading}\n\n" + "".join(f"| {' | '.join(cells)} |\n" for cells in lines) + "\n"
 
 
 GOOD = {
@@ -41,17 +45,24 @@ GOOD = {
 
 
 class Allowlist(unittest.TestCase):
-    def problems(self, changes):
-        with tempfile.TemporaryDirectory() as folder:
-            files = {name: text for name, text in (GOOD | changes).items() if text is not None}
-            for name, text in files.items():
-                path = Path(folder, name)
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(text)
-            return ca.check(Path(folder), sorted(files))
+    def write(self, folder, changes):
+        """Write the files into the folder and return their names."""
+        files = {name: text for name, text in (GOOD | changes).items() if text is not None}
+        for name, text in files.items():
+            path = Path(folder, name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        return sorted(files)
 
-    def red(self, part, changes):
-        found = self.problems(changes)
+    def problems(self, changes, links=()):
+        with tempfile.TemporaryDirectory() as folder:
+            names = self.write(folder, changes)
+            for name, target in links:
+                Path(folder, name).symlink_to(target) if target else Path(folder, name).mkdir()
+            return ca.check(Path(folder), sorted([*names, *(name for name, _ in links)]))
+
+    def red(self, part, changes, links=()):
+        found = self.problems(changes, links)
         self.assertTrue(any(part in line for line in found), (part, found))
 
     def test_green(self):
@@ -95,16 +106,28 @@ class Allowlist(unittest.TestCase):
     def test_settings_and_toolchain_files(self):
         for name in ("fuzz/.cargo/config.toml", "fuzz/.CARGO/config.toml", ".cargo/config", ".Cargo/Config.toml", "crates/.cargo/CONFIG", "fuzz/rust-toolchain.toml", "rust-toolchain", "crates/Rust-Toolchain"):
             self.red(name, {name: ""})
-        for more in ('[build]\nrustc-wrapper = "x"\n', '[env]\nA = "1"\n', "include = 'x.toml'\n" + WAIT, '[source.other]\ndirectory = "x"\n', '[registry]\nglobal-min-publish-age = "0 days"\n'):
+        for more in ('[build]\nrustc-wrapper = "x"\n', '[env]\nA = "1"\n', "include = 'x.toml'\n" + WAIT, "paths = ['x']\n" + WAIT, '[source.other]\ndirectory = "x"\n', '[registry]\nglobal-min-publish-age = "0 days"\n'):
             self.red(".cargo/config.toml", {".cargo/config.toml": more if "registry" in more else WAIT + more})
         self.red(".cargo/config.toml", {".cargo/config.toml": WAIT + VENDOR.replace('"vendor"', '"other"')})
         for text in ('[toolchain]\npath = "x"\n', '[toolchain]\nchannel = "stable"\n', '[toolchain]\nchannel = "1.100.1"\npath = "x"\n', '[toolchain]\nchannel = "1.100.1"\n[other]\n'):
             self.red("rust-toolchain.toml", {"rust-toolchain.toml": text})
 
+    def test_a_link_or_a_submodule_is_no_file(self):
+        """A link brings in names that git does not list, here the settings file of an experiment. So does a submodule, which is one name to git and a folder on the disk."""
+        self.red("a.toml: it is no regular file", {}, [("a.toml", "Cargo.toml")])
+        self.red("crates/other: it is no regular file", {}, [("crates/other", None)])
+        self.red(".cargo: it is no regular file", {".cargo/config.toml": None}, [(".cargo", "experiments/x/.cargo")])
+        self.red("docs: it is no regular file", {}, [("docs", "third_party")])
+        self.red("vendor: it is no regular file", {name: None for name in GOOD if name.startswith("vendor/")}, [("vendor", "experiments")])
+        self.assertEqual(self.problems({}, [("experiments/link", "x")]), [])
+
     def test_manifests(self):
-        for key in ("patch.crates-io", "replace"):
-            self.red("Cargo.toml", {"Cargo.toml": GOOD["Cargo.toml"] + f"[{key}]\n"})
-            self.red("fuzz/Cargo.toml", {"fuzz/Cargo.toml": GOOD["fuzz/Cargo.toml"] + f"[{key}]\n"})
+        for name in ("Cargo.toml", "fuzz/Cargo.toml", "crates/kexat-types/Cargo.toml"):
+            for key in ("patch", "replace", "project", "cargo-features", "dev_dependencies"):
+                self.red(f"{name}: the key {key} is not one", {name: f"{key} = {{}}\n{GOOD[name]}"})
+        for name in ("fuzz/Cargo.toml", "crates/kexat-types/Cargo.toml"):
+            for key in ("workspace = '../experiments/x'", "links = 'x'", "metabuild = ['x']"):
+                self.red(f"{name}: the key {key.split()[0]} is not one", {name: GOOD[name].replace("[package]\n", f"[package]\n{key}\n")})
         self.red("third_party/a/Cargo.toml", {"third_party/a/Cargo.toml": "[workspace]\n"})
         self.red("crates/z/Cargo.lock", {"crates/z/Cargo.lock": ""})
         self.red("tools/cargo.toml", {"tools/cargo.toml": ""})
@@ -122,7 +145,7 @@ class Allowlist(unittest.TestCase):
                 self.problems({name: GOOD[name].replace('["crates/kexat-types"]', members)})
         self.red(f"{name}: it takes code from experiments/x", {name: GOOD[name] + 'default-members = ["experiments/x"]\n'})
         for path in ("../../experiments/x/a.rs", "src/../../a.rs", "/tmp/a.rs"):
-            for text in (f"[lib]\npath = '{path}'\n", *(f"[[{kind}]]\nname = 'a'\npath = '{path}'\n" for kind in ("bin", "test", "bench", "example")), f"[project]\nbuild = '{path}'\n"):
+            for text in (f"[lib]\npath = '{path}'\n", *(f"[[{kind}]]\nname = 'a'\npath = '{path}'\n" for kind in ("bin", "test", "bench", "example"))):
                 with self.subTest(text=text):
                     self.red(f"{own}: it takes code from {path}", {own: GOOD[own] + text})
             for build in (f"'{path}'", f"['build.rs', '{path}']"):
@@ -168,6 +191,43 @@ class Allowlist(unittest.TestCase):
         with self.assertRaises(ca.CheckError):
             self.build("a v1.0.0\n", {"Cargo.lock": hidden})
 
+    def test_a_value_of_the_wrong_kind_stops_the_check(self):
+        """The error names the file."""
+        member = "crates/kexat-types/Cargo.toml"
+        cases = {
+            "Cargo.toml": ("workspace = 1", "[workspace]\nmembers = 'x'", "[workspace]\nmembers = [1]", GOOD["Cargo.toml"] + "default-members = [1]", GOOD["Cargo.toml"] + "dependencies = 1"),
+            member: ("package = 1", "[package]\nname = 1", *(GOOD[member] + text for text in ("[target]\nx = 1", "[target.x]\ndependencies = 1", "[dependencies.a]\npath = 1", "[lib]\npath = 1", "[[lib]]", "[bin]", "[[bin]]\npath = 1"))),
+            "Cargo.lock": ("package = 1", "package = [1]", *(f"[[package]]\n{key} = []" for key in ("name", "version", "source", "checksum"))),
+            "rust-toolchain.toml": ("toolchain = 1",),
+            "vendor/zeroize/Cargo.toml": ("package = 1",),
+        }
+        for name, texts in cases.items():
+            for text in texts:
+                with self.subTest(name=name, text=text), self.assertRaisesRegex(ca.CheckError, f"^{name}: "):
+                    self.problems({name: text})
+
+    def run_script(self, folder, *arguments, tree=""):
+        result = subprocess.run([sys.executable, "-I", ca.__file__, *arguments], cwd=folder, input=tree, capture_output=True, text=True, timeout=60)
+        return result.returncode, result.stdout
+
+    def test_the_exit_code(self):
+        """The script runs as in CI: on what git tracks, and with the output of `cargo tree` on standard input."""
+        with tempfile.TemporaryDirectory() as folder:
+            self.write(folder, {})
+            for command in (("init", "-q"), ("add", "-A")):
+                subprocess.run(["git", *command], cwd=folder, check=True, timeout=60)
+            passed = (0, "Allowlist check passed.\n")
+            self.assertEqual(self.run_script(folder), passed)
+            self.assertEqual(self.run_script(folder, "build", tree="zeroize v1.8.1\n"), passed)
+            self.assertEqual(self.run_script(folder, "build", tree="wasm-x v0.1.0\n"), (1, '::error::"wasm-x 0.1.0: it is never to be built, and this build needs it"\n'))
+            for arguments, tree, error in ((["build"], "", "cargo tree printed nothing"), (["build"], "a v1.0.0\n" * (ca.CAP_BYTES // 9 + 1), "the output of cargo tree is larger than"), (["other"], "", "usage: ")):
+                code, output = self.run_script(folder, *arguments, tree=tree)
+                self.assertEqual((code, output[:len(error) + 10]), (2, f'::error::"{error}'))
+            Path(folder, "Cargo.lock").write_text(GOOD["Cargo.lock"] + package("syn", "2.0.1"))
+            self.assertEqual(self.run_script(folder), (1, '::error::"Cargo.lock: syn 2.0.1 is on no list with this source and checksum"\n'))
+            Path(folder, "Cargo.toml").write_text("workspace = 1")
+            self.assertEqual(self.run_script(folder), (2, '::error::"Cargo.toml: workspace holds a value of the wrong kind"\n'))
+
     def test_licences_of_packages_that_few_builds_bring_in(self):
         base = GOOD["crates/kexat-types/Cargo.toml"]
         for section in ("dev-dependencies", "target.'cfg(fuzzing)'.dependencies"):
@@ -210,14 +270,19 @@ class Allowlist(unittest.TestCase):
                         found = self.build("a v1.0.0\n", {lock: GOOD[lock] + other})
                         self.assertEqual(len(found), 1)
                         self.assertIn(f"{lock}: {name} ", found[0])
-        never = {"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("| `wasm-x` | 0.1.0 |", f"| `sqlcipher-src` | 422.0.0 | `{SUM}` | no | x | MIT |\n| `wasm-x` | 0.1.0 |")}
+        never = {"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("| `wasm-x` | 0.1.0 |", f"| `sqlcipher-src` | 422.0.0 | `{SUM}` | no | x | MIT | x | x |\n| `wasm-x` | 0.1.0 |")}
         self.assertEqual(self.build("a v1.0.0\n", never | {"Cargo.lock": GOOD["Cargo.lock"] + package("sqlcipher-src", "422.0.0")}), [])
         self.assertEqual(len(self.build("a v1.0.0\n", never | {"Cargo.lock": GOOD["Cargo.lock"] + package("sqlcipher-src", "422.0.0", checksum="b" * 64)})), 1)
 
     def test_lists(self):
-        self.red("zeroize 1.8.1: it is in the tables Product and Never built, or", {"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("wasm-x` | 0.1.0", "zeroize` | 1.8.1")})
+        name, row = "third_party/ALLOWLIST.md", f"| `zeroize` | 1.8.1 | `{SUM}` | no | x | MIT |\n"
+        self.red("zeroize 1.8.1: it is in the tables Product and Never built, or Test only", {name: GOOD[name].replace("wasm-x` | 0.1.0", "zeroize` | 1.8.1")})
+        self.red("libfuzzer-sys 0.4.10: it is in the tables", {name: GOOD[name].replace("wasm-x` | 0.1.0", "libfuzzer-sys` | 0.4.10")})
+        for other in (row.replace("1.8.1", "^1.8"), row.replace("aaaa", "", 1), row.replace("no", ""), row.replace("no", "maybe"), row.replace("| x |", "|  |"), row.replace("| MIT |", "|"), row.replace("| MIT |", "| MIT | x |"), row + row.replace(SUM, "b" * 64)):
+            with self.subTest(row=other), self.assertRaises(ca.CheckError):
+                self.problems({name: GOOD[name].replace(row, other, 1)})
         with self.assertRaises(ca.CheckError):
-            self.problems({"third_party/ALLOWLIST.md": GOOD["third_party/ALLOWLIST.md"].replace("| 1.8.1 |", "| ^1.8 |")})
+            self.problems({name: GOOD[name].replace("| MIT | x | x |", "| MIT |")})
 
 
 if __name__ == "__main__":

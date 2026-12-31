@@ -1,5 +1,6 @@
 """Tests of start_cargo.sh."""
 
+import itertools
 import os
 import subprocess
 import tempfile
@@ -37,20 +38,31 @@ class StartCargo(unittest.TestCase):
         self.assertEqual(dict(line.split("=", 1) for line in result.stdout.splitlines()), {
             "PATH": f"{self.programs}:/usr/bin:/bin", "HOME": str(self.top), "RUSTUP_HOME": f"{self.top}/.rustup",
             "RUSTUP_TOOLCHAIN": "1.100.1", "CARGO_HOME": f"{self.top}/temp/cargo-home", "CARGO_NET_OFFLINE": "true",
+            "CARGO": f"{self.programs}/cargo",
         }, result.stderr)
         self.assertIn("CARGO_NET_OFFLINE=false\n", self.start("/usr/bin/env").stdout)
+        self.assertIn(f"CARGO_HOME={self.top}/temp/other\n", self.start("/usr/bin/env", KEXAT_CARGO_HOME="other").stdout)
+
+    def test_a_command_that_sets_a_variable_stops_it(self):
+        result = self.start("env", "CARGO_HOME=/x", "cargo")
+        self.assertEqual((result.returncode, result.stdout), (1, "::error::A command sets no variable of its own.\n"))
 
     def test_a_settings_file_above_the_checkout_or_in_the_cargo_home_stops_it(self):
         own = self.checkout / ".cargo" / "config.toml"
         own.parent.mkdir()
         own.write_text("")
         self.assertEqual(self.start("true").returncode, 0)
-        for path in ("work/.cargo/config.toml", "work/.cargo/config", ".cargo/config.toml", "temp/cargo-home/config.toml", "temp/cargo-home/config"):
-            with self.subTest(path):
+        homes = {"temp/cargo-home/": {}, "temp/other/": {"KEXAT_CARGO_HOME": "other"}}
+        cases = [(folder + name, variables) for folder, variables in ({"work/.cargo/": {}, ".cargo/": {}} | homes).items() for name in ("config", "config.toml")]
+        for (path, variables), link in itertools.product(cases, (True, False)):
+            with self.subTest(path, link=link):
                 file = self.top / path
                 file.parent.mkdir(parents=True, exist_ok=True)
-                file.symlink_to("nowhere")
-                result = self.start("echo", "started")
+                if link:
+                    file.symlink_to("nowhere")
+                else:
+                    file.write_text("")
+                result = self.start("echo", "started", **variables)
                 self.assertEqual((result.returncode, result.stdout), (1, f"::error::Cargo settings file outside the checkout: {file}\n"))
                 file.unlink()
 

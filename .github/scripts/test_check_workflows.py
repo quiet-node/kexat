@@ -225,15 +225,13 @@ PACKAGES_JOB = """\
       - name: Check every package
         run: |
           root=$PWD
-          cargo=$(rustup which cargo)
           start() { bash "$root/.github/scripts/start_cargo.sh" "$@"; }
-          # cargo-vet stops without the variable CARGO when it is started by its own name.
           mkdir "$RUNNER_TEMP/empty"
           cd "$RUNNER_TEMP/empty"
           for manifest in "$root/Cargo.toml" "$root/fuzz/Cargo.toml"; do
             if [ ! -e "$manifest" ]; then continue; fi
             start "$RUNNER_TEMP/tools/cargo-deny" --workspace --manifest-path "$manifest" --config "$root/deny.toml" --locked check -D index-failure
-            start env CARGO="$cargo" "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
+            start "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
           done"""
 RUST_JOB = """\
     needs: [range, packages]
@@ -281,7 +279,7 @@ RUST_JOB = """\
         run: |
           published=$RUNNER_TEMP/published
           if [ -e fuzz/Cargo.toml ]; then set -- --sync fuzz/Cargo.toml; fi
-          CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh env CARGO_HOME="$published" cargo vendor --locked "$@" "$published/vendor" > "$published.log"
+          KEXAT_CARGO_HOME=published CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh cargo vendor --locked "$@" "$published/vendor" > "$published.log"
           if [ ! -e vendor ] && [ ! -e "$published/vendor" ]; then exit 0; fi # No package comes from outside.
           diff -r --no-dereference "$published/vendor" vendor
           for crate in "$published"/registry/cache/*/*.crate; do
