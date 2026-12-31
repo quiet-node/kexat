@@ -99,10 +99,14 @@ class Store:
 
 
 def clear(path):
-    """Removes what a killed `setup` left. A link goes, and never what it leads to."""
+    """Removes the folder that a killed `setup` left, and nothing else."""
     if os.path.islink(path):
-        if FAULT != "setup writes through a link":
+        if FAULT == "setup removes a link":
             os.unlink(path)
+        elif FAULT != "setup writes through a link":
+            if FAULT == "a refused setup makes data":
+                os.mkdir(DATA)
+            raise Refused("data.new is no folder", 18)
     elif os.path.isdir(path):
         import shutil
 
@@ -523,6 +527,8 @@ FAULTS = [
     ("data.new stays", (SETUP,), "left data.new behind"),
     ("left data.new stops setup", (SETUP, trial.setup_clears_what_a_killed_one_left), "`setup` ended with 1"),
     ("setup writes through a link", (SETUP, trial.setup_never_writes_through_a_link), "wrote through a link"),
+    ("setup removes a link", (SETUP, trial.setup_never_writes_through_a_link), "ended with 0, not 18"),
+    ("a refused setup makes data", (SETUP, trial.setup_never_writes_through_a_link), "a refused `setup` made `data`"),
     ("1 instead of 17", (SETUP, trial.setups_at_the_same_time_make_one_vault), "ended with 1, not 17"),
     ("two setups at once succeed", (SETUP, trial.setups_at_the_same_time_make_one_vault), "succeeded"),
     (

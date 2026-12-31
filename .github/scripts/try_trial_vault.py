@@ -778,7 +778,9 @@ def setup_clears_what_a_killed_one_left(vault):
 
 
 def setup_never_writes_through_a_link(vault):
-    """A link named `data.new` leads elsewhere. `setup` may remove the link, or refuse it like a file of another."""
+    """A link named `data.new` stops `setup`, and once it is gone `setup` works."""
+    # `setup` clears only a folder with that name that holds nothing but its own files (ADR 0060,
+    # amendment of 2026-12-31, item 4). A link is no such folder, so this is a storage error (SA 4.12).
     vault.stop()
     other = Vault(vault.kexat, vault.kexatd, tempfile.mkdtemp(prefix="o", dir=vault.home))
     target = other.home / "elsewhere"
@@ -786,16 +788,18 @@ def setup_never_writes_through_a_link(vault):
     (target / "note").write_text("made-up")
     other.folder.mkdir()
     other.folder.chmod(0o700)
-    (other.folder / "data.new").symlink_to(target)
+    link = other.folder / "data.new"
+    link.symlink_to(target)
     before = target.stat().st_mode, contents(target)
     code, _, _ = other.run("setup")
     expect((target.stat().st_mode, contents(target)) == before, "`setup` wrote through a link named data.new")
-    expect(code in (0, STORAGE_ERROR), "`setup` with a link named data.new ended with {}".format(code))
-    if code == 0:
-        no_unfinished_vault(other)
-        expect(not other.data.is_symlink(), "`setup` made `data` a link")
-    else:
-        expect(not os.path.lexists(other.data), "a refused `setup` made `data`")
+    expect(code == STORAGE_ERROR, "`setup` with a link named data.new ended with {}, not {}".format(code, STORAGE_ERROR))
+    expect(not os.path.lexists(other.data), "a refused `setup` made `data`")
+    link.unlink()
+    other.ok("setup")
+    no_unfinished_vault(other)
+    other.add(new_login("after a link"))
+    other.check()
     other.run("stop")
     other.wait_for_end()
     shutil.rmtree(other.home)
