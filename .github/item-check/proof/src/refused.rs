@@ -590,3 +590,28 @@ mod database_binds_hidden_c_string {
 mod database_binds_c_str {
     pub fn f(c: &rusqlite::Connection) -> bool { c.execute("x", [c"a"]).is_ok() }
 }
+
+// locked memory | constant libc.*MAP_SHARED
+mod memory_that_is_shared {
+    pub fn f() -> i32 { libc::MAP_SHARED | libc::MAP_ANON }
+}
+
+// locked memory | call libc.*munlock
+mod memory_unlocked {
+    pub fn f(start: *mut core::ffi::c_void, size: usize) { unsafe { libc::munlock(start, size); } }
+}
+
+// no core dump | constant libc.*RLIMIT_NOFILE
+mod limit_of_another_kind {
+    pub fn f(limit: &libc::rlimit) -> i32 { unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, limit) } }
+}
+
+// user id of a peer | call libc.*getuid
+mod user_id_of_this_process {
+    pub fn f() -> u32 { unsafe { libc::getuid() } }
+}
+
+// clock | constant libc.*CLOCK_REALTIME
+mod wall_clock {
+    pub fn f(time: &mut libc::timespec) { unsafe { libc::clock_gettime(libc::CLOCK_REALTIME, time); } }
+}
