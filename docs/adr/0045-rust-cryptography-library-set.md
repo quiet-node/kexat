@@ -1083,7 +1083,7 @@ A forbidden call can be on `main` for some days. No program with such a call is 
    - The start of a closure or of a function that was given as a value. The body of a closure is read like any other, and a function of a package counts where the source names it.
 
    A further form enters by an amendment of this ADR, as a new row does. A change that only brings the check back to this list needs none.
-5. **What no row can allow.** A listed type in a public signature or behind a public type alias, a public re-export of a listed item (`pub use`, one with `*` or `pub extern crate`), a file taken in with `include!`, assembler code, and a use that the tool cannot name.
+5. **What no row can allow.** A listed type or trait in a public signature, in the bounds of a public item or behind a public type alias, a public re-export of a listed item (`pub use`, one with `*` or `pub extern crate`), a file taken in with `include!`, assembler code, and a use that the tool cannot name.
 6. **Two builds of one library.** Cargo merges the features of all that it builds together. So the check reads each package of the workspace alone, with its libraries, as the release builds its programs. It refuses a package that holds a program and has features of its own, and a crate of Kexat that has the name of another crate.
 7. **When it runs.** A release needs a green run on the same commit that it is built from, and an earlier run does not stand in for it. For a tag that is the run on `main` for the tagged commit, with the check and the file as that commit has them. Each job also reads the proof programs, and it is red when one of them is not judged as it should be.
 
