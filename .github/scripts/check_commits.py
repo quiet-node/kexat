@@ -54,8 +54,9 @@ IDENT_LINE = re.compile(rb"(author|committer) (.*) <([^<>\n]*)> [0-9]+ [+-][0-9]
 TRAILER = re.compile(r"([A-Za-z0-9][A-Za-z0-9-]*): (\S.*)")
 SIGN_OFF_VALUE = re.compile(r"(.+) <([^<>]+)>")
 TOOL_MARKS = ("noreply@anthropic.com", chr(0x1F916))
-ATTRIBUTION_LINE = re.compile(r"[\W_]*generated[\s-]+(?:with|by)\b", re.IGNORECASE)
-ATTRIBUTION_WORDS = re.compile(r"generated[\s-]+(?:with|by)\b|co-authored-by", re.IGNORECASE)
+GENERATED = r"generated[\W_]+(?:with|by)(?![^\W_])"
+ATTRIBUTION_LINE = re.compile(r"[\W_]*" + GENERATED, re.IGNORECASE)
+ATTRIBUTION_WORDS = re.compile(GENERATED + r"|co[\W_]+authored[\W_]+by", re.IGNORECASE)
 
 
 class CheckError(Exception):
