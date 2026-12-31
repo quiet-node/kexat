@@ -130,11 +130,11 @@
  "not_made": [
   {
    "name": "ciphertext and tag of the wrap",
-   "reason": "This program has no cipher. `../known-answers/seals.json` has the stored bytes, which libsodium makes from the inputs above (ADR 0042, amendment of 2026-12-30, item 4)."
+   "reason": "This program has no cipher. `../known-answers/seals.json` has the stored bytes, which libsodium makes from the inputs above (ADR 0042, amendment of 2026-12-30, item 4). For a stored form of more than 1024 bytes it has the size and the SHA-256."
   },
   {
    "name": "a changed vault id, epoch, nonce, ciphertext or tag",
-   "reason": "This program has no cipher. The run that made `../known-answers/seals.json` changed the key, the associated data with its identifiers and epoch, and the stored bytes. libsodium refused each change, and `refused_changes` counts them. In a stored form of more than 1024 bytes only the first and the last byte of the ciphertext were changed."
+   "reason": "This program has no cipher. The run that made `../known-answers/seals.json` changed each byte of the key and of the associated data, and the stored bytes. libsodium refused each change, and `refused_changes` counts them. In a stored form of more than 1024 bytes only the first and the last byte of the ciphertext were changed."
   }
  ]
 }
