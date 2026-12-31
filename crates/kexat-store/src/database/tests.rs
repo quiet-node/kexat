@@ -260,15 +260,15 @@ fn only_the_exact_answer_passes_the_guard() {
 #[test]
 fn every_setting_holds_on_an_open_database() {
     let place = Place::new("settings");
-    let database = place.create();
+    let database = place.create().0.into_inner().unwrap();
     for (_, ask, answer) in SETTINGS {
-        assert_eq!(answers(&database.0, ask, answer), Ok(true), "{ask}");
+        assert_eq!(answers(&database, ask, answer), Ok(true), "{ask}");
     }
     for (switch, on) in SWITCHES {
-        assert_eq!(database.0.db_config(switch), Ok(on));
+        assert_eq!(database.db_config(switch), Ok(on));
     }
     let no_checkpoint = DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE;
-    assert_eq!(database.0.db_config(no_checkpoint), Ok(false));
+    assert_eq!(database.db_config(no_checkpoint), Ok(false));
 }
 
 #[test]
