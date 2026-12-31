@@ -965,9 +965,20 @@ fn time_of_repeated_columns() {
     };
     let times: usize = times.parse().unwrap();
     let repeat = |inner: String| format!("max({})", vec![inner; times].join(", "));
+    // SQLite computes the last column once for each row of the table.
+    let rows = env::var("KEXAT_TEST_ROWS").unwrap();
+    let filled = format!(
+        "WITH RECURSIVE n (x) AS (VALUES (1) UNION ALL SELECT x + 1 FROM n WHERE x < {rows})
+        INSERT INTO other SELECT x FROM n;
+        UPDATE sqlite_schema"
+    );
+    let sql = chain(16, 2, &repeat).replace("UPDATE sqlite_schema", &filled);
     let began = std::time::Instant::now();
-    let refused = open_changed(&chain(16, 2, &repeat)).err();
-    println!("repeated {times}: {refused:?} after {:?}", began.elapsed());
+    let refused = open_changed(&sql).err();
+    println!(
+        "repeated {times}, {rows} rows: {refused:?} after {:?}",
+        began.elapsed()
+    );
 }
 
 #[test]

@@ -1,0 +1,3 @@
+# Each test that uses crates/damaged_input.rs, with the smallest number of cases of a long run: about a tenth of what an hour reaches on GitHub.
+tables::tests::damaged::damaged_input_file 200000
+tables::tests::damaged::damaged_input_rows 10000
