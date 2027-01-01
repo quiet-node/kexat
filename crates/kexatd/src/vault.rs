@@ -144,7 +144,7 @@ impl Vault {
                 Err(CreateError::StorageError)
             }
             // This came after the open, which checks every page, or it is a login with a wrong seal. A
-            // new open does not read the logins, so it would not see the second one.
+            // new open opens no seal of a login, so it would not see the second one.
             Err(error) => {
                 *self = Self::refused(error);
                 Err(CreateError::VaultLocked)
