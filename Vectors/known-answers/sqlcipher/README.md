@@ -54,10 +54,16 @@ The four tests run in CI with all others. The way from Kexat to the other build 
 
 ## Make it again
 
-On Ubuntu 24.04, amd64:
+Do not simply repeat this. ADR 0054 (amendment "a second SQLCipher for the known-answer file") admits the two packages for one run, and that run is done. It could be repeated only if it had failed for a technical reason, so any new run needs a new decision of the maintainers first. Without another place in that decision, it happens only as the first one did:
+
+- on GitHub-hosted machines, with the packages only on `ubuntu-24.04`, and never on the Mac of a person;
+- by a workflow on a branch of its own, which is never merged;
+- with made-up data only.
+
+The step that makes the file is then:
 
 ```bash
 bash Vectors/known-answers/sqlcipher/other_build.sh make new.db
 ```
 
-The salt and the initialization vectors are random, so a new file has other bytes and another SHA-256. Its rows, layout and settings are the same. To try the other way again, `.github/workflows/known-answer.yml` at the commit above has the test that writes the database.
+The salt and the initialization vectors are random, so a new file has other bytes and another SHA-256. Its rows, layout and settings are the same. For the other direction, `.github/workflows/known-answer.yml` at the commit above has the test that writes the database.
