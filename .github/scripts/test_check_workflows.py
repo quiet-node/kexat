@@ -388,12 +388,6 @@ PROGRAMS_JOB = (
     .split("      # Cargo merges the features")[0]
     .replace("Take the scripts of this job as the base commit has them", "Take the scripts of this job, from the base commit where it has them")
     .replace("check_allowlist.py check_fetched.py log_text.py", "check_allowlist.py check_deps.py check_fetched.py check_programs.py check_sqlcipher_build.py log_text.py")
-    .replace("""\
-# First introduction.
-""", """\
-# First introduction.
-            if [ "$name" = start_cargo.sh ] && ! git cat-file blob "$from:.github/scripts/$name" | grep CC_ENABLE_DEBUG_OUTPUT=1 > /dev/null; then from=$HEAD; fi
-""")
     + """\
       # The graph of each program alone and without its tests, as the next step builds it.
       - name: Compare what each program is built from with the list of packages
@@ -429,15 +423,45 @@ PROGRAMS_JOB = (
       - name: Compare the build of SQLCipher with its record
         if: runner.os == 'macOS'
         run: python3 -I "$RUNNER_TEMP/scripts/check_sqlcipher_build.py" "$RUNNER_TEMP/build.txt" "$RUNNER_TEMP/cargo-home" "$(rustc --print sysroot)"
-      # It builds both programs again, in the folder `target`, which holds SQLCipher already. It is the last check: every step behind it runs code of the pull request as a matter of course, which could change the scripts or the variables of the steps after it.
+      # These are the files that Kexat gives out: this `kexatd` is the one whose build the step above compared, and the check behind this step builds another. Nothing here runs code of the pull request.
+      - name: Sign and pack the two programs
+        if: runner.os == 'macOS'
+        run: |
+          cp target/release/kexatd "$RUNNER_TEMP/kexat/release/"
+          codesign --force --sign - --options runtime "$RUNNER_TEMP/kexat/release/kexat" "$RUNNER_TEMP/kexat/release/kexatd"
+          archive=kexat-$(sed -n 's/^VERSION=//p' install.sh)-aarch64-apple-darwin.tar.gz
+          mkdir "$RUNNER_TEMP/archive"
+          cd "$RUNNER_TEMP/archive"
+          tar -czf "$archive" -C "$RUNNER_TEMP/kexat/release" kexat kexatd
+          shasum -a 256 "$archive" | tee "$archive.sha256"
+      # It builds both programs again, in the folder `target`, which holds SQLCipher already. It is the last check. The next step hands on the archive, and every step behind that one runs code of the pull request as a matter of course, which could change the archive, the scripts or the variables of the steps after it.
       - name: Refuse a program that holds SQLCipher or test code it may not hold
         if: runner.os == 'macOS'
-        run: python3 -I "$RUNNER_TEMP/scripts/check_programs.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+        run: |
+          python3 -I "$RUNNER_TEMP/scripts/check_programs.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+          # The same rules for the two files in the archive, which come from other builds.
+          mkdir "$RUNNER_TEMP/packed"
+          tar -xzf "$RUNNER_TEMP/archive/"*.tar.gz -C "$RUNNER_TEMP/packed"
+          python3 -I - "$RUNNER_TEMP" <<'END'
+          import sys
+          sys.path.append(sys.argv[1] + "/scripts")
+          from check_programs import check_program
+          sys.exit("\\n".join(line for name in ("kexat", "kexatd") for line in check_program(name, f"{sys.argv[1]}/packed/{name}")) or None)
+          END
+      # For the job `install` and, from a run on main, for the release workflow, which takes it only when the whole run has succeeded. A job that is repeated replaces the archive of the attempt before.
+      - name: Hand on the archive
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs
+          path: ${{ runner.temp }}/archive
+          if-no-files-found: error
+          overwrite: true
+          retention-days: ${{ github.event_name == 'push' && 7 || 1 }}
       # `kexatd` reads the compile options of its SQLCipher whenever it opens the vault, and refuses one that is missing or forbidden (ADR 0013, amendment of 2026-12-24, item 5). The vault is empty, and the last line fails when no `kexatd` runs. Every Mac has the folder `Application Support`, so Kexat does not make it.
       - name: Make a vault with the two release programs
         if: runner.os == 'macOS'
         run: |
-          cp target/release/kexatd "$RUNNER_TEMP/kexat/release/"
           mkdir -p "$RUNNER_TEMP/home/Library/Application Support"
           env -i HOME="$RUNNER_TEMP/home" "$RUNNER_TEMP/kexat/release/kexat" setup
           pkill -x kexatd
@@ -514,6 +538,113 @@ CHECKS = (
     ("Check that every entry is a regular file", "check_file_modes.py", '"$HEAD"'),
 )
 # The checkout and the Python assert have no condition: every check reads the checkout, and its condition reads the assert's outcome.
+INSTALL_JOB = """\
+    needs: [range, programs]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '["ubuntu-24.04"]' || '["macos-15","xcode-27"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@PIN
+        with:
+          persist-credentials: false
+      - name: Take the archive of the job programs
+        if: runner.os == 'macOS'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: ${{ runner.temp }}/archive
+      - name: Install with install.sh and set up a vault
+        if: runner.os == 'macOS'
+        run: |
+          cd "$RUNNER_TEMP"
+          release=www/quiet-node/kexat/releases/download/$(sed -n 's/^VERSION=//p' "$GITHUB_WORKSPACE/install.sh")
+          mkdir -p curl "$release"
+          mv archive/* "$release"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=github.com -addext subjectAltName=DNS:github.com -keyout key.pem -out cert.pem
+          python3 -I -m http.server 8443 --bind 127.0.0.1 --directory www --tls-cert cert.pem --tls-key key.pem &
+          trap 'kill %1' EXIT
+          printf 'connect-to = "github.com:443:127.0.0.1:8443"\\ncacert = "%s"\\nretry = 5\\nretry-connrefused\\n' "$RUNNER_TEMP/cert.pem" > curl/.curlrc
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          SHELL=/bin/zsh CURL_HOME=$RUNNER_TEMP/curl sh < "$GITHUB_WORKSPACE/install.sh" # The machine names bash as its shell.
+          zsh -ic 'kexat setup' # A new shell that reads ~/.zshrc, as a new Terminal window does.
+          pkill -x kexatd # Fails when none runs."""
+
+# The whole release workflow.
+RELEASE = """\
+# Publishes Kexat 0.0.1 as a pre-release when its tag is pushed; a build that corrects it needs its own tag here first, because only 0.0.1 may come out without the package files (ADR 0059, amendment of 2027-01-01; ADR 0054, amendment of the same day, the programs for the release and the installer). It builds nothing: it takes the archive that the Harness workflow built, checked and installed in its run for the same commit on main, and stops when that run has not succeeded or has built no programs. No secret, no cache, a standard runner, and no code of the repository or of a package runs here, since the token can write.
+name: Release
+
+on:
+  push:
+    tags: ['v0.0.1']
+
+permissions: {}
+
+cache-mode: none
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # Reads the run and its archive.
+      contents: write # Creates the release.
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Take the archive that the run on main has checked
+        run: |
+          # A signed tag is an object of its own, so the tag is resolved to its commit here.
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)
+          run=$(gh run list --workflow harness.yml --branch main --event push --commit "$commit" --status success --limit 1 --json databaseId --jq '.[].databaseId')
+          [ -n "$run" ] || { echo "::error::The Harness workflow has no successful run on main for the commit $commit."; exit 1; }
+          # Success of the run alone does not show that an archive was made, so the step that stores it is looked up.
+          handed_on=$(gh run view "$run" --json jobs --jq '[.jobs[] | select(.name | startswith("programs")) | .steps[] | select(.name == "Hand on the archive" and .conclusion == "success")] | length')
+          [ "$handed_on" = 1 ] || { echo "::error::The run $run has built no programs."; exit 1; }
+          echo "Taking the archive of run $run."
+          gh run download "$run" --name programs --dir archive
+          cd archive
+          archive=kexat-$GITHUB_REF_NAME-aarch64-apple-darwin.tar.gz
+          sha256sum "$archive" | tee "$RUNNER_TEMP/sum"
+          cmp "$RUNNER_TEMP/sum" "$archive.sha256"
+      - name: Publish the pre-release
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<'END'
+          This is a trial version of Kexat. **Made-up secrets only: do not save a real one.** These protections are missing:
+
+          - Every program that runs in your macOS account, an AI agent too, can read, change and delete everything that is saved, API keys included. It can also set up the vault, stop Kexat, and replace Kexat itself.
+          - Kexat never asks for an administrator password, not even for an install or an update.
+          - Saved values are also shown to somebody who is logged in to your account over the network (Remote Login).
+          - The key lies in a file beside the vault. Whoever gets both files, from a Mac without FileVault or from a Time Machine backup, can open the vault.
+          - Kexat does not check whether FileVault is on or automatic login is off. With automatic login, starting the Mac is enough to reach the vault.
+          - There is no recovery key and no backup. If the key file is lost or damaged, everything saved is lost.
+          - There is no log, and Kexat does not notice when somebody puts an older or a changed vault in place. It does not tell you when a saved value has changed.
+          - Nothing limits how much a program saves, changes or deletes.
+          - The website of a login is encrypted with the vault file only, without the second encryption that passwords and API keys have.
+          - Nothing checks the install script before it runs. The checksum finds a damaged download, not a replaced one, and no signature shows who made these programs.
+          - Kexat does not look for updates.
+          - The programs are not notarized by Apple, and macOS does not ask before their first start.
+          - The review of how Kexat encrypts is not finished, and nobody from outside the project has checked Kexat.
+          - Version 0.1 and later do not open this vault.
+
+          It needs a Mac with Apple silicon and macOS 15 or later. Install it with this line in Terminal:
+
+              curl -fsSL https://raw.githubusercontent.com/quiet-node/kexat/main/install.sh | sh
+
+          Kexat is free software under the GNU Affero General Public License, version 3 only.
+          END
+          echo "The source of this build: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME" >> "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" archive/* --verify-tag --prerelease --title "Kexat $GITHUB_REF_NAME (trial, made-up secrets only)" --notes-file "$RUNNER_TEMP/notes.md"
+"""
+
 CHECKS_JOB = (
     "    name: checks\n    needs: range\n    runs-on: ubuntu-24.04\n    timeout-minutes: 45\n    steps:\n"
     + FIRST_STEPS.replace("      - name: Assert the python3 version\n", "      - name: Assert the python3 version\n        id: python\n")
@@ -570,7 +701,7 @@ SEAL_JOB = (
 REQUIRED_JOB = """\
     name: required
     if: always()
-    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust, programs, seal-check]
+    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust, programs, install, seal-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -579,7 +710,7 @@ REQUIRED_JOB = """\
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 10 and all(. == "success")' <<< "$RESULTS\""""
+          jq -e 'length == 11 and all(. == "success")' <<< "$RESULTS\""""
 
 ENV = hermetic_env()
 
@@ -747,6 +878,7 @@ BEFORE_THE_LAST_CHECK = {
         "name: Show that the compiler of macOS follows CLANG_NO_DEFAULT_CONFIG",
         "name: Build each program by a command of its own, in a new folder",
         "name: Compare the build of SQLCipher with its record",
+        "name: Sign and pack the two programs",
         "name: Refuse a program that holds SQLCipher or test code it may not hold",
     ],
 }
@@ -1017,20 +1149,27 @@ class HarnessTest(unittest.TestCase):
         """A step less could leave a proof out, and a changed one could build from a folder that is not new or with features that the other program switches on."""
         self.assertEqual(job_text(HARNESS.read_text(encoding="utf-8"), "programs"), PROGRAMS_JOB)
 
-    def test_the_job_of_the_programs_takes_a_start_script_that_shows_the_compiler(self):
-        """The start script comes from the head commit only while the one of the base commit does not make the crate `cc` print its commands. Every other script follows the rule of the other jobs."""
+    def test_the_job_that_installs_holds_these_lines_alone(self):
+        self.assertEqual(job_text(HARNESS.read_text(encoding="utf-8"), "install"), INSTALL_JOB)
+
+    def test_the_release_workflow_holds_these_lines_alone(self):
+        """Its first real run is a release, and its token can write, so a change of its start, its rights, the run it takes or the comparison is noticed here."""
+        text = HARNESS.with_name("release.yml").read_text(encoding="utf-8")
+        self.assertEqual(text, RELEASE)
+
+    def test_the_job_of_the_programs_takes_its_scripts_from_the_base_commit(self):
+        """A script comes from the head commit only when the base commit does not have it."""
         step = HARNESS.read_text(encoding="utf-8").split("      - name: Take the scripts of this job, from the base commit where it has them\n")[1]
         run = textwrap.dedent(step.split("        run: |\n")[1].split("      - name:")[0])
         names = re.search(r"for name in (.*); do", run)[1].split()
-        shows = "  CC_ENABLE_DEBUG_OUTPUT=1 \\\n"
-        for missing, old, expected in ((None, shows, "base"), (None, "", "head"), ("start_cargo.sh", "", "head"), ("check_fetched.py", shows, "base")):
-            with self.subTest(missing=missing, old=old), tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as temp:
+        for missing in (None, "start_cargo.sh", "check_fetched.py"):
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as temp:
                 repo = Repo(Path(root))
-                base = repo.build({"README.md": "x\n"} | {f".github/scripts/{name}": "base\n" + old for name in names if name != missing})
-                head = repo.build({f".github/scripts/{name}": "head\n" + shows for name in names})
+                base = repo.build({"README.md": "x\n"} | {f".github/scripts/{name}": "base\n" for name in names if name != missing})
+                head = repo.build({f".github/scripts/{name}": "head\n" for name in names})
                 subprocess.run(["bash", "-eo", "pipefail", "-c", run], cwd=root, env=ENV | {"BASE": base, "HEAD": head, "RUNNER_TEMP": temp}, capture_output=True, check=True, timeout=60)
-                taken = {name: Path(temp, "scripts", name).read_text().splitlines()[0] for name in names}
-                self.assertEqual(taken, {name: "head" if name == missing else "base" for name in names} | {"start_cargo.sh": expected})
+                taken = {name: Path(temp, "scripts", name).read_text() for name in names}
+                self.assertEqual(taken, {name: "head\n" if name == missing else "base\n" for name in names})
 
     def test_another_cargo_command_in_a_job_that_builds_is_noticed(self):
         """The two texts are the recorded command lines of the two kinds of build that CI has (ADR 0013, amendment of 2026-12-24, item 3, closed inputs). Each row changes one line that starts Cargo as somebody could do it to change what is built, and the comparison with the text has to fail for all of them."""
@@ -1648,12 +1787,18 @@ class HarnessTest(unittest.TestCase):
                         self.assertEqual(result.returncode, 0, output)
                         self.assertEqual(output.splitlines()[-1], expected, output)
 
-    def test_both_workflows_use_the_same_pinned_checkout_and_no_other_action(self):
+    def test_both_workflows_use_the_same_pinned_checkout_and_two_other_actions(self):
+        """The two hand the archive of the programs on, one time each (ADR 0054, amendment of 2027-01-01, programs for the release and the installer)."""
         # Outside the scripts every line is a comment or a plain key, so no quoted or escaped key can hide an action.
         for line in re.sub(r"(?m)(?<=\n        run: \|\n)(?:(?: {10}[ -~]*)?\n)+|^ *#[ -~]*\n|^\n", "", HARNESS.read_text(encoding="utf-8").split("\njobs:\n")[1]).splitlines():
             self.assertRegex(line, r"\A *(?:- )?[A-Za-z][A-Za-z0-9_-]*:(?: \|| [A-Za-z0-9$.][ -~]*| \[[A-Za-z0-9_, -]*\])?\Z")
         actions = re.findall(r"(?m)^(?! *#).*\buses\b.*$", HARNESS.read_text(encoding="utf-8") + LOCK_FILE.read_text(encoding="utf-8"))
-        self.assertEqual(len(set(actions)), 1, actions)
+        others = [line.strip() for line in actions if "actions/checkout@" not in line]
+        self.assertEqual(others, [
+            "uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
+            "uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2",
+        ])
+        self.assertEqual(len(set(actions)), 1 + len(others), actions)
 
     def test_a_comment_at_the_job_of_the_experiment_code_says_that_no_rust_test_runs(self):
         self.assertRegex(HARNESS.read_text(encoding="utf-8"), r"\n  #[^\n]* No Rust test runs[^\n]*\n  experiment-tests:\n")

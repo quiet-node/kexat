@@ -10,7 +10,7 @@
 #
 # Owed, not built here: ADR 0047 item 1 puts a review-record check inside the required check. It is not built yet because the reviewer identity is not settled (ADR 0047 item 5); until it exists, the CTO session confirms by process that each round came from a session it started (ADR 0047, amendment "merges by the CTO session"). The maintainer-approval mechanism for removing or weakening gate evidence (ADR 0047 item 6) is owed too, with the agent-identity ticket, so the gate-evidence check fails on any finding until it exists.
 #
-# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047, item 7 with its amendment of 2026-12-31). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. So do two steps of the job programs, behind its last check: one tests check_programs.py on macOS, the other shows that wrong programs are refused. In that job, the order of the steps and the refusal of own build scripts and procedural macros keep the ordinary code of a pull request, which is those two, the built programs and the tests, away from the checks. They do not hold against source that attacks the compiler or the linker during a build; that is left to review. For everything else, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. The jobs packages, rust and programs take check_allowlist.py, check_fetched.py, log_text.py and start_cargo.sh at their start, each file by the first rule. In the job programs, start_cargo.sh also comes from the head commit as long as the copy of the base commit does not show the commands of the C compiler, which that job needs. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
+# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047, item 7 with its amendment of 2026-12-31). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. So do two steps of the job programs, behind its last check: one tests check_programs.py on macOS, the other shows that wrong programs are refused. In that job, the order of the steps and the refusal of own build scripts and procedural macros keep the ordinary code of a pull request, which is those two, the built programs and the tests, away from the checks. They do not hold against source that attacks the compiler or the linker during a build; that is left to review. For everything else, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. The jobs packages, rust and programs take check_allowlist.py, check_fetched.py, log_text.py and start_cargo.sh at their start, each file by the first rule. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
 #
 # Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25), and by the jobs script-tests, packages, rust and programs, which let rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2); by ADR 0054, amendment of 2026-12-30, the package check, packages also fetches its two tools, the packages of the lockfiles and the list of security notices, and by ADR 0044, amendment of 2026-12-31, rust and programs fetch the packages of the lockfiles, each by its checksum, before they compile anything; and the job seal-check downloads one Ubuntu package by its SHA-256 (ADR 0054, amendments of 2026-12-31); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
 #
@@ -778,7 +778,6 @@ jobs:
           for name in check_allowlist.py check_deps.py check_fetched.py check_programs.py check_sqlcipher_build.py log_text.py start_cargo.sh; do
             from=$BASE
             git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
-            if [ "$name" = start_cargo.sh ] && ! git cat-file blob "$from:.github/scripts/$name" | grep CC_ENABLE_DEBUG_OUTPUT=1 > /dev/null; then from=$HEAD; fi
             echo "Taking $name as the commit $from has it."
             git cat-file blob "$from:.github/scripts/$name" > "$RUNNER_TEMP/scripts/$name"
           done
@@ -832,15 +831,45 @@ jobs:
       - name: Compare the build of SQLCipher with its record
         if: runner.os == 'macOS'
         run: python3 -I "$RUNNER_TEMP/scripts/check_sqlcipher_build.py" "$RUNNER_TEMP/build.txt" "$RUNNER_TEMP/cargo-home" "$(rustc --print sysroot)"
-      # It builds both programs again, in the folder `target`, which holds SQLCipher already. It is the last check: every step behind it runs code of the pull request as a matter of course, which could change the scripts or the variables of the steps after it.
+      # These are the files that Kexat gives out: this `kexatd` is the one whose build the step above compared, and the check behind this step builds another. Nothing here runs code of the pull request.
+      - name: Sign and pack the two programs
+        if: runner.os == 'macOS'
+        run: |
+          cp target/release/kexatd "$RUNNER_TEMP/kexat/release/"
+          codesign --force --sign - --options runtime "$RUNNER_TEMP/kexat/release/kexat" "$RUNNER_TEMP/kexat/release/kexatd"
+          archive=kexat-$(sed -n 's/^VERSION=//p' install.sh)-aarch64-apple-darwin.tar.gz
+          mkdir "$RUNNER_TEMP/archive"
+          cd "$RUNNER_TEMP/archive"
+          tar -czf "$archive" -C "$RUNNER_TEMP/kexat/release" kexat kexatd
+          shasum -a 256 "$archive" | tee "$archive.sha256"
+      # It builds both programs again, in the folder `target`, which holds SQLCipher already. It is the last check. The next step hands on the archive, and every step behind that one runs code of the pull request as a matter of course, which could change the archive, the scripts or the variables of the steps after it.
       - name: Refuse a program that holds SQLCipher or test code it may not hold
         if: runner.os == 'macOS'
-        run: python3 -I "$RUNNER_TEMP/scripts/check_programs.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+        run: |
+          python3 -I "$RUNNER_TEMP/scripts/check_programs.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+          # The same rules for the two files in the archive, which come from other builds.
+          mkdir "$RUNNER_TEMP/packed"
+          tar -xzf "$RUNNER_TEMP/archive/"*.tar.gz -C "$RUNNER_TEMP/packed"
+          python3 -I - "$RUNNER_TEMP" <<'END'
+          import sys
+          sys.path.append(sys.argv[1] + "/scripts")
+          from check_programs import check_program
+          sys.exit("\n".join(line for name in ("kexat", "kexatd") for line in check_program(name, f"{sys.argv[1]}/packed/{name}")) or None)
+          END
+      # For the job `install` and, from a run on main, for the release workflow, which takes it only when the whole run has succeeded. A job that is repeated replaces the archive of the attempt before.
+      - name: Hand on the archive
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs
+          path: ${{ runner.temp }}/archive
+          if-no-files-found: error
+          overwrite: true
+          retention-days: ${{ github.event_name == 'push' && 7 || 1 }}
       # `kexatd` reads the compile options of its SQLCipher whenever it opens the vault, and refuses one that is missing or forbidden (ADR 0013, amendment of 2026-12-24, item 5). The vault is empty, and the last line fails when no `kexatd` runs. Every Mac has the folder `Application Support`, so Kexat does not make it.
       - name: Make a vault with the two release programs
         if: runner.os == 'macOS'
         run: |
-          cp target/release/kexatd "$RUNNER_TEMP/kexat/release/"
           mkdir -p "$RUNNER_TEMP/home/Library/Application Support"
           env -i HOME="$RUNNER_TEMP/home" "$RUNNER_TEMP/kexat/release/kexat" setup
           pkill -x kexatd
@@ -851,6 +880,41 @@ jobs:
       - name: Show that wrong programs are refused
         if: runner.os == 'macOS'
         run: python3 -I .github/scripts/try_wrong_programs.py bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+
+  # Installs Kexat as a person does: the real install.sh, with the real address of the release, and then `kexat setup` in a new shell (ADR 0059, amendment of 2027-01-01). The programs are those of the job `programs`. They were built on macOS 26; macOS 15 is the oldest version that the installer accepts, and macOS 27 the newest that there is. A settings file of curl sends the address to a server on this machine and trusts its certificate, so the installer needs no switch for a test. A pull request of documents alone waits for no Mac: on Linux the job does nothing.
+  install:
+    needs: [range, programs]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '["ubuntu-24.04"]' || '["macos-15","xcode-27"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Take the archive of the job programs
+        if: runner.os == 'macOS'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: ${{ runner.temp }}/archive
+      - name: Install with install.sh and set up a vault
+        if: runner.os == 'macOS'
+        run: |
+          cd "$RUNNER_TEMP"
+          release=www/quiet-node/kexat/releases/download/$(sed -n 's/^VERSION=//p' "$GITHUB_WORKSPACE/install.sh")
+          mkdir -p curl "$release"
+          mv archive/* "$release"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=github.com -addext subjectAltName=DNS:github.com -keyout key.pem -out cert.pem
+          python3 -I -m http.server 8443 --bind 127.0.0.1 --directory www --tls-cert cert.pem --tls-key key.pem &
+          trap 'kill %1' EXIT
+          printf 'connect-to = "github.com:443:127.0.0.1:8443"\ncacert = "%s"\nretry = 5\nretry-connrefused\n' "$RUNNER_TEMP/cert.pem" > curl/.curlrc
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          SHELL=/bin/zsh CURL_HOME=$RUNNER_TEMP/curl sh < "$GITHUB_WORKSPACE/install.sh" # The machine names bash as its shell.
+          zsh -ic 'kexat setup' # A new shell that reads ~/.zshrc, as a new Terminal window does.
+          pkill -x kexatd # Fails when none runs.
 
   # The check of the two seals of 0.1 with libsodium, a second library (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). It downloads one Ubuntu package, compares its size and SHA-256 before any byte of it is used, unpacks it into a temporary folder and installs nothing. The archive drops a version when a newer one replaces it; the snapshot service keeps it. A new version is a new pin: the values come from the signed index of the archive, and they change here and in that ADR. The script knows the hash of the library file and runs as the base commit has it, so its pull request comes first, and this one right after it: between the two, the check is red everywhere.
   seal-check:
@@ -918,7 +982,7 @@ jobs:
   required:
     name: required
     if: always()
-    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust, programs, seal-check]
+    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust, programs, install, seal-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -927,4 +991,4 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 10 and all(. == "success")' <<< "$RESULTS"
+          jq -e 'length == 11 and all(. == "success")' <<< "$RESULTS"

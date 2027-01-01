@@ -1,0 +1,69 @@
+# Publishes Kexat 0.0.1 as a pre-release when its tag is pushed; a build that corrects it needs its own tag here first, because only 0.0.1 may come out without the package files (ADR 0059, amendment of 2027-01-01; ADR 0054, amendment of the same day, the programs for the release and the installer). It builds nothing: it takes the archive that the Harness workflow built, checked and installed in its run for the same commit on main, and stops when that run has not succeeded or has built no programs. No secret, no cache, a standard runner, and no code of the repository or of a package runs here, since the token can write.
+name: Release
+
+on:
+  push:
+    tags: ['v0.0.1']
+
+permissions: {}
+
+cache-mode: none
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # Reads the run and its archive.
+      contents: write # Creates the release.
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Take the archive that the run on main has checked
+        run: |
+          # A signed tag is an object of its own, so the tag is resolved to its commit here.
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)
+          run=$(gh run list --workflow harness.yml --branch main --event push --commit "$commit" --status success --limit 1 --json databaseId --jq '.[].databaseId')
+          [ -n "$run" ] || { echo "::error::The Harness workflow has no successful run on main for the commit $commit."; exit 1; }
+          # Success of the run alone does not show that an archive was made, so the step that stores it is looked up.
+          handed_on=$(gh run view "$run" --json jobs --jq '[.jobs[] | select(.name | startswith("programs")) | .steps[] | select(.name == "Hand on the archive" and .conclusion == "success")] | length')
+          [ "$handed_on" = 1 ] || { echo "::error::The run $run has built no programs."; exit 1; }
+          echo "Taking the archive of run $run."
+          gh run download "$run" --name programs --dir archive
+          cd archive
+          archive=kexat-$GITHUB_REF_NAME-aarch64-apple-darwin.tar.gz
+          sha256sum "$archive" | tee "$RUNNER_TEMP/sum"
+          cmp "$RUNNER_TEMP/sum" "$archive.sha256"
+      - name: Publish the pre-release
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<'END'
+          This is a trial version of Kexat. **Made-up secrets only: do not save a real one.** These protections are missing:
+
+          - Every program that runs in your macOS account, an AI agent too, can read, change and delete everything that is saved, API keys included. It can also set up the vault, stop Kexat, and replace Kexat itself.
+          - Kexat never asks for an administrator password, not even for an install or an update.
+          - Saved values are also shown to somebody who is logged in to your account over the network (Remote Login).
+          - The key lies in a file beside the vault. Whoever gets both files, from a Mac without FileVault or from a Time Machine backup, can open the vault.
+          - Kexat does not check whether FileVault is on or automatic login is off. With automatic login, starting the Mac is enough to reach the vault.
+          - There is no recovery key and no backup. If the key file is lost or damaged, everything saved is lost.
+          - There is no log, and Kexat does not notice when somebody puts an older or a changed vault in place. It does not tell you when a saved value has changed.
+          - Nothing limits how much a program saves, changes or deletes.
+          - The website of a login is encrypted with the vault file only, without the second encryption that passwords and API keys have.
+          - Nothing checks the install script before it runs. The checksum finds a damaged download, not a replaced one, and no signature shows who made these programs.
+          - Kexat does not look for updates.
+          - The programs are not notarized by Apple, and macOS does not ask before their first start.
+          - The review of how Kexat encrypts is not finished, and nobody from outside the project has checked Kexat.
+          - Version 0.1 and later do not open this vault.
+
+          It needs a Mac with Apple silicon and macOS 15 or later. Install it with this line in Terminal:
+
+              curl -fsSL https://raw.githubusercontent.com/quiet-node/kexat/main/install.sh | sh
+
+          Kexat is free software under the GNU Affero General Public License, version 3 only.
+          END
+          echo "The source of this build: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME" >> "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" archive/* --verify-tag --prerelease --title "Kexat $GITHUB_REF_NAME (trial, made-up secrets only)" --notes-file "$RUNNER_TEMP/notes.md"
