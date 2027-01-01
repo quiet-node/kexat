@@ -1,6 +1,8 @@
 use std::{
     collections::BTreeMap,
-    env, fs,
+    env,
+    ffi::OsString,
+    fs,
     os::unix::fs::symlink,
     path::PathBuf,
     process::{self, Command},
@@ -247,10 +249,18 @@ fn a_build_without_the_memory_setting_is_refused() {
 }
 
 #[test]
-fn another_version_or_option_is_refused_before_the_key() {
+fn another_answer_is_refused_before_the_key() {
     alone(
-        "database::tests::another_version_or_option_is_refused_before_the_key",
+        "database::tests::another_answer_is_refused_before_the_key",
         || {
+            let log_level = Build {
+                log_level: "WARN",
+                ..BUILD
+            };
+            let memory_security = Build {
+                memory_security: "0",
+                ..BUILD
+            };
             let version = Build {
                 version: "4.22.0 community",
                 ..BUILD
@@ -261,7 +271,7 @@ fn another_version_or_option_is_refused_before_the_key() {
             };
             assert!(kexat_sys::start_sqlite());
             let db = Connection::open_in_memory().unwrap();
-            for other in [version, option] {
+            for other in [log_level, memory_security, version, option] {
                 assert_eq!(first_connection(&other), Err(StoreError::Guard));
                 assert_eq!(give_key(&db, &secret(&KEY), &other), Err(StoreError::Guard));
                 assert_eq!(provider(&db), Err(rusqlite::Error::QueryReturnedNoRows));
@@ -274,16 +284,21 @@ fn another_version_or_option_is_refused_before_the_key() {
 
 /// The refusal is not kept: the next attempt of the same process looks at the build again.
 #[test]
-fn another_provider_is_refused_at_the_first_connection() {
+fn another_provider_or_function_is_refused_at_the_first_connection() {
     alone(
-        "database::tests::another_provider_is_refused_at_the_first_connection",
+        "database::tests::another_provider_or_function_is_refused_at_the_first_connection",
         || {
-            let other = Build {
+            let provider = Build {
                 provider: "libtomcrypt",
                 ..BUILD
             };
-            assert_eq!(start_as(&other), Err(StoreError::Guard));
-            assert_eq!(start_as(&other), Err(StoreError::Guard));
+            let function = Build {
+                function: "made_up",
+                ..BUILD
+            };
+            for other in [provider, function] {
+                assert_eq!(start_as(&other), Err(StoreError::Guard));
+            }
             assert_eq!(start_as(&BUILD), Ok(()));
         },
     );
@@ -405,6 +420,73 @@ fn a_value_that_needs_too_much_memory_is_an_error() {
     };
     assert_eq!(length(100_000_000), Err(StoreError::Storage));
     assert_eq!(length(2_000_000), Ok(2_000_000));
+}
+
+/// The files that this process has open, by their numbers.
+fn open_files() -> Vec<OsString> {
+    let entries = fs::read_dir("/dev/fd").unwrap();
+    let mut numbers: Vec<_> = entries.map(|entry| entry.unwrap().file_name()).collect();
+    numbers.sort();
+    numbers
+}
+
+/// 4 MB of temporary data, with room for 10 pages of it in memory (F5/SP-1). SQLite deletes a temporary
+/// file as soon as it has opened it, so only the open files of the process show one. A build of
+/// SQLite that takes the setting opens one for the table and one more for the sort.
+#[test]
+fn temporary_data_goes_into_no_file_when_a_statement_asks_for_one() {
+    alone(
+        "database::tests::temporary_data_goes_into_no_file_when_a_statement_asks_for_one",
+        || {
+            start().unwrap();
+            let db = Connection::open_in_memory().unwrap();
+            give_key(&db, &secret(&KEY), &BUILD).unwrap();
+            db.execute_batch("PRAGMA temp_store = FILE; PRAGMA temp.cache_size = 10")
+                .unwrap();
+            let before = open_files();
+            // The look does see an open file.
+            let control = fs::File::open(env::current_exe().unwrap()).unwrap();
+            assert_ne!(open_files(), before);
+            drop(control);
+
+            db.execute_batch(
+                "CREATE TEMP TABLE made_up AS
+                WITH RECURSIVE numbers(n) AS
+                    (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 4000)
+                SELECT randomblob(1000) AS value FROM numbers",
+            )
+            .unwrap();
+            assert_eq!(open_files(), before, "the table");
+            let mut sorted = db
+                .prepare("SELECT value FROM made_up ORDER BY value")
+                .unwrap();
+            let mut rows = sorted.query(()).unwrap();
+            assert!(rows.next().unwrap().is_some());
+            assert_eq!(open_files(), before, "the sort");
+        },
+    );
+}
+
+/// The saved value repeats itself, and the file does not (F5/SP-1): each of the 256 values of a byte
+/// is there about equally often. Without the key, SQLite finds no database in it.
+#[test]
+fn a_file_without_its_key_reads_as_random_data() {
+    let place = Place::new("random");
+    let mut database = place.create();
+    save(&mut database, &"made-up long value ".repeat(5000));
+    database.close().unwrap();
+
+    let mut bytes = fs::read(place.file()).unwrap();
+    bytes.sort_unstable();
+    let counts: Vec<_> = bytes.chunk_by(|a, b| a == b).map(<[u8]>::len).collect();
+    assert_eq!(counts.len(), 256);
+    let (half, double) = (bytes.len() / 512, bytes.len() / 128);
+    assert!(counts.iter().all(|count| (half..=double).contains(count)));
+
+    let db = Connection::open(place.file()).unwrap();
+    let read = db.query_one("SELECT count(*) FROM sqlite_schema", (), |_| Ok(()));
+    let code = read.unwrap_err().sqlite_error_code();
+    assert_eq!(code, Some(ErrorCode::NotADatabase));
 }
 
 #[test]

@@ -17,15 +17,23 @@ const _: () = assert!(KEY_TEXT_LENGTH == 2 + 2 * KEY_LENGTH + 1);
 
 /// What SQLCipher has to say about itself.
 struct Build {
+    /// The level of its log after the first statement of an open.
+    log_level: &'static str,
+    /// The memory setting after the statement that turns it on.
+    memory_security: &'static str,
     version: &'static str,
     /// The options that it has to list (ADR 0013): temporary data in memory only, SQLCipher ready
     /// before the first connection, and the limits on columns and on the depth of an expression.
     options: &'static [&'static str],
     provider: &'static str,
+    /// A function of SQL that only a complete start of SQLCipher adds.
+    function: &'static str,
 }
 
 /// The pinned build. Kexat runs on macOS only; Linux builds and tests it with OpenSSL.
 const BUILD: Build = Build {
+    log_level: "NONE",
+    memory_security: "1",
     version: "4.21.0 community",
     options: &[
         "OMIT_LOAD_EXTENSION",
@@ -40,6 +48,7 @@ const BUILD: Build = Build {
     } else {
         "openssl"
     },
+    function: "sqlcipher_export",
 };
 
 /// The length of one page, and so of the smallest file that holds a database.
@@ -83,7 +92,8 @@ impl Database {
     /// Create the database at an absolute path where no file is.
     ///
     /// # Errors
-    /// [`StoreError::Exists`] when a file is there, else as [`Database::open`].
+    /// [`StoreError::Exists`] when a file is there, [`StoreError::NotPrivate`] when the new file lets
+    /// others in, else as [`Database::open`].
     pub(crate) fn create(path: &Path, key: &SecretBuf) -> Result<Self, StoreError> {
         // `create_new` never opens a file that is there. SQLite then finds an empty file, which it
         // takes for a new database.
@@ -94,8 +104,9 @@ impl Database {
     /// Open the database at an absolute path.
     ///
     /// # Errors
-    /// [`StoreError::Guard`] when SQLCipher is not the expected build, [`StoreError::Damaged`]
-    /// for a wrong key or a damaged file, [`StoreError::Storage`] for every other failure.
+    /// [`StoreError::NotStarted`] when SQLCipher did not start, [`StoreError::Guard`] when it is not
+    /// the expected build, [`StoreError::Damaged`] for a wrong key or a damaged file,
+    /// [`StoreError::Storage`] for every other failure.
     pub(crate) fn open(path: &Path, key: &SecretBuf) -> Result<Self, StoreError> {
         // SQLite can take a shorter file for a new database, and it then deletes the log beside it
         // with every save in there (ADR 0013, amendment "a read counts only after the page checks of
@@ -116,10 +127,11 @@ impl Database {
     /// text of it is read. It also creates none with `auto_vacuum`, where SQLCipher takes a page of
     /// zero bytes for a good one (ADR 0013, amendment "a read counts only after the page checks of
     /// SQLCipher have passed", point 3). The log comes last, because turning it on can write the
-    /// file, and a file refused here for its settings stays as it is.
+    /// file: a file that is refused before that stays as it is, and one that is refused later, for
+    /// its tables or its vault id, can have the log turned on (amendment of 2027-01-01, item 5).
     ///
     /// # Errors
-    /// As [`Database::open`], and [`StoreError::NotStarted`] when SQLCipher did not start.
+    /// As [`Database::open`].
     fn connect(path: &Path, key: &SecretBuf) -> Result<Self, StoreError> {
         // SQLite reads a name that starts with `file:` as a URI; an absolute path starts with `/`.
         if !path.is_absolute() {
@@ -136,7 +148,7 @@ impl Database {
         give_key(&connection, key, &BUILD)?;
         // SQLite moves the write-ahead log into the file at the last close, without a check of its
         // pages. Only `close` allows that. A connection that is dropped, because the vault is refused
-        // or a page is damaged, leaves both files as they are.
+        // or a page is damaged, moves nothing.
         set_switch(
             &connection,
             DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
@@ -145,6 +157,9 @@ impl Database {
         configure(&connection)?;
         let database = Self(RefCell::new(Some(connection)));
         let is_expected = database.read(|db| {
+            // This runs before the schema is compared, and it runs nothing of the file: SQLite has
+            // the name for its own table already and takes no view of that name from a file. The
+            // count is not used, and the page check follows before anything else counts.
             db.query_one("SELECT count(*) FROM sqlite_schema", (), |_| Ok(()))?;
             Ok(answers(db, "PRAGMA encoding", "UTF-8")? && answers(db, "PRAGMA auto_vacuum", "0")?)
         })?;
@@ -222,8 +237,9 @@ impl Database {
     /// fails: the log then stays, and the next open reads the saved changes from it.
     ///
     /// # Errors
-    /// [`StoreError::Damaged`] when a page was not authentic earlier, else the error of SQLite when
-    /// it does not close the connection.
+    /// [`StoreError::Damaged`] when a page was not authentic earlier, [`StoreError::Storage`] when
+    /// the switch for the log does not take its state, else the error of SQLite when it does not
+    /// close the connection.
     pub(crate) fn close(self) -> Result<(), StoreError> {
         let connection = self.0.into_inner().ok_or(StoreError::Damaged)?;
         set_switch(
@@ -305,7 +321,7 @@ fn first_connection(build: &Build) -> Result<(), StoreError> {
         "SELECT DISTINCT name FROM pragma_function_list",
     )?;
     connection.close().map_err(|_| StoreError::Storage)?;
-    if functions.iter().any(|name| name == "sqlcipher_export") {
+    if functions.iter().any(|name| name == build.function) {
         Ok(())
     } else {
         Err(StoreError::Guard)
@@ -351,10 +367,10 @@ fn options_are_expected(options: &[String], build: &Build) -> bool {
 /// [`StoreError::Guard`] for every answer that is not the expected one, none and an error included,
 /// and [`StoreError::Storage`] for a key of another length or no memory for its text.
 fn give_key(db: &Connection, key: &SecretBuf, build: &Build) -> Result<(), StoreError> {
-    guard(db, "PRAGMA cipher_log_level = NONE", "NONE")?;
+    guard(db, "PRAGMA cipher_log_level = NONE", build.log_level)?;
     db.execute_batch("PRAGMA cipher_memory_security = ON")
         .map_err(|_| StoreError::Guard)?;
-    guard(db, "PRAGMA cipher_memory_security", "1")?;
+    guard(db, "PRAGMA cipher_memory_security", build.memory_security)?;
     guard(db, "PRAGMA cipher_version", build.version)?;
     if !options_are_expected(&strings(db, "PRAGMA compile_options")?, build) {
         return Err(StoreError::Guard);
