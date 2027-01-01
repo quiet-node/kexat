@@ -11,9 +11,12 @@ use std::{
 use kexat_sys::monotonic_now;
 
 use super::*;
-use crate::folder::{
-    DATABASE, open,
-    tests::{CHILD_FOLDER, Place, child, ends_after, flipped, holds, set_mode},
+use crate::{
+    database::tests::limited_child,
+    folder::{
+        DATABASE, open,
+        tests::{CHILD_FOLDER, Place, child, ends_after, flipped, holds, set_mode},
+    },
 };
 
 /// The texts that no file may hold in the clear. They repeat in a long field, so that a page shows one
@@ -451,7 +454,7 @@ fn a_failed_commit_is_never_a_saved_login() {
 fn a_save_without_room_is_an_error_and_saves_nothing() {
     let place = Place::with_vault("login-room");
     let mut vault = opened(&place);
-    save_numbered(&mut vault, 0);
+    save_numbered(&mut vault, 0).unwrap();
     run(&vault, "PRAGMA cache_size = 10; PRAGMA max_page_count = 40");
     let (name, username, password) = long_canary();
     let username = username.unwrap();
@@ -543,10 +546,8 @@ fn long_canary() -> Login {
 }
 
 /// Saves a login with the three texts at their usual length. The number tells it from the others.
-fn save_numbered(vault: &mut OpenVault, number: usize) {
-    vault
-        .add_login(&format!("{NAME}{number:04}"), USERNAME, PASSWORD)
-        .unwrap();
+fn save_numbered(vault: &mut OpenVault, number: usize) -> Result<ItemId, StoreError> {
+    vault.add_login(&format!("{NAME}{number:04}"), USERNAME, PASSWORD)
 }
 
 /// What [`save_numbered`] has saved with the numbers below `count`, sorted.
@@ -573,7 +574,7 @@ fn child_saves_canaries() {
         .unwrap();
     // Each of these searches through the ones before it.
     for number in 0..20 {
-        save_numbered(&mut vault, number);
+        save_numbered(&mut vault, number).unwrap();
     }
     // A save empties the log. This leaves all sealed bytes in it.
     run(
@@ -611,8 +612,8 @@ fn a_save_that_ends_at_a_step_is_whole_or_absent_and_leaves_no_clear_text() {
     assert_no_canary(&place);
 }
 
-/// The work of a child, which says after each save that it is done, until it is killed. In a normal run
-/// of the tests it does nothing.
+/// The work of a child, which says after each save that it is done, until it is killed or a save fails.
+/// In a normal run of the tests it does nothing.
 #[test]
 fn child_saves_until_it_is_killed() {
     let Some(folder) = env::var_os(CHILD_FOLDER) else {
@@ -620,13 +621,62 @@ fn child_saves_until_it_is_killed() {
     };
     let mut vault = open(Path::new(&folder)).unwrap();
     for number in saved(&vault).len()..10_000 {
-        save_numbered(&mut vault, number);
+        let result = save_numbered(&mut vault, number);
         // One write, so that the other side never reads half a number.
-        let line = format!("\nsaved {number}\n");
+        let line = match &result {
+            Ok(_) => format!("\nsaved {number}\n"),
+            Err(error) => format!("\nnot saved: {error:?}\n"),
+        };
         let mut output = io::stdout().lock();
         output.write_all(line.as_bytes()).unwrap();
         output.flush().unwrap();
+        if result.is_err() {
+            return;
+        }
     }
+}
+
+/// The system refuses every write of the child past the first 64 or 128 KiB of a file, by the unit of
+/// the shell. The database is longer from the start, so a save that adds a page to it still gets into
+/// the log and counts, but the log stays. Then the log reaches the limit, and that save fails. SQLite
+/// gets another error from a full disk, and no disk is full here.
+#[test]
+fn a_write_that_the_system_refuses_loses_no_confirmed_login() {
+    let place = Place::with_vault("login-refused");
+    let length = |path: PathBuf| fs::metadata(path).unwrap().len();
+    let (name, username, password) = long_canary();
+    opened(&place)
+        .add_login(&name, &username.unwrap(), &password)
+        .unwrap();
+    assert!(length(place.vault().join(DATABASE)) > 128 * 1024);
+
+    let test = "login::tests::child_saves_until_it_is_killed";
+    let output = limited_child("trap '' XFSZ; ulimit -f 128 &&", test)
+        .env(CHILD_FOLDER, place.vault())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("\nnot saved: Storage\n"), "{text}");
+    let confirmed = text.lines().filter(|line| line.starts_with("saved "));
+    let confirmed = confirmed.count();
+    // A log that went into the file would be empty.
+    assert!(length(log(&place)) > 60_000);
+    assert_no_canary(&place);
+
+    let mut vault = opened(&place);
+    let mut found = saved(&vault);
+    assert!(found.pop() == Some(long_canary()));
+    assert!(
+        (confirmed..=confirmed.saturating_add(1)).contains(&found.len()),
+        "{} saved, {confirmed} confirmed",
+        found.len()
+    );
+    // The long login has the place of the number 0.
+    let next = found.len().saturating_add(1);
+    assert!(found == numbered(next)[1..]);
+    save_numbered(&mut vault, next).unwrap();
+    assert_eq!(length(log(&place)), 0);
 }
 
 /// One `kill -9` of a child, at the time of this many saves after one that it confirmed. Every login
