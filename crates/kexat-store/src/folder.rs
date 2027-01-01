@@ -140,11 +140,13 @@ fn create_as(folder: &Path, build: &database::Build) -> Result<(), StoreError> {
     parent.sync_all().map_err(storage)
 }
 
-/// Opens the vault in `folder`, an absolute path as in [`create`]. It repairs, replaces and deletes
-/// nothing. The change that a killed process left in the write-ahead log goes into the database file
-/// after every check but the last, which reads each page of that file. One write can come earlier: a database that is refused for its
-/// tables or its vault id can have the write-ahead log turned on by then (ADR 0013, amendment of
-/// 2027-01-01, item 5).
+/// Opens the vault in `folder`, an absolute path as in [`create`]. It never makes a missing or
+/// damaged file good. The changes that a killed process left in the write-ahead log go into the database
+/// file after every check but the last, which reads each page of that file. So a vault that only this
+/// check refuses has an empty log and a changed file by then (ADR 0013, amendment of 2027-01-01 on the
+/// first saved logins, point 4). One write can come earlier: a database that is refused for its tables
+/// or its vault id can have the write-ahead log turned on by then (ADR 0013, amendment of 2027-01-01,
+/// item 5).
 ///
 /// A process opens a vault once at a time: SQLite loses its locks on a file when another handle to
 /// that file closes, and every open makes such a handle for its checks.
