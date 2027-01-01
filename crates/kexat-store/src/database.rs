@@ -16,7 +16,7 @@ const KEY_TEXT_LENGTH: usize = 67;
 const _: () = assert!(KEY_TEXT_LENGTH == 2 + 2 * KEY_LENGTH + 1);
 
 /// What SQLCipher has to say about itself.
-struct Build {
+pub(crate) struct Build {
     /// The level of its log after the first statement of an open.
     log_level: &'static str,
     /// The memory setting after the statement that turns it on.
@@ -31,7 +31,7 @@ struct Build {
 }
 
 /// The pinned build. Kexat runs on macOS only; Linux builds and tests it with OpenSSL.
-const BUILD: Build = Build {
+pub(crate) const BUILD: Build = Build {
     log_level: "NONE",
     memory_security: "1",
     version: "4.21.0 community",
@@ -292,7 +292,7 @@ pub(crate) fn start() -> Result<(), StoreError> {
 ///
 /// # Errors
 /// As [`start`].
-fn start_as(build: &Build) -> Result<(), StoreError> {
+pub(crate) fn start_as(build: &Build) -> Result<(), StoreError> {
     static STARTED: OnceLock<bool> = OnceLock::new();
     static EXPECTED: OnceLock<()> = OnceLock::new();
     if !*STARTED.get_or_init(kexat_sys::start_sqlite) {

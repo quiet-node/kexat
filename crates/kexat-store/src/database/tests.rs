@@ -16,6 +16,12 @@ use super::*;
 const KEY: [u8; KEY_LENGTH] = *b"made-up database key for a test!";
 const MARKER: &str = "made-up marker that no file may hold in the clear";
 
+/// A build that the library is not.
+pub(crate) const OTHER_PROVIDER: Build = Build {
+    provider: "libtomcrypt",
+    ..BUILD
+};
+
 fn secret(bytes: &[u8]) -> SecretBuf {
     let mut buffer = SecretBuf::new(bytes.len()).unwrap();
     buffer.expose_mut().copy_from_slice(bytes);
@@ -205,6 +211,17 @@ fn a_build_with_one_other_option_is_refused() {
         options.remove(missing);
         assert!(!options_are_expected(&options, &BUILD), "{options:?}");
     }
+    // A longer number that starts with the expected one.
+    for other in ["MAX_COLUMN=160", "MAX_EXPR_DEPTH=160"] {
+        let options = good.clone().map(|option| {
+            if other.starts_with(&option) {
+                other.to_owned()
+            } else {
+                option
+            }
+        });
+        assert!(!options_are_expected(&options, &BUILD), "{other}");
+    }
     for more in [
         "ENABLE_LOAD_EXTENSION",
         "ENABLE_FTS3",
@@ -288,15 +305,11 @@ fn another_provider_or_function_is_refused_at_the_first_connection() {
     alone(
         "database::tests::another_provider_or_function_is_refused_at_the_first_connection",
         || {
-            let provider = Build {
-                provider: "libtomcrypt",
-                ..BUILD
-            };
             let function = Build {
                 function: "made_up",
                 ..BUILD
             };
-            for other in [provider, function] {
+            for other in [OTHER_PROVIDER, function] {
                 assert_eq!(start_as(&other), Err(StoreError::Guard));
             }
             assert_eq!(start_as(&BUILD), Ok(()));
@@ -304,6 +317,7 @@ fn another_provider_or_function_is_refused_at_the_first_connection() {
     );
 }
 
+/// The version and the provider of a Mac stand here once more, as ADR 0013 writes them.
 #[test]
 fn only_the_exact_answer_passes_the_guard() {
     start().unwrap();
@@ -311,24 +325,29 @@ fn only_the_exact_answer_passes_the_guard() {
     for answer in [
         "'4.20.0 community'",
         "'4.21.1 community'",
+        "'4.22.0 community'",
         "'4.21.0'",
         "'4.21.0 community '",
+        "'openssl'",
+        "'libtomcrypt'",
         "''",
         "NULL",
         "x'342E32312E3020636F6D6D756E697479'",
         "'made up' WHERE false",
         "no_such_column",
     ] {
-        assert_eq!(
-            guard(&db, &format!("SELECT {answer}"), BUILD.version),
-            Err(StoreError::Guard),
-            "{answer}"
-        );
+        for expected in ["4.21.0 community", "commoncrypto"] {
+            assert_eq!(
+                guard(&db, &format!("SELECT {answer}"), expected),
+                Err(StoreError::Guard),
+                "{answer}"
+            );
+        }
     }
-    assert_eq!(
-        guard(&db, "SELECT '4.21.0 community'", BUILD.version),
-        Ok(())
-    );
+    for expected in ["4.21.0 community", "commoncrypto"] {
+        let same = guard(&db, &format!("SELECT '{expected}'"), expected);
+        assert_eq!(same, Ok(()));
+    }
 }
 
 /// The expected values stand here once more, so that a setting that the code loses is missed. Some of
@@ -579,14 +598,72 @@ fn a_refused_open_leaves_the_log_of_a_killed_process() {
     assert_eq!(saved(&place.open().unwrap()).unwrap(), ["first", "second"]);
 }
 
+/// A closed database with one long row, and the value in it. The row fills more than 20 overflow
+/// pages, and the last one is the last page of the file.
+fn with_long_row(test: &str) -> (Place, String) {
+    let place = Place::new(test);
+    let value = "made-up long value ".repeat(5000);
+    let mut database = place.create();
+    save(&mut database, &value);
+    database.close().unwrap();
+    (place, value)
+}
+
+/// A place in the file, counted from its end.
+fn from_the_end(place: &Place, distance: usize) -> usize {
+    let content = fs::read(place.file()).unwrap();
+    content.len().checked_sub(distance).unwrap()
+}
+
+/// The damage to a long row that ADR 0013 names (amendment "a read counts only after the page checks
+/// of SQLCipher have passed", point 6), beside the changed byte in the last page that the next two
+/// tests use. The authentication code is the last 64 bytes of a page.
+#[test]
+fn a_long_row_with_a_damaged_page_is_never_an_answer() {
+    let (place, value) = with_long_row("long-row");
+    let good = fs::read(place.file()).unwrap();
+    assert_eq!(saved(&place.open().unwrap()).unwrap(), [value]);
+    let [mut middle, mut code, mut zeros] = [good.clone(), good.clone(), good];
+    let half = middle.len() / 2;
+    middle[half] ^= 1;
+    code[from_the_end(&place, 30)] ^= 1;
+    zeros[from_the_end(&place, 4096)..].fill(0);
+    for (damage, content) in [
+        ("a middle page", middle),
+        ("the authentication code", code),
+        ("a page of zero bytes", zeros),
+    ] {
+        fs::write(place.file(), content).unwrap();
+        let database = place.open().unwrap();
+        assert_eq!(saved(&database), Err(StoreError::Damaged), "{damage}");
+    }
+}
+
+/// For a damaged last page SQLCipher gives zeros, which SQLite takes for the end of the value. So
+/// the search finds no row and ends without an error.
+#[test]
+fn damage_that_the_query_does_not_see_is_an_error_of_the_read() {
+    let (place, value) = with_long_row("unseen");
+    let find = |db: &Connection| {
+        let sql = "SELECT count(*) FROM made_up WHERE value = ?1";
+        db.query_one(sql, [&value], |row| row.get::<_, u32>(0))
+    };
+    assert_eq!(place.open().unwrap().read(find), Ok(1));
+    place.change_byte(from_the_end(&place, 2000));
+
+    let mut found = None;
+    let read = place.open().unwrap().read(|db| {
+        found = Some(find(db)?);
+        Ok(())
+    });
+    assert_eq!(found, Some(0));
+    assert_eq!(read, Err(StoreError::Damaged));
+}
+
 #[test]
 fn a_damaged_later_page_is_never_half_an_answer() {
-    let place = Place::new("later-page");
-    let mut database = place.create();
-    save(&mut database, &"made-up long value ".repeat(5000));
-    database.close().unwrap();
-    let length = fs::metadata(place.file()).unwrap().len();
-    place.change_byte(usize::try_from(length).unwrap().checked_sub(2000).unwrap());
+    let (place, _) = with_long_row("later-page");
+    place.change_byte(from_the_end(&place, 2000));
     let mut database = place.open().unwrap();
     assert_eq!(saved(&database), Err(StoreError::Damaged));
     // The connection is closed, so nothing is read or saved after the damage.

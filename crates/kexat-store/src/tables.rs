@@ -172,6 +172,9 @@ fn refusal(found: &[[Value; 4]]) -> StoreError {
 /// # Errors
 /// The error of `rusqlite` when the query fails.
 fn rows<const N: usize>(db: &Connection, sql: &str) -> rusqlite::Result<Vec<[Value; N]>> {
+    // A wider query does not build and needs a new decision (ADR 0013, amendment "SQLite takes at most
+    // 16 columns and an expression depth of 16", point 3).
+    const { assert!(N <= 12) };
     let mut statement = db.prepare(sql)?;
     let mut rows = statement.query(())?;
     let mut found = Vec::new();

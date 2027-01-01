@@ -17,7 +17,10 @@ use std::{
 use rusqlite::Connection;
 
 use super::*;
-use crate::tables::tests::save_in_log;
+use crate::{
+    database::tests::{OTHER_PROVIDER, alone},
+    tables::tests::save_in_log,
+};
 
 /// What one case does to the place of its test.
 type Change = fn(&Place);
@@ -117,6 +120,22 @@ fn content(folder: &Path) -> BTreeMap<OsString, Vec<u8>> {
         }
     }
     found
+}
+
+/// The check of the build comes before everything that a setup makes. The second setup shows that
+/// nothing else stood in the way of the first one.
+#[test]
+fn a_setup_with_another_provider_leaves_the_folder_empty() {
+    alone(
+        "folder::tests::a_setup_with_another_provider_leaves_the_folder_empty",
+        || {
+            let place = Place::new("provider");
+            let refused = create_as(&place.vault(), &OTHER_PROVIDER);
+            assert_eq!(refused, Err(StoreError::Guard));
+            assert_eq!(fs::read_dir(&place.0).unwrap().count(), 0);
+            assert_eq!(create_as(&place.vault(), &database::BUILD), Ok(()));
+        },
+    );
 }
 
 fn mode(path: &Path) -> u32 {
@@ -462,7 +481,7 @@ fn a_missing_or_damaged_file_is_refused() {
     ];
     // Nothing, a part of the first page of 4,096 bytes, that page alone, and a last page without
     // its end.
-    for length in [0, 1, 100, 4096, database.len().saturating_sub(16)] {
+    for length in [0, 1, 16, 4095, 4096, database.len().saturating_sub(16)] {
         cases.push((DATABASE, Some(database[..length].to_vec()), Damaged));
     }
     // The salt, the encrypted part, the nonce and the tag of the first page.
@@ -542,22 +561,83 @@ fn a_log_of_another_vault_is_refused_and_stays() {
     assert_eq!(place.refusal(), None);
 }
 
-/// SQLite takes such a file for a new database, and a log beside it for one that it may delete.
+/// SQLite can take such a file for a new database and delete the log. With the first page in the
+/// log it can also read the vault from there alone.
 #[test]
-fn a_database_shorter_than_a_page_is_refused_and_keeps_its_log() {
+fn a_missing_or_short_database_is_refused_and_keeps_its_log() {
     let place = Place::with_vault("short");
-    let opened = open(&place.vault()).unwrap();
-    save_in_log(&opened.store, 2);
+    let [key_file, database, log] = [KEY_FILE, DATABASE, LOG].map(|name| place.vault().join(name));
+    let (vault_id, master_key) = read_key_file(&key_file).unwrap();
+    let database_key = derive_key(&master_key, vault_id).unwrap();
+    let opened = Database::open(&database, &database_key).unwrap();
+    // Each statement writes the first page, and together they leave the table of a vault alone.
+    let changes = "CREATE TABLE made_up (value TEXT) STRICT; DROP TABLE made_up";
+    opened.read(|db| db.execute_batch(changes)).unwrap();
     drop(opened);
-    let [database, log] = [DATABASE, LOG].map(|name| place.vault().join(name));
+    // After the 32 bytes of its header the log has the pages, each after 24 bytes that start with
+    // its number.
+    let pages = fs::read(&log).unwrap();
+    assert!(
+        pages[32..]
+            .chunks_exact(4120)
+            .any(|page| page[..4] == [0, 0, 0, 1])
+    );
+
     let good = fs::read(&database).unwrap();
-    for length in [0, 1, 4095] {
+    for length in [0, 1, 16, 4095] {
         fs::write(&database, &good[..length]).unwrap();
-        assert!(!fs::read(&log).unwrap().is_empty());
         place.refuses(StoreError::Damaged, &format!("{length} bytes"));
     }
+    fs::remove_file(&database).unwrap();
+    place.refuses(StoreError::DataMissing(0), "no database");
+    assert!(fs::read(&log).unwrap() == pages);
+
     fs::write(&database, &good).unwrap();
+    set_mode(&database, 0o600);
     assert_eq!(place.refusal(), None);
+}
+
+/// Both pages are authentic, and only their places are wrong. The twin has a row that reads like
+/// the one of the vault, so without the page checks its number would come back.
+#[test]
+fn a_database_with_two_swapped_pages_is_refused() {
+    let place = Place::with_vault("swapped");
+    let [key_file, database] = [KEY_FILE, DATABASE].map(|name| place.vault().join(name));
+    let (vault_id, master_key) = read_key_file(&key_file).unwrap();
+    let database_key = derive_key(&master_key, vault_id).unwrap();
+    let change = |sql: &str| {
+        let opened = Database::open(&database, &database_key).unwrap();
+        opened.read(|db| db.execute_batch(sql)).unwrap();
+        opened.close().unwrap();
+    };
+    let key_epoch = || -> Result<i64, StoreError> {
+        let opened = Database::open(&database, &database_key)?;
+        opened.read(|db| db.query_one("SELECT key_epoch FROM vault", (), |row| row.get(0)))
+    };
+    // Exchanges the second page, which holds the row of the vault, and the third and last one.
+    let swap = || {
+        let bytes = fs::read(&database).unwrap();
+        assert_eq!(bytes.len(), 12288);
+        let swapped = [&bytes[..4096], &bytes[8192..], &bytes[4096..8192]].concat();
+        fs::write(&database, &swapped).unwrap();
+        swapped
+    };
+
+    change(
+        "CREATE TABLE twin (only_row INTEGER PRIMARY KEY, vault_id, schema_version, key_epoch);
+        INSERT INTO twin SELECT only_row, vault_id, schema_version, 7 FROM vault",
+    );
+    assert_eq!(key_epoch(), Ok(1));
+    let swapped = swap();
+    assert_eq!(key_epoch(), Err(StoreError::Damaged));
+    assert!(fs::read(&database).unwrap() == swapped);
+    swap();
+
+    // An open takes no second table. Its page stays in the file without it.
+    change("DROP TABLE twin");
+    assert_eq!(place.refusal(), None);
+    swap();
+    place.refuses(StoreError::Damaged, "two swapped pages");
 }
 
 /// SQLite would write a journal back into the database, or delete it, before any check.
