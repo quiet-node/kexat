@@ -26,8 +26,10 @@ jobs:
     steps:
       - name: Take the archive that the run on main has checked
         run: |
-          run=$(gh run list --workflow harness.yml --branch main --event push --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[].databaseId')
-          [ -n "$run" ] || { echo "::error::The Harness workflow has no successful run for this commit on main."; exit 1; }
+          # A signed tag is an object of its own, so the tag is resolved to its commit here.
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)
+          run=$(gh run list --workflow harness.yml --branch main --event push --commit "$commit" --status success --limit 1 --json databaseId --jq '.[].databaseId')
+          [ -n "$run" ] || { echo "::error::The Harness workflow has no successful run on main for the commit $commit."; exit 1; }
           # A run for documents alone succeeds too, but hands on nothing.
           handed_on=$(gh run view "$run" --json jobs --jq '[.jobs[] | select(.name | startswith("programs")) | .steps[] | select(.name == "Hand on the archive" and .conclusion == "success")] | length')
           [ "$handed_on" = 1 ] || { echo "::error::The run $run has built no programs."; exit 1; }
@@ -54,6 +56,6 @@ jobs:
 
               curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | sh
 
-          Kexat is free software under the GNU Affero General Public License, version 3 only. The source of this build: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA
+          Kexat is free software under the GNU Affero General Public License, version 3 only. The source of this build: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME
           END
           gh release create "$GITHUB_REF_NAME" archive/* --verify-tag --prerelease --title "Kexat $GITHUB_REF_NAME (trial, made-up secrets only)" --notes-file "$RUNNER_TEMP/notes.md"
