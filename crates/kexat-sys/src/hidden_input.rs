@@ -157,7 +157,7 @@ mod tests {
 
     /// Writes what was typed as the system does: what fits, and a NUL after it.
     fn write(typed: &[u8], buffer: &mut [u8]) {
-        let kept = typed.len().min(buffer.len() - 1);
+        let kept = typed.len().min(buffer.len().saturating_sub(1));
         buffer[..kept].copy_from_slice(&typed[..kept]);
         buffer[kept] = 0;
     }
