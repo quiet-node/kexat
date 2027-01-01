@@ -356,8 +356,9 @@ fn a_damaged_page_of_a_login_ends_the_list() {
 
 /// The names and the usernames of a part of the list, and whether more follows.
 fn texts(part: &(Vec<LoginEntry>, bool)) -> (Vec<(&str, &str)>, bool) {
-    let text = |entry: &LoginEntry| (entry.name.as_str(), entry.username.as_str());
-    (part.0.iter().map(text).collect(), part.1)
+    let entries = part.0.iter();
+    let texts = entries.map(|entry| (entry.name.as_str(), entry.username.as_str()));
+    (texts.collect(), part.1)
 }
 
 #[test]
