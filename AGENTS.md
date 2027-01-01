@@ -150,7 +150,7 @@ Sections 7.1 to 7.4 bind the Rust core: `kexatd`, `kexat`, the SSH agent, `kexat
 
 ### 7.1 Language and structure
 
-- `unsafe` code and FFI are confined to one small reviewed crate (secret buffer locking, the core dump limit, sandbox entry, the read of a peer's user id, the read of the clock, the peer audit-token read, the code-signature check, the read of the access control list of an open file or folder with its release, the read of the own user id, the one checked call that starts SQLite, in a release only in the core, and, for one test program only and never in a release, the call that sets the memory allocator of SQLite; ADR 0044). Every other crate forbids `unsafe` code. A second `unsafe` or FFI site needs an ADR.
+- `unsafe` code and FFI are confined to one small reviewed crate (secret buffer locking, the core dump limit, sandbox entry, the read of a peer's user id, the read of the clock, the peer audit-token read, the code-signature check, the read of the access control list of an open file or folder with its release, the read of the own user id, the hidden input of `kexat add`, the one checked call that starts SQLite, in a release only in the core, and, for one test program only and never in a release, the call that sets the memory allocator of SQLite; ADR 0044). Every other crate forbids `unsafe` code. A second `unsafe` or FFI site needs an ADR.
 - Pure logic (policy, check order, statement encoding, key hierarchy, backup format, log chain, helper protocol, parsers) in Rust crates with no platform-specific code. Platform code behind the narrow seams in SA section 12.
 - All time reads go through the one clock interface (`mach_continuous_time` in release). Do not read system clocks directly for expiry logic.
 - Every external boundary (the local socket, files, helper replies) has one decoder with a size cap, a depth cap and a defined error type.
@@ -162,7 +162,7 @@ Sections 7.1 to 7.4 bind the Rust core: `kexatd`, `kexat`, the SSH agent, `kexat
 - `RLIMIT_CORE` is zero in the core, the helper, the courier and the bridge host. Hardened runtime on; no `get-task-allow` in any release entitlement.
 - No `println!`, `eprintln!`, `print!`, `dbg!`, `{:?}` formatting or other string formatting of secret-bearing values. Use the core's structured logging; secret values are never formatted into a log field. A scrubber runs over every reply that crosses to an agent.
 - Never copy a secret into a log row, audit entry, diagnostic export, error message, popup text, file name, notification, pasteboard (except an owner-requested copy with a timed clear) or crash annotation.
-- Compare secrets and MACs in constant time with `subtle` (`ConstantTimeEq`); never `==` on secret bytes.
+- Compare secrets and MACs in constant time with `subtle` (`ConstantTimeEq`); never `==` on secret bytes. One exception: the two entries of a password that `kexat add` has asked for at the terminal (ADR 0045).
 
 ### 7.3 Hostile input and non-panicking parsing
 
