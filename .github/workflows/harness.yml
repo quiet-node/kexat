@@ -722,13 +722,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: a28dec77934149955373f875076056cb2d7abc68 # Temporary: programs that are still changing, for an early run of the installer on a Mac.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          path: installer
-      - name: Take the installer of this branch
-        run: cp installer/install.sh install.sh
       - name: Build and pack the programs as a release does
         if: runner.os == 'macOS'
         run: |
@@ -756,13 +749,6 @@ jobs:
           export PATH=/usr/bin:/bin:/usr/sbin:/sbin
           CURL_HOME=$RUNNER_TEMP/curl sh < "$GITHUB_WORKSPACE/install.sh"
           zsh -ic 'kexat setup' # A new shell that reads ~/.zshrc, as a new Terminal window does.
-          echo "== temporary: a second install while kexatd runs"
-          sw_vers; pgrep -lx kexatd
-          CURL_HOME=$RUNNER_TEMP/curl sh < "$GITHUB_WORKSPACE/install.sh"
-          ls -l@ ~/.local/bin; cat ~/.zshrc
-          test "$(grep -c '\.local/bin' ~/.zshrc)" = 1
-          codesign --verify --strict ~/.local/bin/kexat ~/.local/bin/kexatd
-          zsh -ic 'kexat stop && kexat start && kexat stop'
 
   # The check of the two seals of 0.1 with libsodium, a second library (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). It downloads one Ubuntu package, compares its size and SHA-256 before any byte of it is used, unpacks it into a temporary folder and installs nothing. The archive drops a version when a newer one replaces it; the snapshot service keeps it. A new version is a new pin: the values come from the signed index of the archive, and they change here and in that ADR. The script knows the hash of the library file and runs as the base commit has it, so its pull request comes first, and this one right after it: between the two, the check is red everywhere.
   seal-check:
