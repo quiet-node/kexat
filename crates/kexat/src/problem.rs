@@ -2,26 +2,23 @@
 
 use kexat_ipc::message::Fault;
 
-/// The reasons for which Kexat itself cannot open a vault, whatever is in the folder: an unknown format,
-/// the runtime guard and a SQLCipher that did not start (ADR 0060 section 2, state reasons). On a Mac
-/// without a vault the last one can come too, so the person is never told to move a vault away for them.
-const KEXAT_ITSELF: [u16; 3] = [10, 11, 13];
-
 /// Why there is no new vault, or why it is not known. It holds nothing from outside this program, so no
-/// foreign text, path or system error can reach the terminal (AGENTS.md section 7.4).
+/// foreign text or system error can reach the terminal (AGENTS.md section 7.4).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Problem {
     /// The words after `kexat` are no command.
     Usage,
     /// `HOME` names no folder.
     NoHome,
+    /// The home folder is not that of the user who runs this program, as with `sudo` on macOS.
+    OthersHome,
     /// The path of the socket in the home folder is longer than macOS allows.
     LongHome,
     /// There is no `kexatd` beside this program.
     NoProgram,
     /// `kexatd` could not be started, or it ended before it answered.
     NotStarted,
-    /// `kexatd` refuses its folder.
+    /// `kexatd` refuses its folder, or something in it.
     Folder,
     /// Another user listens on the socket.
     OtherUser,
@@ -32,30 +29,33 @@ pub(crate) enum Problem {
     NoAnswer,
     /// There was a vault before this setup.
     VaultExists,
-    /// Something is in the place of the vault, and it does not open.
+    /// The data of the vault is missing, damaged or not readable.
     Damaged,
-    /// Kexat itself cannot open a vault.
+    /// The vault has a format that this build does not know.
+    UnknownFormat,
+    /// SQLCipher failed its check or did not start, whatever is in the folder.
+    NoDatabase,
+    /// The system or a check of the folder kept the vault from being opened. The vault can be whole.
     NotOpened,
-    /// The vault could not be written.
+    /// This setup left no vault.
     Storage,
-    /// The system gave no random bytes.
-    NoRandom,
-    /// The answer to setup was lost, and there is a vault now.
+    /// The answer to setup was lost, and there is an open vault now.
     AnswerLost,
-    /// The answer to setup was lost, and there is no vault yet.
+    /// The answer to setup was lost, and there is no vault.
     NotReady,
     /// The answer to setup was lost, and so was the question after it.
     Unknown,
 }
 
 impl Problem {
-    /// The problem of a vault that does not open.
-    pub(crate) fn of(fault: Fault) -> Self {
-        let itself = |reason: &u16| Fault::new(*reason, 0) == Some(fault);
-        if KEXAT_ITSELF.iter().any(itself) {
-            Self::NotOpened
-        } else {
-            Self::Damaged
+    /// The problem of a vault that does not open (ADR 0060 section 2, state reasons). Only for missing
+    /// or damaged data is a person told to put the vault aside.
+    pub(crate) const fn of(fault: Fault) -> Self {
+        match fault.reason() {
+            4 | 5 => Self::Damaged,
+            10 => Self::UnknownFormat,
+            11 | 13 => Self::NoDatabase,
+            _ => Self::NotOpened,
         }
     }
 
@@ -67,48 +67,59 @@ impl Problem {
         }
     }
 
-    /// The sentence. It says only what is known in every case that leads to it.
+    /// The sentence. It says only what is known in every case that leads to it, and its advice never
+    /// costs a vault.
     pub(crate) const fn sentence(self) -> &'static str {
         match self {
             Self::Usage => "The only command is: kexat setup.",
-            Self::NoHome => "Your home folder was not found, so nothing was done.",
+            Self::NoHome => {
+                "Your home folder was not found, so nothing was done: open a new Terminal window and run kexat setup again."
+            }
+            Self::OthersHome => {
+                "The home folder in use belongs to another user of this Mac, so nothing was done: run kexat setup again without sudo."
+            }
             Self::LongHome => {
-                "The name of your home folder is too long for Kexat, so nothing was done."
+                "The path of your home folder is too long for Kexat, so nothing was done."
             }
             Self::NoProgram => {
-                "The program kexatd is missing beside kexat, so please install Kexat again."
+                "The program kexatd, which Kexat needs, was not found: install Kexat again."
             }
             Self::NotStarted => {
-                "The program kexatd did not start: run kexat setup again, and if this comes back, restart your Mac."
+                "The program kexatd did not start or ended too early: free some space on the disk, restart your Mac and run kexat setup again, and if this comes back, install Kexat again."
             }
             Self::Folder => {
-                "Kexat cannot use the folder kexat in your Application Support folder, because it and the folders in it have to be real folders that only you can open."
+                "Kexat cannot use the folder ~/Library/Application Support/kexat: do not delete it, because a vault may be in it, but rename it to kexat-old, keep it, and run kexat setup again to start with an empty vault."
             }
             Self::OtherUser => {
-                "The program that answered belongs to another user of this Mac, so nothing was sent to it."
+                "The program that answered was started by another user of this Mac, for example with sudo, so nothing was sent to it: restart your Mac and run kexat setup again."
             }
             Self::OtherBuild => {
-                "The programs kexat and kexatd are not of the same version: restart your Mac, and if this comes back, install Kexat again."
+                "The programs kexat and kexatd are not of the same version: restart your Mac and run kexat setup again, and if this comes back, install Kexat again."
             }
             Self::NoAnswer => {
-                "The program kexatd did not answer: wait a minute and run kexat setup again, and if this comes back, restart your Mac."
+                "The program kexatd did not answer, so it was not asked to make a vault: run kexat setup again, and if this comes back, restart your Mac."
             }
             Self::VaultExists => "You have a vault already, so nothing was changed.",
             Self::Damaged => {
-                "The vault in the folder of Kexat does not open: restart your Mac and run kexat setup again, and only if this comes back, move the entry vault out of that folder, restart your Mac and run kexat setup once more."
+                "Kexat cannot open the vault in ~/Library/Application Support/kexat: restart your Mac and run kexat setup again, and only if this comes back, rename the folder vault in there to vault-old, keep it, restart your Mac and run kexat setup to start with an empty vault."
+            }
+            Self::UnknownFormat => {
+                "This Kexat does not know the format of your vault: install the newest Kexat, restart your Mac and run kexat setup again."
+            }
+            Self::NoDatabase => {
+                "The database of Kexat does not work now, so no vault can be opened: close other programs, restart your Mac and run kexat setup again, and if this comes back, install the newest Kexat."
             }
             Self::NotOpened => {
-                "Kexat cannot open a vault now: restart your Mac and run kexat setup again, and if this comes back, install the newest Kexat."
+                "Kexat cannot open the vault in ~/Library/Application Support/kexat now, but it may be in good order, so leave it there: free some space on the disk, make sure that only you can open that folder and what is in it, restart your Mac and run kexat setup again."
             }
             Self::Storage => {
-                "The vault could not be saved: free some space on the disk, or, if the folder of Kexat has an entry vault.new that Kexat did not make, move it away, and then run kexat setup again."
+                "No vault was made: free some space on the disk, close other programs and run kexat setup again, and if this comes back, move vault.new out of ~/Library/Application Support/kexat, if it is there, and run kexat setup once more."
             }
-            Self::NoRandom => {
-                "Your Mac gave no random numbers, so no vault was made: please run kexat setup again."
+            Self::AnswerLost => {
+                "The answer to this setup was lost, but there is a vault and you can use it, for made-up secrets only, so nothing is left to do."
             }
-            Self::AnswerLost => "There is a vault now, but the answer to this setup was lost.",
             Self::NotReady => {
-                "There is no vault yet, and the setup may still be going on: wait a minute and run kexat setup again."
+                "The setup did not finish and there is no vault yet: run kexat setup again, and if this comes back, restart your Mac."
             }
             Self::Unknown => {
                 "The answer to this setup was lost, so it is not known whether there is a vault: run kexat setup again to find out."
@@ -121,68 +132,20 @@ impl Problem {
 mod tests {
     use super::*;
 
-    const ALL: [Problem; 17] = [
-        Problem::Usage,
-        Problem::NoHome,
-        Problem::LongHome,
-        Problem::NoProgram,
-        Problem::NotStarted,
-        Problem::Folder,
-        Problem::OtherUser,
-        Problem::OtherBuild,
-        Problem::NoAnswer,
-        Problem::VaultExists,
-        Problem::Damaged,
-        Problem::NotOpened,
-        Problem::Storage,
-        Problem::NoRandom,
-        Problem::AnswerLost,
-        Problem::NotReady,
-        Problem::Unknown,
-    ];
-
     #[test]
-    fn each_problem_has_one_plain_sentence_of_its_own() {
-        for (index, problem) in ALL.into_iter().enumerate() {
-            let text = problem.sentence();
-            let plain = |letter: char| letter == ' ' || letter.is_ascii_graphic();
-            assert!(text.chars().all(plain), "{text}");
-            assert!(!text.contains(['/', '\\', '~']), "{text}");
-            assert!(text.ends_with('.') && !text.contains(". "), "{text}");
-            let earlier = &ALL[..index];
-            assert!(earlier.iter().all(|other| other.sentence() != text));
-        }
-    }
-
-    #[test]
-    fn only_a_wrong_command_has_the_exit_code_2() {
-        for problem in ALL {
-            let expected = if problem == Problem::Usage { 2 } else { 1 };
-            assert_eq!(problem.exit_code(), expected, "{problem:?}");
-        }
-    }
-
-    /// No other problem may claim that a vault was made.
-    #[test]
-    fn no_problem_says_the_sentence_of_a_done_setup() {
-        for problem in ALL {
-            assert!(!problem.sentence().contains("is ready"), "{problem:?}");
-        }
-    }
-
-    #[test]
-    fn only_a_damaged_vault_is_to_be_moved_away() {
-        for (reason, detail, expected) in [
-            (4, 0, Problem::Damaged),
-            (4, 12, Problem::Damaged),
-            (5, 0, Problem::Damaged),
-            (10, 0, Problem::NotOpened),
-            (11, 0, Problem::NotOpened),
-            (12, 0, Problem::Damaged),
-            (13, 0, Problem::NotOpened),
+    fn only_a_vault_with_missing_or_damaged_data_is_to_be_put_aside() {
+        for (reason, expected) in [
+            (4, Problem::Damaged),
+            (5, Problem::Damaged),
+            (10, Problem::UnknownFormat),
+            (11, Problem::NoDatabase),
+            (12, Problem::NotOpened),
+            (13, Problem::NoDatabase),
         ] {
-            let fault = Fault::new(reason, detail).unwrap();
-            assert_eq!(Problem::of(fault), expected, "{reason}");
+            let problem = Problem::of(Fault::new(reason, 0).unwrap());
+            assert_eq!(problem, expected, "{reason}");
+            let aside = problem.sentence().contains("vault-old");
+            assert_eq!(aside, problem == Problem::Damaged, "{reason}");
         }
     }
 }

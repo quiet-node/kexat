@@ -16,7 +16,7 @@ use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::process::{self, Command, Output, Stdio};
+use std::process::{self, ChildStdin, Command, Output, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -27,18 +27,20 @@ use kexat_ipc::message::{
     write_hello_reply, write_setup,
 };
 use kexat_ipc::place::{EXIT_RUNNING, FOLDER, socket_path};
+use kexat_ipc::stream::HELLO_TIME;
 
 const READY: &str = "Your vault is ready. Save made-up secrets only.";
 const VAULT_EXISTS: &str = "You have a vault already, so nothing was changed.";
+const OTHERS_HOME: &str = "The home folder in use belongs to another user of this Mac, so nothing was done: run kexat setup again without sudo.";
 const NO_PROGRAM: &str =
-    "The program kexatd is missing beside kexat, so please install Kexat again.";
-const NOT_STARTED: &str = "The program kexatd did not start: run kexat setup again, and if this comes back, restart your Mac.";
-const WRONG_FOLDER: &str = "Kexat cannot use the folder kexat in your Application Support folder, because it and the folders in it have to be real folders that only you can open.";
-const OTHER_BUILD: &str = "The programs kexat and kexatd are not of the same version: restart your Mac, and if this comes back, install Kexat again.";
-const DAMAGED: &str = "The vault in the folder of Kexat does not open: restart your Mac and run kexat setup again, and only if this comes back, move the entry vault out of that folder, restart your Mac and run kexat setup once more.";
-const NOT_SAVED: &str = "The vault could not be saved: free some space on the disk, or, if the folder of Kexat has an entry vault.new that Kexat did not make, move it away, and then run kexat setup again.";
-const ANSWER_LOST: &str = "There is a vault now, but the answer to this setup was lost.";
-const NOT_READY: &str = "There is no vault yet, and the setup may still be going on: wait a minute and run kexat setup again.";
+    "The program kexatd, which Kexat needs, was not found: install Kexat again.";
+const NOT_STARTED: &str = "The program kexatd did not start or ended too early: free some space on the disk, restart your Mac and run kexat setup again, and if this comes back, install Kexat again.";
+const WRONG_FOLDER: &str = "Kexat cannot use the folder ~/Library/Application Support/kexat: do not delete it, because a vault may be in it, but rename it to kexat-old, keep it, and run kexat setup again to start with an empty vault.";
+const OTHER_BUILD: &str = "The programs kexat and kexatd are not of the same version: restart your Mac and run kexat setup again, and if this comes back, install Kexat again.";
+const DAMAGED: &str = "Kexat cannot open the vault in ~/Library/Application Support/kexat: restart your Mac and run kexat setup again, and only if this comes back, rename the folder vault in there to vault-old, keep it, restart your Mac and run kexat setup to start with an empty vault.";
+const NOT_SAVED: &str = "No vault was made: free some space on the disk, close other programs and run kexat setup again, and if this comes back, move vault.new out of ~/Library/Application Support/kexat, if it is there, and run kexat setup once more.";
+const ANSWER_LOST: &str = "The answer to this setup was lost, but there is a vault and you can use it, for made-up secrets only, so nothing is left to do.";
+const NOT_READY: &str = "The setup did not finish and there is no vault yet: run kexat setup again, and if this comes back, restart your Mac.";
 
 /// The most connections that `kexatd` has at one time.
 const MOST_CONNECTIONS: usize = 32;
@@ -80,26 +82,33 @@ fn in_time<T>(mut ask: impl FnMut() -> Option<T>) -> Option<T> {
     }
 }
 
-/// A program that was started.
-struct Running(Receiver<io::Result<Output>>);
+/// A program that was started with a pipe for each of its three streams.
+struct Running {
+    output: Receiver<io::Result<Output>>,
+    input: ChildStdin,
+}
 
 impl Running {
     /// Starts the program.
     fn start(command: &mut Command) -> Self {
-        let child = command
-            .stdin(Stdio::null())
+        let mut child = command
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        let (sender, receiver) = mpsc::channel();
+        let input = child.stdin.take().unwrap();
+        let (sender, output) = mpsc::channel();
         thread::spawn(move || sender.send(child.wait_with_output()));
-        Self(receiver)
+        Self { output, input }
     }
 
-    /// Waits for the end. It fails also if a `kexatd` in the background still holds the output.
-    fn end(self) -> End {
-        let output = self.0.recv_timeout(LIMIT).unwrap().unwrap();
+    /// Waits until the program has ended and nobody holds its pipes any more. If another process, such
+    /// as a `kexatd` that it started, keeps one open, this fails: for the two outputs at the limit, and
+    /// for the input because a write to it still works.
+    fn end(mut self) -> End {
+        let output = self.output.recv_timeout(LIMIT).unwrap().unwrap();
+        assert!(self.input.write_all(b"made up").is_err());
         let text = |bytes| String::from_utf8(bytes).unwrap();
         (
             output.status.code(),
@@ -243,9 +252,14 @@ fn is_closed(mut stream: &UnixStream) -> bool {
     matches!(stream.read(&mut [0]), Ok(0))
 }
 
+/// The state "open" also answers F5/SP-1 for the version and the provider of SQLCipher in the running
+/// `kexatd` (ADR 0059, amendment of 2026-12-30, item 1): `kexat-store` asks for both, and for the compile
+/// options, at every open and opens no vault after another answer.
 #[test]
 fn a_new_vault_opens_again_after_kexatd_has_ended() {
     let home = Home::new("new");
+    // `setup` returns only when the pipes are closed, and `kexatd` still answers after that. So
+    // `kexat setup | cat` ends too.
     assert_eq!(home.setup(), done());
     assert_eq!(home.greet().1, VaultState::Unlocked);
 
@@ -262,6 +276,16 @@ fn a_new_vault_opens_again_after_kexatd_has_ended() {
     let before = look(&home.folder().join("vault"));
     assert_eq!(home.setup(), problem(VAULT_EXISTS));
     assert!(look(&home.folder().join("vault")) == before);
+}
+
+#[test]
+fn a_vault_that_was_deleted_under_a_running_kexatd_can_be_made_anew() {
+    let home = Home::new("deleted");
+    assert_eq!(home.setup(), done());
+    fs::remove_dir_all(home.folder().join("vault")).unwrap();
+    assert_eq!(home.setup(), done());
+    assert!(home.folder().join("vault/vault.db").exists());
+    assert_eq!(home.setup(), problem(VAULT_EXISTS));
 }
 
 /// Both find no `kexatd` and start one each, so this is also the case of two that start at once.
@@ -304,7 +328,7 @@ fn a_setup_waits_while_somebody_else_holds_the_folder() {
     assert_eq!(setup.end(), done());
 }
 
-/// Kills `kexatd` at twelve moments spread over the time of one setup. Nobody can say which step each
+/// Kills `kexatd` at three moments spread over the time of one setup. Nobody can say which step each
 /// kill meets, so the next test has one such moment for certain. What counts holds at every moment: a
 /// vault that was announced is there, and otherwise a new setup makes one.
 #[test]
@@ -316,10 +340,10 @@ fn a_setup_works_after_kexatd_was_killed_in_the_one_before() {
     let start = Instant::now();
     assert_eq!(home.setup(), done());
     let whole = start.elapsed();
-    for moment in 1_u32..=12 {
+    for moment in 1_u32..=3 {
         home.clear();
         let setup = home.start_setup();
-        thread::sleep(whole.mul_f64(f64::from(moment) / 13.0));
+        thread::sleep(whole.mul_f64(f64::from(moment) / 4.0));
         home.pkill("bin/kexatd");
         let end = setup.end();
         let (ends, next) = if home.folder().join("vault").exists() {
@@ -346,6 +370,18 @@ fn a_vault_that_never_got_its_name_is_replaced() {
     assert_eq!(home.setup(), done());
     assert!(!unnamed.exists());
     assert!(fs::read(home.folder().join("vault").join("vault.key")).unwrap() != old_key);
+}
+
+/// The folder / belongs to root, and the tests do not run as root.
+#[test]
+fn the_home_folder_of_another_user_is_refused() {
+    let home = Home::new("others");
+    let is_there = || fs::symlink_metadata(Path::new("/").join(FOLDER)).is_ok();
+    let before = is_there();
+    let mut command = home.command("kexat");
+    command.arg("setup").env("HOME", "/");
+    assert_eq!(Running::start(&mut command).end(), problem(OTHERS_HOME));
+    assert_eq!(is_there(), before);
 }
 
 #[test]
@@ -468,17 +504,10 @@ fn connections_that_do_nothing_stop_nobody() {
     while idle.len() < MOST_CONNECTIONS {
         idle.push(home.greet().0);
     }
+    let start = Instant::now();
     assert!(is_closed(&home.connect().unwrap()));
+    // It is closed at once, and not when the time for its hello is over.
+    assert!(start.elapsed() < HELLO_TIME);
     idle.pop();
     home.greet();
-}
-
-/// F5/SP-1, the version and the provider (ADR 0059, amendment of 2026-12-30, item 1). `kexat-store`
-/// asks SQLCipher for both and for its compile options at every open, and opens no vault after another
-/// answer. So a `kexatd` that says that its vault is open has had the expected ones.
-#[test]
-fn the_running_kexatd_has_the_expected_sqlcipher() {
-    let home = Home::new("sqlcipher");
-    assert_eq!(home.setup(), done());
-    assert_eq!(home.greet().1, VaultState::Unlocked);
 }

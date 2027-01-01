@@ -8,7 +8,7 @@ use std::time::Duration;
 use std::{env, io, thread};
 
 use kexat_ipc::message::VaultState;
-use kexat_ipc::place::{EXIT_FOLDER, EXIT_RUNNING};
+use kexat_ipc::place::{EXIT_ACCEPT, EXIT_FOLDER, EXIT_RUNNING};
 use kexat_ipc::stream::FRAME_TIME;
 use kexat_sys::monotonic_now;
 
@@ -21,59 +21,46 @@ const PAUSE: Duration = Duration::from_millis(50);
 /// Returns a connection to `kexatd` after its hello, with the state of the vault. It starts `kexatd` if
 /// nobody listens. One limit covers the start, every try and the hello.
 ///
-/// # Errors
-///
-/// The reason why there is no connection. A `kexatd` that this call started is ended then, so that none
-/// stays behind that holds the folder and does not answer.
-pub(crate) fn reach(home: &Path, socket: &Path) -> Result<(UnixStream, VaultState), Problem> {
-    let mut child = None;
-    let answer = first_answer(home, socket, &mut child);
-    if let (Err(_), Some(child)) = (&answer, &mut child) {
-        // Both calls fail only for a process that is gone already.
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    answer
-}
-
-/// Tries to connect until an answer comes, the started `kexatd` ends or the time is over. The process
-/// that it started last is left in `child`.
-///
 /// A connection without an answer is tried again: a `kexatd` that is ending, or that has as many
 /// connections as it takes, closes a new one without a byte, and nothing was asked of it yet.
-fn first_answer(
-    home: &Path,
-    socket: &Path,
-    child: &mut Option<Child>,
-) -> Result<(UnixStream, VaultState), Problem> {
+///
+/// # Errors
+///
+/// The reason why there is no connection. A `kexatd` that is only slow keeps running, because it may
+/// serve another `kexat` by then, and the next run finds it. Dropping the [`Child`] does not wait for it,
+/// and once this program has ended, macOS clears it away when it ends.
+pub(crate) fn reach(home: &Path, socket: &Path) -> Result<(UnixStream, VaultState), Problem> {
     // An error of the clock ends the wait, as `monotonic_now` asks.
     let now = || monotonic_now().map_err(|_| Problem::NoAnswer);
     let end = now()?.checked_add(FRAME_TIME).ok_or(Problem::NoAnswer)?;
+    let mut child = None;
     loop {
         let left = end.checked_sub(now()?).ok_or(Problem::NoAnswer)?;
         match connect(socket, left) {
             Ok(Some(answer)) => return Ok(answer),
-            Ok(None) if child.is_none() => *child = Some(start(home)?),
+            Ok(None) if child.is_none() => child = Some(start(home)?),
             Ok(None) | Err(Problem::NoAnswer) => {}
             Err(problem) => return Err(problem),
         }
         thread::sleep(PAUSE);
-        if let Some(process) = child
+        if let Some(process) = &mut child
             && let Some(status) = process.try_wait().map_err(|_| Problem::NotStarted)?
         {
             after_end(status.code())?;
             // Another `kexatd` has the folder. If that one is ending, the next round starts a new one.
-            *child = None;
+            child = None;
         }
     }
 }
 
 /// What the exit code of a `kexatd` that ended before its first answer means: `Ok` if another one has
-/// the folder, which is the one to ask then.
+/// the folder, which is the one to ask then. An end by a signal has no code. macOS also ends a program
+/// like that whose signature it refuses, so it counts as a failed start.
 fn after_end(code: Option<i32>) -> Result<(), Problem> {
     match code.and_then(|code| u8::try_from(code).ok()) {
         Some(EXIT_RUNNING) => Ok(()),
         Some(EXIT_FOLDER) => Err(Problem::Folder),
+        Some(EXIT_ACCEPT) => Err(Problem::NoAnswer),
         _ => Err(Problem::NotStarted),
     }
 }
@@ -93,10 +80,8 @@ fn beside(own: &Path) -> io::Result<PathBuf> {
 /// Starts `program`, an absolute path, with `HOME` as its whole environment and with no input or output.
 /// A process group of its own keeps Ctrl-C in the terminal away from it.
 ///
-/// For these settings the standard library of Rust 1.100.1 calls `posix_spawnp` on macOS and does not
-/// fork (`library/std/src/sys/process/unix/unix.rs`, read on 2027-01-01). This program never holds a
-/// secret buffer, so the process that it starts could not inherit one in any case (ADR 0045, amendment
-/// of 2026-12-31 on the limits of the secret buffer, point 1).
+/// For these settings the standard library of Rust 1.100.1 uses `posix_spawnp` on macOS and never forks,
+/// and this program holds no secret buffer (ADR 0045, amendment of 2026-12-31, point 1).
 fn spawn(program: &Path, home: &Path) -> Result<Child, Problem> {
     Command::new(program)
         .env_clear()
@@ -120,12 +105,12 @@ mod tests {
 
     use super::*;
 
-    /// An end by a signal has no code.
     #[test]
     fn the_exit_code_tells_what_to_do_next() {
         assert_eq!(after_end(Some(3)), Ok(()));
         assert_eq!(after_end(Some(4)), Err(Problem::Folder));
-        for code in [Some(0), Some(1), Some(2), Some(101), Some(259), None] {
+        assert_eq!(after_end(Some(5)), Err(Problem::NoAnswer));
+        for code in [Some(0), Some(1), Some(259), None] {
             assert_eq!(after_end(code), Err(Problem::NotStarted), "{code:?}");
         }
     }

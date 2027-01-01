@@ -97,7 +97,7 @@ pub fn check_private(file: &File, kind: PrivateKind) -> Result<(), NotPrivate> {
     if !kind.fits(&facts) {
         return Err(NotPrivate::Kind);
     }
-    if facts.uid() != own_account() {
+    if !belongs_to_me(&facts) {
         return Err(NotPrivate::Owner);
     }
     let mode = match kind {
@@ -113,6 +113,12 @@ pub fn check_private(file: &File, kind: PrivateKind) -> Result<(), NotPrivate> {
     #[cfg(target_os = "macos")]
     no_access_list(file)?;
     Ok(())
+}
+
+/// Whether the entry with these facts belongs to the effective user of this process. Under `sudo` that is
+/// root, and not the person who typed it.
+pub fn belongs_to_me(facts: &Metadata) -> bool {
+    facts.uid() == own_account()
 }
 
 /// The effective user id of this process.

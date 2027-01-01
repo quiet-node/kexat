@@ -17,7 +17,7 @@ use std::{
     time::Duration,
 };
 
-use kexat_sys::{NotPrivate, PrivateKind, check_private, open_private};
+use kexat_sys::{NotPrivate, PrivateKind, belongs_to_me, check_private, open_private};
 
 const CONTENT: &[u8] = b"made-up content";
 
@@ -124,6 +124,13 @@ fn an_entry_of_another_account_is_refused() {
         let refused = refusal(Path::new(path), kind);
         assert_eq!(refused, Some(NotPrivate::Owner), "{path}");
     }
+}
+
+#[test]
+fn only_an_own_entry_belongs_to_this_user() {
+    let place = Place::new("own");
+    assert!(belongs_to_me(&fs::metadata(&place.0).unwrap()));
+    assert!(!belongs_to_me(&fs::metadata("/usr").unwrap()));
 }
 
 #[test]

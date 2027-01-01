@@ -15,22 +15,27 @@ use kexat_sys::{check_peer, monotonic_now};
 use crate::vault::Job;
 
 /// The most connections at one time (SA 3.2). One more is closed at once.
-pub(crate) const MOST_CONNECTIONS: usize = 32;
+const MOST_CONNECTIONS: usize = 32;
 
-/// The pause after an `accept` that failed, for example because the process has too many open files. It
-/// would fail again at once and keep a processor busy.
-const PAUSE: Duration = Duration::from_millis(100);
+/// The most jobs that can wait for the vault: one of each connection, which asks for the next one only
+/// after the answer, and the one that ends the process. So handing over that last one never blocks.
+pub(crate) const MOST_JOBS: usize = MOST_CONNECTIONS + 1;
 
-/// Accepts connections as long as the process lives, and gives each a thread of its own. Nothing here
-/// waits for a peer (ADR 0055, item 2).
+/// Accepts connections and gives each a thread of its own, until an `accept` fails. Nothing here waits
+/// for a peer (ADR 0055, item 2).
+///
+/// No error is tried again, because it could come back at once for ever and keep a processor busy. The
+/// standard library already repeats a call that a signal has interrupted. An aborted connection is no
+/// exception: by the source of XNU, which was read on 2027-01-01 and not tested, macOS accepts a local
+/// connection whose peer is gone like any other, and gives that error again and again for a listener
+/// that takes no more.
+///
+/// The end of the process is safe: the vault first finishes the setup that it has begun, and a setup that
+/// is cut off still leaves no vault or a whole one. The next `kexat` starts `kexatd` again.
 pub(crate) fn accept_all(listener: &UnixListener, jobs: &SyncSender<Job>) {
     // Each connection holds a copy, so the number of copies beside this one is that of the connections.
     let places = Arc::new(());
-    loop {
-        let Ok((stream, _)) = listener.accept() else {
-            thread::sleep(PAUSE);
-            continue;
-        };
+    while let Ok((stream, _)) = listener.accept() {
         if Arc::strong_count(&places) > MOST_CONNECTIONS {
             continue;
         }
@@ -48,6 +53,8 @@ pub(crate) fn accept_all(listener: &UnixListener, jobs: &SyncSender<Job>) {
             }
         });
     }
+    // This fails only when the vault has ended, and the process with it.
+    let _ = jobs.send(Job::End);
 }
 
 /// Serves a connection whose peer has passed the check, until its end. `hello` is the same stream with
@@ -156,6 +163,7 @@ mod tests {
                     state = VaultState::Unlocked;
                     answer.send((outcome, state)).unwrap();
                 }
+                Job::End => break,
             }
         }
         setups
@@ -191,19 +199,6 @@ mod tests {
             Ok(count) => count == 0,
             Err(error) => error.kind() == io::ErrorKind::ConnectionReset,
         }
-    }
-
-    #[test]
-    fn a_second_setup_on_one_connection_is_told_that_a_vault_exists() {
-        let count = setups(HELLO_TIME, |mut stream| {
-            assert_eq!(greet(stream), Ok(VaultState::Uninitialized));
-            for (op_id, outcome) in [(2, Ok(())), (3, Err(SetupError::VaultExists))] {
-                write_setup(&mut stream, op_id).unwrap();
-                let reply = read_setup_reply(&mut stream, op_id);
-                assert_eq!(reply, Ok((outcome, VaultState::Unlocked)));
-            }
-        });
-        assert_eq!(count, 2);
     }
 
     #[test]
@@ -260,8 +255,15 @@ mod tests {
             write_setup(&mut stream, 2).unwrap();
             let reply = read_setup_reply(&mut stream, 2);
             assert_eq!(reply, Ok((Ok(()), VaultState::Unlocked)));
+            // Each request has the next operation id.
+            write_setup(&mut stream, 3).unwrap();
+            let reply = read_setup_reply(&mut stream, 3);
+            assert_eq!(
+                reply,
+                Ok((Err(SetupError::VaultExists), VaultState::Unlocked))
+            );
         });
-        assert_eq!(count, 1);
+        assert_eq!(count, 2);
     }
 
     #[test]
@@ -274,31 +276,14 @@ mod tests {
         assert_eq!(count, 0);
     }
 
-    /// Linux has no check of the peer, so every connection would be refused there.
+    /// The error is that nobody waits at a listener that does not block. It would come again at once.
     #[test]
-    #[cfg(target_os = "macos")]
-    fn one_connection_too_many_is_closed_until_another_one_ends() {
-        use std::time::Instant;
-
-        let home = crate::run_folder::tests::Home::new("many");
-        let (listener, _lock) = crate::run_folder::open(&home.0).unwrap();
-        let (jobs, inbox) = sync_channel(MOST_CONNECTIONS);
-        thread::spawn(move || vault(&inbox));
+    fn a_failed_accept_ends_the_process() {
+        let home = crate::run_folder::tests::Home::new("accept");
+        let listener = UnixListener::bind(home.0.join("socket")).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let (jobs, inbox) = sync_channel(MOST_JOBS);
         thread::spawn(move || accept_all(&listener, &jobs));
-
-        let socket = kexat_ipc::place::socket_path(&home.0).unwrap();
-        let connect = || UnixStream::connect(&socket).unwrap();
-        let mut streams: Vec<_> = (0..MOST_CONNECTIONS).map(|_| connect()).collect();
-        for stream in &streams {
-            assert_eq!(greet(stream), Ok(VaultState::Uninitialized));
-        }
-        let start = Instant::now();
-        assert!(is_closed(&connect()));
-        assert!(start.elapsed() < HELLO_TIME);
-
-        let ending = streams.pop().unwrap();
-        ending.shutdown(std::net::Shutdown::Write).unwrap();
-        assert!(is_closed(&ending));
-        assert_eq!(greet(&connect()), Ok(VaultState::Uninitialized));
+        assert!(matches!(inbox.recv_timeout(PATIENCE), Ok(Job::End)));
     }
 }

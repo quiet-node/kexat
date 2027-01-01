@@ -173,12 +173,11 @@ fn states() -> Vec<(VaultState, [u32; 3])> {
 
 /// Every result of a setup with its code, from the table of code numbers in section 2, and the
 /// numbers of the states that can be beside it.
-const RESULTS: [(Result<(), SetupError>, u32, &[u32]); 5] = [
+const RESULTS: [(Result<(), SetupError>, u32, &[u32]); 4] = [
     (Ok(()), 0, &[6]),
     (Err(SetupError::VaultExists), 2, &[6]),
     (Err(SetupError::VaultLocked), 3, &[2]),
     (Err(SetupError::StorageError), 17, &[1, 2]),
-    (Err(SetupError::RandomError), 28, &[1]),
 ];
 
 const REFUSALS: [(ReplyError, u32); 2] = [(ReplyError::Outdated, 1), (ReplyError::Refused, 2)];

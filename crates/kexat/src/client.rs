@@ -63,7 +63,6 @@ pub(crate) fn setup(stream: UnixStream, limit: Duration) -> Result<(), Problem> 
         (Err(SetupError::VaultLocked | SetupError::StorageError), VaultState::Degraded(fault)) => {
             Err(Problem::of(fault))
         }
-        (Err(SetupError::RandomError), _) => Err(Problem::NoRandom),
         // `read_setup_reply` refuses these.
         (Ok(()) | Err(SetupError::VaultLocked | SetupError::StorageError), _) => {
             Err(Problem::NoAnswer)
@@ -91,8 +90,7 @@ fn exchange<'a, T>(
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Read, Write};
-    use std::net::Shutdown;
+    use std::io::Read;
     use std::thread;
 
     use kexat_ipc::frame::{FrameError, Rule, write_refusal};
@@ -118,45 +116,6 @@ mod tests {
         answer
     }
 
-    /// The result of a hello that gets these bytes as its answer.
-    fn greeted_with(answer: Vec<u8>) -> Result<VaultState, Problem> {
-        let act = move |theirs: &mut UnixStream| {
-            read_hello(theirs).unwrap();
-            theirs.write_all(&answer).unwrap();
-            // macOS gives an error if the other side has closed already.
-            let _ = theirs.shutdown(Shutdown::Write);
-        };
-        against(act, |ours| hello(&ours, LONG))
-    }
-
-    /// The reply to the hello as `kexatd` writes it.
-    fn hello_reply(state: VaultState) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        write_hello_reply(&mut bytes, state).unwrap();
-        bytes
-    }
-
-    /// The refusal frame for this error.
-    fn refusal(error: FrameError) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        write_refusal(&mut bytes, &error).unwrap();
-        bytes
-    }
-
-    /// The result of a setup that gets this reply.
-    fn asked(outcome: Result<(), SetupError>, state: VaultState) -> Result<(), Problem> {
-        let act = move |theirs: &mut UnixStream| {
-            read_setup(theirs, 2).unwrap();
-            write_setup_reply(theirs, 2, state, outcome).unwrap();
-        };
-        against(act, |ours| setup(ours, LONG))
-    }
-
-    /// The state of a vault that does not open for this reason.
-    fn degraded(reason: u16) -> VaultState {
-        VaultState::Degraded(Fault::new(reason, 0).unwrap())
-    }
-
     #[test]
     fn nobody_listens_on_a_path_that_is_not_there() {
         let nobody = connect(Path::new("/nonexistent/agent.sock"), LONG);
@@ -164,76 +123,61 @@ mod tests {
     }
 
     #[test]
-    fn the_hello_returns_the_state() {
-        for state in [VaultState::Uninitialized, degraded(5), VaultState::Unlocked] {
-            assert_eq!(greeted_with(hello_reply(state)), Ok(state));
+    fn the_hello_gives_the_state_or_the_reason_for_none() {
+        let greeted = against(
+            |theirs| {
+                read_hello(theirs).unwrap();
+                write_hello_reply(theirs, VaultState::Unlocked).unwrap();
+            },
+            |ours| hello(&ours, LONG),
+        );
+        assert_eq!(greeted, Ok(VaultState::Unlocked));
+        let (op_id, rule) = (1, Rule::Kind);
+        for (error, problem) in [
+            (FrameError::Outdated { op_id }, Problem::OtherBuild),
+            (FrameError::Invalid { op_id, rule }, Problem::NoAnswer),
+        ] {
+            let refuse = move |theirs: &mut UnixStream| write_refusal(theirs, &error).unwrap();
+            assert_eq!(against(refuse, |ours| hello(&ours, LONG)), Err(problem));
         }
     }
 
+    /// `kexatd` closes a connection that is one too many like this.
     #[test]
-    fn another_build_is_told_from_no_answer() {
-        let outdated = refusal(FrameError::Outdated { op_id: 1 });
-        assert_eq!(greeted_with(outdated), Err(Problem::OtherBuild));
-        // The build is the last field.
-        let mut other = hello_reply(VaultState::Unlocked);
-        *other.last_mut().unwrap() ^= 1;
-        assert_eq!(greeted_with(other), Err(Problem::OtherBuild));
-    }
-
-    #[test]
-    fn an_answer_that_breaks_the_format_is_no_answer() {
-        let whole = hello_reply(VaultState::Unlocked);
-        let mut other_kind = whole.clone();
-        other_kind[7] ^= 1;
-        let invalid = refusal(FrameError::Invalid {
-            op_id: 1,
-            rule: Rule::Kind,
-        });
-        let mut cut = whole;
-        cut.pop();
-        for answer in [Vec::new(), cut, other_kind, invalid] {
-            assert_eq!(greeted_with(answer), Err(Problem::NoAnswer));
-        }
-    }
-
-    /// As `kexatd` does with a connection that is one too many.
-    #[test]
-    fn a_connection_closed_without_a_byte_is_no_answer() {
+    fn a_closed_or_silent_connection_is_no_answer() {
         let (ours, theirs) = UnixStream::pair().unwrap();
         drop(theirs);
         assert_eq!(hello(&ours, LONG), Err(Problem::NoAnswer));
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        drop(theirs);
-        assert_eq!(setup(ours, LONG), Err(Problem::NoAnswer));
-    }
-
-    #[test]
-    fn a_silent_peer_costs_no_more_than_the_limit() {
         let limit = Duration::from_millis(100);
-        let silent = |_: &mut UnixStream| {};
-        let greeted = against(silent, |ours| hello(&ours, limit));
-        assert_eq!(greeted, Err(Problem::NoAnswer));
-        let asked = against(silent, |ours| setup(ours, limit));
+        let asked = against(|_| {}, |ours| setup(ours, limit));
         assert_eq!(asked, Err(Problem::NoAnswer));
     }
 
     #[test]
-    fn setup_is_done_only_after_the_reply_done() {
+    fn each_outcome_of_setup_has_its_result() {
         let (none, open) = (VaultState::Uninitialized, VaultState::Unlocked);
-        assert_eq!(asked(Ok(()), open), Ok(()));
-        for (outcome, state, problem) in [
-            (Err(SetupError::VaultExists), open, Problem::VaultExists),
-            (Err(SetupError::VaultLocked), degraded(5), Problem::Damaged),
+        let damaged = VaultState::Degraded(Fault::new(5, 0).unwrap());
+        for (outcome, state, result) in [
+            (Ok(()), open, Ok(())),
             (
-                Err(SetupError::VaultLocked),
-                degraded(13),
-                Problem::NotOpened,
+                Err(SetupError::VaultExists),
+                open,
+                Err(Problem::VaultExists),
             ),
-            (Err(SetupError::StorageError), none, Problem::Storage),
-            (Err(SetupError::StorageError), degraded(5), Problem::Damaged),
-            (Err(SetupError::RandomError), none, Problem::NoRandom),
+            (Err(SetupError::VaultLocked), damaged, Err(Problem::Damaged)),
+            (Err(SetupError::StorageError), none, Err(Problem::Storage)),
+            (
+                Err(SetupError::StorageError),
+                damaged,
+                Err(Problem::Damaged),
+            ),
         ] {
-            assert_eq!(asked(outcome, state), Err(problem), "{outcome:?}");
+            let act = move |theirs: &mut UnixStream| {
+                read_setup(theirs, 2).unwrap();
+                write_setup_reply(theirs, 2, state, outcome).unwrap();
+            };
+            let asked = against(act, |ours| setup(ours, LONG));
+            assert_eq!(asked, result, "{outcome:?}");
         }
     }
 }

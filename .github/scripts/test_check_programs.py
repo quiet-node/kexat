@@ -82,5 +82,17 @@ class Programs(unittest.TestCase):
         return self.root / name
 
 
+class Systems(unittest.TestCase):
+    @unittest.skipIf(sys.platform == "darwin", "macOS is the system that a release is for")
+    def test_a_release_of_the_core_for_another_system_stops(self):
+        """ADR 0013, item 3, "Provider". The compiler gets no other crate, so it fails both times. It meets the stop before it looks for them, and the error about a missing crate shows that it read the file."""
+        for assertions, stops in (("off", True), ("on", False)):
+            with self.subTest(debug_assertions=assertions), tempfile.TemporaryDirectory() as folder:
+                words = ["--edition", "2024", "--crate-type", "bin", "--emit", "metadata", "--out-dir", folder, "-C", f"debug-assertions={assertions}"]
+                done = subprocess.run(["rustc", *words, "crates/kexatd/src/main.rs"], cwd=ROOT, capture_output=True, text=True, timeout=60)
+                self.assertEqual("error: a release build of `kexatd` is for macOS only" in done.stderr, stops, done.stderr)
+                self.assertIn("kexat_ipc", done.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

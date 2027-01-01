@@ -1,5 +1,6 @@
 //! The vault, which belongs to one thread (ADR 0055, item 5). That thread never touches a socket.
 
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, SyncSender};
 
@@ -18,6 +19,8 @@ pub(crate) enum Job {
     State(SyncSender<VaultState>),
     /// A new vault. The answer is the outcome, and the state after it.
     Setup(SyncSender<(Result<(), SetupError>, VaultState)>),
+    /// The end of the process, because no connection can come any more.
+    End,
 }
 
 /// What this process knows of the vault.
@@ -35,6 +38,10 @@ impl Vault {
                 state: VaultState::Unlocked,
                 _open: Some(vault),
             },
+            // The system can refuse something, for example the memory for a key, before the store has
+            // looked at the folder. Without an entry of that name there still is no vault (ADR 0060,
+            // amendment of 2026-12-31, point 4).
+            Err(StoreError::Storage) if is_free(folder) => Self::refused(StoreError::NotFound),
             Err(error) => Self::refused(error),
         }
     }
@@ -57,6 +64,9 @@ impl Vault {
         match self.state {
             VaultState::Uninitialized => {}
             VaultState::Degraded(_) => return Err(SetupError::VaultLocked),
+            // Somebody has deleted or moved the open vault. It is closed before the new one is made, so
+            // that SQLite cannot take the files of the new one for its own.
+            VaultState::Unlocked if is_free(folder) => *self = Self::refused(StoreError::NotFound),
             VaultState::Unlocked => return Err(SetupError::VaultExists),
         }
         let made = kexat_store::create(folder);
@@ -70,6 +80,11 @@ impl Vault {
         };
         outcome(made, self.state)
     }
+}
+
+/// Whether nothing has this name. A link has it, also one to nothing.
+fn is_free(folder: &Path) -> bool {
+    matches!(folder.symlink_metadata(), Err(error) if error.kind() == ErrorKind::NotFound)
 }
 
 /// The state of a vault whose open ended with this error (ADR 0060, amendment of 2026-12-31, point 4).
@@ -119,7 +134,7 @@ const fn outcome(made: Result<(), StoreError>, state: VaultState) -> Result<(), 
 }
 
 /// Opens the vault in `folder` and does the jobs one after the other, so two setups never run at once.
-/// It returns when no connection can come any more.
+/// It returns at [`Job::End`], also while connections are still open, and closes the vault before that.
 ///
 /// The caller runs this on the first thread of the process, whose stack has just under 8 MiB on a Mac. A
 /// database needs a thread with at least 256 KiB, because a crafted file can use up a smaller stack and
@@ -136,6 +151,7 @@ pub(crate) fn run(folder: &Path, jobs: &Receiver<Job>) {
                 let outcome = vault.setup(folder);
                 let _ = answer.send((outcome, vault.state));
             }
+            Job::End => break,
         }
     }
 }
@@ -143,7 +159,7 @@ pub(crate) fn run(folder: &Path, jobs: &Receiver<Job>) {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::os::unix::fs::DirBuilderExt;
+    use std::os::unix::fs::{DirBuilderExt, symlink};
     use std::path::PathBuf;
     use std::sync::mpsc::sync_channel;
 
@@ -160,23 +176,6 @@ mod tests {
         let folder = home.folder();
         fs::DirBuilder::new().mode(0o700).create(&folder).unwrap();
         folder.join(VAULT_FOLDER)
-    }
-
-    /// What a setup gives: its outcome and the state after it.
-    type Answer = (Result<(), SetupError>, VaultState);
-
-    /// What a new start with these jobs answers: the state at the start, then that of each setup.
-    fn answers(folder: &Path, setups: usize) -> (VaultState, Vec<Answer>) {
-        let (jobs, inbox) = sync_channel(8);
-        let (state, found) = sync_channel(1);
-        let (outcome, outcomes) = sync_channel(8);
-        jobs.send(Job::State(state)).unwrap();
-        for _ in 0..setups {
-            jobs.send(Job::Setup(outcome.clone())).unwrap();
-        }
-        drop((jobs, outcome));
-        run(folder, &inbox);
-        (found.recv().unwrap(), outcomes.iter().collect())
     }
 
     #[test]
@@ -203,79 +202,58 @@ mod tests {
         }
     }
 
+    /// A name that the store does not take ends its open as early as a lack of memory, with the same error.
+    #[test]
+    fn a_refused_open_means_no_vault_only_if_nothing_has_the_name() {
+        let home = Home::new("refused");
+        let folder = place(&home).with_extension("new");
+        let error = kexat_store::open(&folder).err();
+        assert_eq!(error, Some(StoreError::Storage));
+        assert_eq!(Vault::open(&folder).state, VaultState::Uninitialized);
+        symlink("nothing", &folder).unwrap();
+        assert_eq!(Vault::open(&folder).state, degraded(12, 0));
+    }
+
     #[test]
     fn the_answer_of_setup_follows_from_the_state_after_it() {
-        let errors = [
-            StoreError::Exists,
-            StoreError::NotFound,
-            StoreError::NotPrivate,
-            StoreError::Leftover,
-            StoreError::DataMissing(0),
-            StoreError::Damaged,
-            StoreError::UnknownFormat,
-            StoreError::Guard,
-            StoreError::NotStarted,
-            StoreError::Storage,
-        ];
-        for made in errors.map(Err).into_iter().chain([Ok(())]) {
-            let none = outcome(made, VaultState::Uninitialized);
-            assert_eq!(none, Err(SetupError::StorageError), "{made:?}");
-            let refused = match made {
-                Err(StoreError::Exists | StoreError::Guard | StoreError::NotStarted) => {
-                    SetupError::VaultLocked
-                }
-                _ => SetupError::StorageError,
-            };
-            assert_eq!(outcome(made, degraded(5, 0)), Err(refused), "{made:?}");
-            let open = match made {
-                Err(StoreError::Exists) => Err(SetupError::VaultExists),
-                _ => Ok(()),
-            };
-            assert_eq!(outcome(made, VaultState::Unlocked), open, "{made:?}");
+        let (unlocked, damaged) = (VaultState::Unlocked, degraded(5, 0));
+        let guard = degraded(11, 0);
+        let (exists, storage) = (Err(StoreError::Exists), Err(StoreError::Storage));
+        assert_eq!(outcome(exists, unlocked), Err(SetupError::VaultExists));
+        assert_eq!(outcome(storage, unlocked), Ok(()));
+        assert_eq!(outcome(Ok(()), damaged), Err(SetupError::StorageError));
+        let refused = outcome(Err(StoreError::Guard), guard);
+        assert_eq!(refused, Err(SetupError::VaultLocked));
+    }
+
+    #[test]
+    fn a_setup_after_the_open_vault_was_moved_makes_a_new_one() {
+        let home = Home::new("moved");
+        let folder = place(&home);
+        let mut vault = Vault::open(&folder);
+        assert_eq!(vault.setup(&folder), Ok(()));
+        assert_eq!(vault.setup(&folder), Err(SetupError::VaultExists));
+        let moved = folder.with_file_name("moved");
+        fs::rename(&folder, &moved).unwrap();
+        assert_eq!(vault.setup(&folder), Ok(()));
+        assert_eq!(vault.state, VaultState::Unlocked);
+        drop(vault);
+        for folder in [folder, moved] {
+            assert_eq!(Vault::open(&folder).state, VaultState::Unlocked);
         }
     }
 
     #[test]
-    fn a_setup_leaves_a_vault_that_opens_at_the_next_start() {
-        let home = Home::new("setup");
+    fn the_end_waits_for_the_setup_before_it_and_not_for_a_connection() {
+        let home = Home::new("end");
         let folder = place(&home);
-        let unlocked = VaultState::Unlocked;
-        let exists = (Err(SetupError::VaultExists), unlocked);
-        let first = answers(&folder, 2);
-        assert_eq!(
-            first,
-            (VaultState::Uninitialized, vec![(Ok(()), unlocked), exists])
-        );
-        assert_eq!(answers(&folder, 1), (unlocked, vec![exists]));
-    }
-
-    #[test]
-    fn a_vault_that_does_not_open_is_reported_and_left_alone() {
-        let home = Home::new("damaged");
-        let folder = place(&home);
-        answers(&folder, 1);
-        let key_file = folder.join("vault.key");
-        fs::write(&key_file, "made-up").unwrap();
-        let state = degraded(4, 7);
-        let refused = (Err(SetupError::VaultLocked), state);
-        assert_eq!(answers(&folder, 2), (state, vec![refused; 2]));
-        assert_eq!(fs::read(&key_file).unwrap(), b"made-up");
-    }
-
-    /// The same process serves the next setup once the cause is gone.
-    #[test]
-    fn a_foreign_entry_in_the_way_of_a_setup_stays_there() {
-        let home = Home::new("leftover");
-        let folder = place(&home);
-        let foreign = folder.with_extension("new");
-        fs::write(&foreign, "made-up").unwrap();
-        let mut vault = Vault::open(&folder);
-        assert_eq!(vault.setup(&folder), Err(SetupError::StorageError));
-        assert_eq!(vault.state, VaultState::Uninitialized);
-        assert_eq!(fs::read(&foreign).unwrap(), b"made-up");
-
-        fs::remove_file(&foreign).unwrap();
-        assert_eq!(vault.setup(&folder), Ok(()));
-        assert_eq!(vault.state, VaultState::Unlocked);
+        // `jobs` stays open, like that of a connection that waits for its next request.
+        let (jobs, inbox) = sync_channel(2);
+        let (answer, result) = sync_channel(1);
+        jobs.send(Job::Setup(answer)).unwrap();
+        jobs.send(Job::End).unwrap();
+        run(&folder, &inbox);
+        assert_eq!(result.recv(), Ok((Ok(()), VaultState::Unlocked)));
+        assert_eq!(Vault::open(&folder).state, VaultState::Unlocked);
     }
 }

@@ -15,6 +15,7 @@ use std::{env, fs};
 use kexat_ipc::message::VaultState;
 use kexat_ipc::place::{PathTooLong, socket_path};
 use kexat_ipc::stream::FRAME_TIME;
+use kexat_sys::belongs_to_me;
 // Nothing of this crate is used here. It is linked for its check at compile time, which every program of
 // Kexat has to pass (ADR 0045, amendment of 2026-12-27, item 7, rule 1).
 use kexat_types as _;
@@ -33,7 +34,8 @@ fn main() -> ExitCode {
     };
     match result {
         Ok(()) => {
-            announce(&mut io::stdout(), &mut io::stderr());
+            // The vault is there also when nobody can read this, so the exit code stays 0.
+            let _ = writeln!(io::stdout(), "{READY}");
             ExitCode::SUCCESS
         }
         Err(problem) => {
@@ -49,26 +51,9 @@ fn is_setup(words: impl Iterator<Item = OsString>) -> bool {
     words.eq(["setup"])
 }
 
-/// Says that the vault is ready. If `output` is closed or full, the same sentence goes to `errors`, and
-/// the exit code stays 0 in every case: it tells whether there is a vault, and a script that read a
-/// failure here would take a vault that is there for a missing one.
-fn announce(output: &mut impl Write, errors: &mut impl Write) {
-    if writeln!(output, "{READY}")
-        .and_then(|()| output.flush())
-        .is_err()
-    {
-        let _ = writeln!(errors, "{READY}");
-    }
-}
-
 /// Makes the vault.
 fn setup() -> Result<(), Problem> {
-    let home = env::var_os("HOME").map(PathBuf::from);
-    let home = home
-        .filter(|home| home.is_absolute())
-        .ok_or(Problem::NoHome)?;
-    // `kexatd` resolves links in the same way, so both name the same socket.
-    let home = fs::canonicalize(home).map_err(|_| Problem::NoHome)?;
+    let home = home(env::var_os("HOME"))?;
     let socket = socket_path(&home).map_err(|PathTooLong| Problem::LongHome)?;
     let (stream, _) = daemon::reach(&home, &socket)?;
     match client::setup(stream, FRAME_TIME) {
@@ -77,6 +62,28 @@ fn setup() -> Result<(), Problem> {
             Err(after_lost_answer(state))
         }
         result => result,
+    }
+}
+
+/// The home folder without a link in its path. `kexatd` resolves links in the same way, so both name the
+/// same socket.
+///
+/// # Errors
+///
+/// [`Problem::NoHome`] when `variable` names no folder by an absolute path. [`Problem::OthersHome`] when
+/// the folder belongs to another user: `sudo` of macOS keeps `HOME`, and the vault in the folder of a
+/// person would then belong to root.
+fn home(variable: Option<OsString>) -> Result<PathBuf, Problem> {
+    let path = variable
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .ok_or(Problem::NoHome)?;
+    let home = fs::canonicalize(path).map_err(|_| Problem::NoHome)?;
+    let found = fs::metadata(&home).map_err(|_| Problem::NoHome)?;
+    if belongs_to_me(&found) {
+        Ok(home)
+    } else {
+        Err(Problem::OthersHome)
     }
 }
 
@@ -120,28 +127,20 @@ mod tests {
         }
     }
 
-    /// An output that takes nothing.
-    struct Full;
-
-    impl Write for Full {
-        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
-            Err(io::ErrorKind::StorageFull.into())
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
+    /// The root folder belongs to root, and no test runs as root.
     #[test]
-    fn a_done_setup_is_said_once_and_without_a_false_alarm() {
-        let expected = b"Your vault is ready. Save made-up secrets only.\n";
-        let (mut output, mut errors) = (Vec::new(), Vec::new());
-        announce(&mut output, &mut errors);
-        assert_eq!((&output[..], &errors[..]), (&expected[..], &[][..]));
-        announce(&mut Full, &mut errors);
-        assert_eq!(errors, expected);
-        announce(&mut Full, &mut Full);
+    fn only_an_own_folder_is_the_home_folder() {
+        let own = fs::canonicalize(env::current_dir().unwrap()).unwrap();
+        assert_eq!(home(Some(own.clone().into())), Ok(own));
+        assert_eq!(home(Some("/".into())), Err(Problem::OthersHome));
+        for no_home in [
+            None,
+            Some("".into()),
+            Some("src".into()),
+            Some("/none".into()),
+        ] {
+            assert_eq!(home(no_home), Err(Problem::NoHome));
+        }
     }
 
     #[test]
@@ -151,7 +150,6 @@ mod tests {
             (Ok(VaultState::Unlocked), Problem::AnswerLost),
             (Ok(VaultState::Uninitialized), Problem::NotReady),
             (Ok(VaultState::Degraded(fault)), Problem::Damaged),
-            (Err(Problem::NoAnswer), Problem::Unknown),
             (Err(Problem::Folder), Problem::Unknown),
         ] {
             assert_eq!(after_lost_answer(state), problem);

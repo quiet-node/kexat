@@ -17,7 +17,7 @@ mod sqlite;
 pub use clock::monotonic_now;
 pub use core_dump::forbid_core_dumps;
 pub use peer::{PeerRefused, check_peer};
-pub use private_file::{NotPrivate, PrivateKind, check_private, open_private};
+pub use private_file::{NotPrivate, PrivateKind, belongs_to_me, check_private, open_private};
 pub use secret::{SecretBuf, SecretBufError};
 #[cfg(feature = "sqlite-start-seam")]
 pub use sqlite::kexat_sqlite_test_start as sqlite_seam;
