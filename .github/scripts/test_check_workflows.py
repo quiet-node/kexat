@@ -423,7 +423,7 @@ PROGRAMS_JOB = (
       - name: Compare the build of SQLCipher with its record
         if: runner.os == 'macOS'
         run: python3 -I "$RUNNER_TEMP/scripts/check_sqlcipher_build.py" "$RUNNER_TEMP/build.txt" "$RUNNER_TEMP/cargo-home" "$(rustc --print sysroot)"
-      # These are the files that Kexat gives out: this `kexatd` is the one whose build the step above compared, and the step after the next builds another. Nothing here runs code of the pull request.
+      # These are the files that Kexat gives out: this `kexatd` is the one whose build the step above compared, and the check behind this step builds another. Nothing here runs code of the pull request.
       - name: Sign and pack the two programs
         if: runner.os == 'macOS'
         run: |
@@ -611,7 +611,9 @@ jobs:
           echo "Taking the archive of run $run."
           gh run download "$run" --name programs --dir archive
           cd archive
-          sha256sum --check --strict "kexat-$GITHUB_REF_NAME-aarch64-apple-darwin.tar.gz.sha256"
+          archive=kexat-$GITHUB_REF_NAME-aarch64-apple-darwin.tar.gz
+          sha256sum "$archive" | tee "$RUNNER_TEMP/sum"
+          cmp "$RUNNER_TEMP/sum" "$archive.sha256"
       - name: Publish the pre-release
         run: |
           cat > "$RUNNER_TEMP/notes.md" <<'END'

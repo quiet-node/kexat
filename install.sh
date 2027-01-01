@@ -56,7 +56,9 @@ place_programs() {
 
 # Adds $bin to the PATH of new Terminal windows of zsh, once.
 add_to_path() {
-  zshrc=${ZDOTDIR:-$HOME}/.zshrc
+  # zsh itself knows the folder: .zshenv can set ZDOTDIR for zsh alone, and can print lines of its own.
+  folder=$("$SHELL" -c 'printf "%s\n" "${ZDOTDIR:-$HOME}"' </dev/null 2>/dev/null | tail -n 1)
+  zshrc=${folder:-$HOME}/.zshrc
   # Written as it is: the shell that reads the file fills in the variables.
   line='export PATH="$HOME/.local/bin:$PATH"'
   if grep -qxF "$line" "$zshrc" 2>/dev/null; then return; fi
@@ -76,7 +78,8 @@ main() {
   trap 'rm -rf "$work"' EXIT
   download "$ARCHIVE"
   download "$ARCHIVE.sha256"
-  (cd "$work" && shasum -a 256 -c "$ARCHIVE.sha256") >/dev/null 2>&1 ||
+  # The whole file is compared, so it cannot name another file to check.
+  (cd "$work" && shasum -a 256 "$ARCHIVE" >sum && cmp -s sum "$ARCHIVE.sha256") 2>/dev/null ||
     fail "nothing was installed, because the download does not match its checksum."
   tar -xzf "$work/$ARCHIVE" -C "$work" kexat kexatd 2>/dev/null ||
     fail "nothing was installed, because the download could not be unpacked."

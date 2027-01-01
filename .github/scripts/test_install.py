@@ -19,8 +19,10 @@ STAND_INS = {
     "sysctl": 'echo "$ARM"',
     "sw_vers": 'echo "$MACOS"',
     "id": 'echo "$USER_ID"',
-    # Writes down its words, then copies the file that the address names, as `curl -f -o` does.
-    "curl": 'echo "$*" >> "$TOP/curl.txt"\nwhile [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done\ncp "$TOP/release/${1##*/}" "$out" 2>/dev/null',
+    # Writes down its words, then copies the file that the address names. Like curl, it takes the page of an error for the file unless it is started with -f.
+    "curl": 'words=$*\necho "$*" >> "$TOP/curl.txt"\nwhile [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done\ncp "$TOP/release/${1##*/}" "$out" 2>/dev/null && exit\ncase "$words" in -f*) exit 22 ;; esac\necho "Not Found" > "$out"',
+    # Runs the words after -c once it has read .zshenv, as zsh does.
+    "zsh": '[ ! -f "$HOME/.zshenv" ] || . "$HOME/.zshenv"\neval "$2"',
 }
 
 
@@ -36,14 +38,18 @@ class Mac:
         for name in ("home", "release", "stand-ins", "temporary"):
             (self.top / name).mkdir()
         for name, script in STAND_INS.items():
-            path = self.top / "stand-ins" / name
-            path.write_text(f"#!/bin/sh\n{script}\n")
-            path.chmod(0o755)
+            self.stand_in(name, script)
         self.env = {
-            "TOP": top, "HOME": str(self.home), "TMPDIR": f"{top}/temporary", "PATH": f"{top}/stand-ins:/usr/bin:/bin", "SHELL": "/bin/zsh",
+            "TOP": top, "HOME": str(self.home), "TMPDIR": f"{top}/temporary", "PATH": f"{top}/stand-ins:/usr/bin:/bin", "SHELL": f"{top}/stand-ins/zsh",
             "SYSTEM": "Darwin", "MACHINE": "arm64", "ARM": "1", "MACOS": "15.0", "USER_ID": "501",
         }
         self.publish("kexat", "kexatd")
+
+    def stand_in(self, name, script):
+        """Let this shell script take the place of a command."""
+        path = self.top / "stand-ins" / name
+        path.write_text(f"#!/bin/sh\n{script}\n")
+        path.chmod(0o755)
 
     def publish(self, *programs, text="new"):
         """Put an archive with these programs and its checksum into the release."""
@@ -103,9 +109,9 @@ class Installer(unittest.TestCase):
         self.assertEqual(self.mac.zshrc.read_text(), f"alias ll='ls -l'\n{PATH_LINE}\n")
 
     def test_the_path_line_goes_where_new_windows_read_it(self):
-        """What the PATH of the running shell holds says nothing about a new window, and zsh reads its file from ZDOTDIR."""
+        """What the PATH of the running shell holds says nothing about a new window, and .zshenv can name another folder without telling the programs that zsh starts."""
         self.mac.env["PATH"] += f":{self.mac.bin}"
-        self.mac.env["ZDOTDIR"] = str(self.mac.top)
+        (self.mac.home / ".zshenv").write_text(f"echo Hello\nZDOTDIR='{self.mac.top}'\n")
         self.assertEqual(self.mac.install()[0], 0)
         self.assertEqual((self.mac.top / ".zshrc").read_text(), f"\n{PATH_LINE}\n")
         self.assertFalse(self.mac.zshrc.exists())
@@ -152,15 +158,19 @@ class Installer(unittest.TestCase):
             "root": (lambda mac: mac.env.update(USER_ID="0"), "run this as your own user, without sudo."),
             "no HOME": (lambda mac: mac.env.pop("HOME"), "HOME does not name your home folder."),
             "wrong HOME": (lambda mac: mac.env.update(HOME="/absent"), "HOME does not name your home folder."),
-            "no temporary folder": (lambda mac: mac.env.update(TMPDIR="/absent"), "could not create a temporary folder."),
+            "no temporary folder": (lambda mac: mac.stand_in("mktemp", "echo mktemp: no folder >&2; exit 1"), "could not create a temporary folder."),
             "no archive": (release(ARCHIVE), f"could not download {RELEASE}/{ARCHIVE}."),
             "no checksum": (release(f"{ARCHIVE}.sha256"), f"could not download {RELEASE}/{ARCHIVE}.sha256."),
             "wrong checksum": (lambda mac: mac.checksum(f"{'0' * 64}  {ARCHIVE}\n"), "nothing was installed, because the download does not match its checksum."),
             "empty checksum": (lambda mac: mac.checksum(""), "nothing was installed, because the download does not match its checksum."),
             "checksum of another file": (lambda mac: mac.checksum(f"{'0' * 64}  other\n"), "nothing was installed, because the download does not match its checksum."),
+            "checksum of nothing": (lambda mac: mac.checksum(f"{hashlib.sha256(b'').hexdigest()}  /dev/null\n"), "nothing was installed, because the download does not match its checksum."),
+            "checksum with another line": (lambda mac: mac.checksum((mac.top / "release" / f"{ARCHIVE}.sha256").read_text() + "more\n"), "nothing was installed, because the download does not match its checksum."),
+            "no shasum": (lambda mac: (mac.checksum(""), mac.stand_in("shasum", "exit 1")), "nothing was installed, because the download does not match its checksum."),
             "one program": (lambda mac: mac.publish("kexat"), "nothing was installed, because the download could not be unpacked."),
             "no folder": (no_folder, "could not create the folder {bin}."),
             "closed folder": (lambda mac: mac.bin.chmod(0o500), "could not write into {bin}."),
+            "no replacement": (lambda mac: mac.stand_in("mv", "exit 1"), "could not replace {bin}/kexat."),
             "folder kexat": (folder("kexat"), "nothing was installed, because {bin}/kexat is a folder."),
             "folder kexatd": (folder("kexatd"), "nothing was installed, because {bin}/kexatd is a folder."),
             "link to a folder": (link("kexatd"), "nothing was installed, because {bin}/kexatd is a folder."),

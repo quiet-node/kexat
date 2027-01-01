@@ -1113,7 +1113,8 @@ The labels `macos-15` and `xcode-27` now serve the job `rust` as well, so that t
 | `actions/upload-artifact` | Job `programs`, at the commit that the workflow names | Hands the archive on; kept for 7 days from a run on `main`, the time in which its commit can get a tag, and for one day from a pull request |
 | `actions/download-artifact` | Job `install`, at the commit that the workflow names | Takes the archive |
 | `openssl`, `python3` with its `http.server` | Job `install` | A certificate for one run and a server on 127.0.0.1 that answers in place of `github.com` |
-| `curl`, `sh`, `zsh`, `pkill` | Job `install` | Run `install.sh`, then `kexat setup` in a new shell, and end `kexatd` |
+| `curl`, `sh`, `zsh`, `pkill` | Job `install`, `install.sh` | Run `install.sh` and its downloads, ask `zsh` for the folder of its settings, then run `kexat setup` in a new shell, and end `kexatd` |
+| `sw_vers`, `sysctl` | `install.sh` | Read the version of macOS and whether the Mac has Apple silicon |
 | `gh`, `sha256sum` | `release.yml` | Find the run, take its archive, compare the SHA-256 and create the pre-release of the pushed tag |
 
 4. **The oldest macOS version.** `MACOSX_DEPLOYMENT_TARGET` stays unset, as ADR 0045 (amendment of 2026-12-26, decision item 5) wants for a build that a user gets, and the records in `third_party/sqlcipher/` were made without it. The Rust code is then built for macOS 11, and the C code for the version of the SDK, which is newer than macOS 15. So the compiler does not refuse a C function that macOS 15 lacks. To find such a function, the job `install` makes a vault with the published programs at both ends of the supported range: on macOS 15, which `install.sh` still accepts, and on macOS 27.
