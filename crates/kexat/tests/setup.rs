@@ -391,7 +391,7 @@ fn the_home_folder_of_another_user_is_refused() {
 #[test]
 fn without_a_folder_around_that_of_kexat_nothing_is_done() {
     let home = Home::new("place");
-    fs::set_permissions(home.around(), Permissions::from_mode(0)).unwrap();
+    fs::set_permissions(home.around(), Permissions::from_mode(0o000)).unwrap();
     let closed = home.setup();
     fs::set_permissions(home.around(), Permissions::from_mode(0o700)).unwrap();
     assert_eq!(closed, problem(NO_PLACE));
