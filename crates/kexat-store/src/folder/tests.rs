@@ -507,7 +507,8 @@ fn a_missing_or_damaged_file_is_refused() {
     assert_eq!(place.refusal(), None);
 }
 
-/// It has the tables, the vault id and the row of the vault, so only the page checks can refuse it.
+/// It has the tables, the vault id, the row and the journal mode of the vault, so only the page
+/// checks can refuse it.
 #[test]
 fn a_database_without_encryption_is_refused() {
     let place = Place::with_vault("plain");
@@ -523,6 +524,7 @@ fn a_database_without_encryption_is_refused() {
 
     fs::remove_file(&database).unwrap();
     let plain = Connection::open(&database).unwrap();
+    plain.execute_batch("PRAGMA journal_mode = WAL").unwrap();
     plain.execute_batch(&tables).unwrap();
     let row = "INSERT INTO vault VALUES (1, ?1, 1, 1)";
     plain.execute(row, (vault_id.as_bytes(),)).unwrap();
@@ -531,6 +533,8 @@ fn a_database_without_encryption_is_refused() {
 
     let bytes = fs::read(&database).unwrap();
     assert!(bytes.starts_with(b"SQLite format 3\0") && holds(&bytes, vault_id.as_bytes()));
+    // The header names the write-ahead log, as that of a vault does.
+    assert_eq!(bytes[18..20], [2, 2]);
     place.refuses(StoreError::Damaged, "a database without encryption");
 }
 

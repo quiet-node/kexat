@@ -108,8 +108,10 @@ impl Database {
         }
     }
 
-    /// Open the database at an absolute path. It writes nothing into the file. One without the
-    /// write-ahead log is refused, because [`Database::create`] turns that on.
+    /// Open the database at an absolute path. One without the write-ahead log is refused, because
+    /// [`Database::create`] turns that on. It writes nothing into the file if no rollback journal is
+    /// beside it: SQLite would write the pages of one back, and [`crate::folder::open`] refuses a
+    /// vault that has one before it calls this.
     ///
     /// # Errors
     /// [`StoreError::NotStarted`] when SQLCipher did not start, [`StoreError::Guard`] when it is not
@@ -252,7 +254,9 @@ impl Database {
     ///
     /// # Errors
     /// [`StoreError::Damaged`] when a page is missing, not whole, not authentic or not where it
-    /// belongs, else as [`Database::read`].
+    /// belongs, else as [`Database::read`]. When the system cannot read a page or has no memory for
+    /// it, SQLite can report that as a fault of the page, so that is [`StoreError::Damaged`] too or
+    /// [`StoreError::Storage`]. Nothing was written, and a later open can succeed.
     pub(crate) fn check_file(&self) -> Result<(), StoreError> {
         if self.read(|db| answers(db, "PRAGMA quick_check(1)", "ok"))? {
             Ok(())

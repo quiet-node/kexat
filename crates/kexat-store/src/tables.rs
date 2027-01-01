@@ -132,14 +132,6 @@ impl Store {
         })
     }
 
-    /// Check every page that the database uses. It writes nothing.
-    ///
-    /// # Errors
-    /// As [`Database::check_file`].
-    pub(crate) fn check_file(&self) -> Result<(), StoreError> {
-        self.database.check_file()
-    }
-
     /// Close the database and move its write-ahead log into the file. SQLite does not say when that
     /// fails: the log then stays. A store that is dropped leaves both as they are. Each time the next
     /// open finds the same row.
