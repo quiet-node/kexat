@@ -12,7 +12,7 @@ use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{self, Child, Command, Output, Stdio};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -49,8 +49,10 @@ const AGAIN: &str = "The same password again: ";
 /// neither the shell nor `stty`.
 const RUN: &str = r#"trap : INT; "$0" "$@"; code=$?; trap "" INT; echo "code=$code"; /bin/stty -a"#;
 
-/// As [`RUN`], for words that are stopped once. It shows the settings meanwhile, and lets them go on.
-const RUN_STOPPED: &str = r#"set -m; "$0" "$@"; echo "code=$?"; /bin/stty -a; echo "Stopped."; fg; echo "code=$?"; /bin/stty -a"#;
+/// As [`RUN`], with a process group of its own for the words, because macOS stops no program in the group of
+/// this shell with Ctrl-Z. A shell that is not interactive can go on waiting while the words are stopped: bash
+/// 3.2, which is `sh` on macOS, does. So the test lets them go on, and no shell touches the terminal before.
+const RUN_IN_GROUP: &str = r#"set -m; "$0" "$@"; echo "code=$?"; /bin/stty -a"#;
 
 /// The longest wait for anything. Only a failure takes that long.
 const LIMIT: Duration = Duration::from_secs(60);
@@ -356,23 +358,39 @@ impl Asked {
     fn wait_for(&mut self, text: &str) {
         let is_new = |seen: &str, from| seen.get(from..).is_some_and(|new| new.ends_with(text));
         while !is_new(&self.seen, self.answered) {
-            self.seen += &self.shown.recv_timeout(LIMIT).unwrap();
+            let more = self.more(text);
+            assert!(more, "{text:?} did not come, only {:?}", self.seen);
         }
         self.answered = self.seen.len();
+    }
+
+    /// Takes what the terminal shows next, in a wait for `text`. Returns `false` when `script` has ended.
+    fn more(&mut self, text: &str) -> bool {
+        match self.shown.recv_timeout(LIMIT) {
+            Ok(piece) => self.seen += &piece,
+            Err(RecvTimeoutError::Disconnected) => return false,
+            Err(RecvTimeoutError::Timeout) => {
+                panic!("{text:?} did not come in time, only {:?}", self.seen)
+            }
+        }
+        true
     }
 
     /// Everything that the terminal has shown when the shell has ended. The password is not in it, and the
     /// terminal shows again what is typed.
     fn end(mut self) -> String {
-        while let Ok(piece) = self.shown.recv_timeout(LIMIT) {
-            self.seen += &piece;
-        }
+        while self.more("the end") {}
         end(self.child);
         assert!(!self.seen.contains("made-up"), "{}", self.seen);
-        assert!(self.seen.contains(" echo "), "{}", self.seen);
-        assert!(!self.seen.contains(" -echo "), "{}", self.seen);
+        assert_echo(&self.seen);
         self.seen
     }
+}
+
+/// Checks in the output of `stty` that the terminal shows what is typed.
+fn assert_echo(settings: &str) {
+    assert!(settings.contains(" echo "), "{settings}");
+    assert!(!settings.contains(" -echo "), "{settings}");
 }
 
 /// Checks the exit code and the sentence of a `kexat` that has ended in a terminal.
@@ -482,11 +500,48 @@ fn a_password_that_is_too_long_for_the_terminal_is_not_saved() {
     assert_eq!(home.add("site", "me", PASSWORD), done(SAVED));
 }
 
-/// The exit code of a shell for a program that a signal has ended or stopped is 128 and the signal.
+/// Sends a signal to `kexat add` of this home. The command lines of `script` and of the shell hold its path
+/// too, but do not start with it.
+fn signal(home: &Home, name: &str) {
+    let program = format!("^{}", home.path.join("bin/kexat add").display());
+    let mut pkill = Command::new("/usr/bin/pkill");
+    assert!(
+        pkill
+            .args([name, "-f", &program])
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+/// Waits until `kexat` of this home is stopped, and returns the settings of its terminal.
+fn settings_when_stopped(home: &Home) -> String {
+    let program = home.path.join("bin/kexat");
+    let start = Instant::now();
+    while start.elapsed() < LIMIT {
+        let mut ps = Command::new("/bin/ps");
+        ps.args(["-axww", "-o", "state=", "-o", "tty=", "-o", "command="]);
+        let programs = ps.output().unwrap().stdout;
+        let terminal = String::from_utf8_lossy(&programs).lines().find_map(|line| {
+            let mut words = line.split_whitespace();
+            let (state, terminal, path) = (words.next()?, words.next()?, words.next()?);
+            let is_stopped = state.starts_with('T') && Path::new(path) == program;
+            is_stopped.then(|| format!("/dev/{terminal}"))
+        });
+        if let Some(terminal) = terminal {
+            let mut stty = Command::new("/bin/stty");
+            let settings = stty.args(["-f", &terminal, "-a"]).output().unwrap();
+            return String::from_utf8(settings.stdout).unwrap();
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!("kexat was not stopped in time");
+}
+
+/// The exit code of a shell for a program that a signal has ended is 128 and the signal.
 #[test]
 fn a_signal_ends_or_stops_the_question_and_the_terminal_is_as_before() {
     let home = Home::with_vault("signals");
-    let program = home.path.join("bin/kexat add");
 
     let mut interrupted = password_question(&home, RUN);
     interrupted.answer(ENTRY, "made-up\u{3}");
@@ -494,21 +549,18 @@ fn a_signal_ends_or_stops_the_question_and_the_terminal_is_as_before() {
 
     let mut ended = password_question(&home, RUN);
     ended.wait_for(ENTRY);
-    let mut pkill = Command::new("/usr/bin/pkill");
-    // The command lines of `script` and of the shell hold the path too, but do not start with it.
-    pkill.args(["-TERM", "-f", &format!("^{}", program.display())]);
-    assert!(pkill.status().unwrap().success());
+    signal(&home, "-TERM");
     assert_end(&ended.end(), 143, "");
 
     // What was typed before Ctrl-Z does not count: the question comes again.
     let line = format!("{PASSWORD}\n");
-    let mut stopped = password_question(&home, RUN_STOPPED);
+    let mut stopped = password_question(&home, RUN_IN_GROUP);
     stopped.answer(ENTRY, "made-up\u{1a}");
+    assert_echo(&settings_when_stopped(&home));
+    signal(&home, "-CONT");
     stopped.answer(ENTRY, &line);
     stopped.answer(AGAIN, &line);
-    let seen = stopped.end();
-    assert_end(&seen, 146, "Stopped.");
-    assert_end(&seen, 0, SAVED);
+    assert_end(&stopped.end(), 0, SAVED);
 }
 
 /// The end of `script` closes the terminal, here with a part of the password typed.
