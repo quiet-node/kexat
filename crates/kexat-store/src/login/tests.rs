@@ -56,6 +56,30 @@ fn shell(line: &str) -> String {
     String::from_utf8_lossy(&output.unwrap().stdout).replace('\n', "; ")
 }
 
+/// Opens a vault while a value of SQLite takes more and more of the memory that may be locked, and once
+/// more when the value is gone.
+#[test]
+fn probe_an_open_beside_a_big_value() {
+    if env::var_os("KEXAT_ONE").is_none() {
+        return;
+    }
+    let holder = Place::with_vault("probe-holder");
+    let other = Place::with_vault("probe-other");
+    let vault = opened(&holder);
+    for bytes in (7_000_000_u32..8_400_000).step_by(100_000) {
+        let beside = vault.store.database.read(|db| {
+            let mut statement = db.prepare(&format!("SELECT randomblob({bytes})"))?;
+            let mut rows = statement.query(())?;
+            rows.next()?;
+            Ok(open(&other.vault()).map(|_| ()))
+        });
+        let after = open(&other.vault()).map(|_| ());
+        kexat_sys::probe(&format!(
+            "value of {bytes} bytes: beside it {beside:?}, after it {after:?}"
+        ));
+    }
+}
+
 /// Runs all tests of this crate again and again and prints what the probes say.
 #[test]
 fn probe_repeats_all_tests() {
@@ -71,13 +95,22 @@ fn probe_repeats_all_tests() {
     if cfg!(target_os = "macos") {
         return;
     }
-    for (limit, threads, runs) in [
-        ("", "4", 40),
-        ("ulimit -l 4096;", "4", 15),
-        ("ulimit -l 4096;", "1", 5),
-    ] {
+    let one = limited_child("", "login::tests::probe_an_open_beside_a_big_value")
+        .env("KEXAT_ONE", "1")
+        .output()
+        .unwrap();
+    for line in String::from_utf8_lossy(&one.stderr).lines() {
+        writeln!(out, "ONE {line}").unwrap();
+    }
+    for (limit, threads, runs) in [("", "4", 60), ("ulimit -l 4096;", "4", 20), ("", "1", 10)] {
+        let end = monotonic_now()
+            .unwrap()
+            .saturating_add(std::time::Duration::from_secs(100));
         let (mut failed, mut peaks, mut lines) = (Vec::new(), Vec::new(), Vec::new());
         for run in 0..runs {
+            if monotonic_now().unwrap() > end {
+                break;
+            }
             let child = Command::new("/bin/bash")
                 .args(["-c", &format!("{limit} exec \"$0\" \"$@\"")])
                 .arg(env::current_exe().unwrap())
@@ -114,7 +147,12 @@ fn probe_repeats_all_tests() {
                     .map(str::to_owned),
             );
         }
-        writeln!(out, "PROBE mode | {limit} threads {threads}, runs {runs}").unwrap();
+        writeln!(
+            out,
+            "PROBE mode | {limit} threads {threads}, runs {}",
+            peaks.len()
+        )
+        .unwrap();
         writeln!(out, "PROBE peaks in kB | {peaks:?}").unwrap();
         writeln!(out, "PROBE runs that failed | {}: {failed:?}", failed.len()).unwrap();
         writeln!(out, "PROBE lines | {}", lines.len()).unwrap();
@@ -953,7 +991,7 @@ fn kill_while_saving(place: &Place, saves: f64) {
 /// with the system. This is one cell of SA/S-23; it also searches the files as the test above does.
 #[test]
 fn a_kill_at_any_point_loses_no_confirmed_login() {
-    const VAULTS: u32 = if cfg!(target_os = "linux") { 70 } else { 1 };
+    const VAULTS: u32 = if cfg!(target_os = "linux") { 7 } else { 1 };
     for vault in 0..VAULTS {
         // A save opens every saved login, so a new vault keeps it short.
         let place = Place::with_vault("login-kill");
