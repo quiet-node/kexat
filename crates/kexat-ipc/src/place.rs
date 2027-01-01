@@ -13,6 +13,13 @@ pub const RUN_FOLDER: &str = "run";
 /// The name of the socket in [`RUN_FOLDER`].
 pub const SOCKET: &str = "agent.sock";
 
+/// The exit code of a `kexatd` that did not start because another one holds the lock on [`FOLDER`].
+/// `kexat` then goes on waiting for that other one.
+pub const EXIT_RUNNING: u8 = 3;
+
+/// The exit code of a `kexatd` that refused a folder or what lies in the place of its socket.
+pub const EXIT_FOLDER: u8 = 4;
+
 /// The most bytes that the path of a socket may have: `sun_path` of macOS has 104, and the last one
 /// is the closing zero (`bsd/sys/un.h` of Apple's XNU, IMPLEMENTATION_PLAN section 2.1).
 const MAX_PATH: usize = 103;

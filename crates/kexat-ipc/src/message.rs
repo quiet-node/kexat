@@ -123,6 +123,20 @@ impl SetupError {
     }
 }
 
+/// Whether the reply to setup can have `outcome` beside `state`, the state after the call (ADR 0060
+/// section 1, step 7). A failed write goes with every state, because it can come before the vault has
+/// its name or after: the last flush can fail for a vault that then opens, or does not. Random bytes are
+/// needed only before, so without them there is no vault.
+const fn go_together(outcome: Result<(), SetupError>, state: VaultState) -> bool {
+    matches!(
+        (outcome, state),
+        (Ok(()) | Err(SetupError::VaultExists), VaultState::Unlocked)
+            | (Err(SetupError::VaultLocked), VaultState::Degraded(_))
+            | (Err(SetupError::RandomError), VaultState::Uninitialized)
+            | (Err(SetupError::StorageError), _)
+    )
+}
+
 /// Why there is no reply to a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReplyError {
@@ -222,17 +236,23 @@ pub fn read_setup(reader: &mut impl Read, op_id: u64) -> Result<(), FrameError> 
     fields.finish()
 }
 
-/// Writes the reply to setup. `state` is the state of the vault after it.
+/// Writes the reply to setup. `state` is the state of the vault after it: open after `Ok` and
+/// [`SetupError::VaultExists`], degraded with [`SetupError::VaultLocked`], none with
+/// [`SetupError::RandomError`], and any with [`SetupError::StorageError`].
 ///
 /// # Errors
 ///
-/// The error of `writer`.
+/// [`io::ErrorKind::InvalidInput`] with nothing written for an `outcome` with another state, which
+/// [`read_setup_reply`] would refuse. Else the error of `writer`.
 pub fn write_setup_reply(
     writer: &mut impl Write,
     op_id: u64,
     state: VaultState,
     outcome: Result<(), SetupError>,
 ) -> io::Result<()> {
+    if !go_together(outcome, state) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     let code = outcome.map_or_else(SetupError::number, |()| 0);
     write_reply(writer, SETUP_REPLY.0, op_id, code, state, &[])
 }
@@ -242,14 +262,17 @@ pub fn write_setup_reply(
 ///
 /// # Errors
 ///
-/// Those of [`read_hello_reply`].
+/// Those of [`read_hello_reply`]. An outcome beside a state that [`write_setup_reply`] does not allow
+/// with it breaks [`Rule::Value`].
 pub fn read_setup_reply(
     reader: &mut impl Read,
     op_id: u64,
 ) -> Result<(Result<(), SetupError>, VaultState), ReplyError> {
     let mut fields = open_reply(reader, SETUP_REPLY, op_id)?;
     let (outcome, state) = common_fields(&mut fields, SetupError::outcome)?;
-    let state = state.ok_or(fields.invalid(Rule::Value))?;
+    let state = state
+        .filter(|state| go_together(outcome, *state))
+        .ok_or(fields.invalid(Rule::Value))?;
     fields.finish()?;
     Ok((outcome, state))
 }
