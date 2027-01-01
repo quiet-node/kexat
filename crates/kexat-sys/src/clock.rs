@@ -67,6 +67,13 @@ mod tests {
     }
 
     #[test]
+    fn the_clock_is_not_the_date() {
+        let since_1970 = std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap();
+        let time = monotonic_now().unwrap();
+        assert!(time.saturating_mul(4) < since_1970, "{time:?}");
+    }
+
+    #[test]
     fn the_clock_counts_the_time_that_passes() {
         let (pause, tolerance) = (Duration::from_millis(50), Duration::from_millis(5));
         let around = std::time::Instant::now();

@@ -6,6 +6,7 @@ use std::io::{self, Read};
 use crate::BUILD;
 use crate::frame::Rule::{self, FieldLength, Kind, Length, OperationId, Tag, TrailingBytes, Value};
 use crate::frame::{FrameError, write_refusal};
+use crate::message::ReplyError::Frame;
 use crate::message::*;
 
 /// The length of a frame header and of the head of a field.
@@ -55,9 +56,11 @@ impl Reader {
 
     fn read_from(self, peer: &mut Peer<'_>) -> Outcome {
         match self {
-            Hello => Ok(read_hello(peer).map(|()| (None, None))?),
+            Hello => read_hello(peer).map_or_else(|error| Err(Frame(error)), |()| Ok((None, None))),
             HelloReply => read_hello_reply(peer).map(|state| (Some(state), None)),
-            Setup => Ok(read_setup(peer, 2).map(|()| (None, None))?),
+            Setup => {
+                read_setup(peer, 2).map_or_else(|error| Err(Frame(error)), |()| Ok((None, None)))
+            }
             SetupReply => {
                 read_setup_reply(peer, 2).map(|(result, state)| (Some(state), Some(result)))
             }
@@ -106,7 +109,11 @@ impl Reader {
     #[track_caller]
     fn fails(self, bytes: &[u8], error: FrameError, most: usize) {
         let (outcome, taken) = self.read(bytes);
-        assert_eq!(outcome, Err(ReplyError::Frame(error)), "{bytes:02x?}");
+        let expected = match error {
+            FrameError::Outdated { .. } if REPLIES.contains(&self) => ReplyError::Outdated,
+            error => Frame(error),
+        };
+        assert_eq!(outcome, Err(expected), "{bytes:02x?}");
         assert!(taken <= most, "{taken} bytes, not {most}: {bytes:02x?}");
     }
 }

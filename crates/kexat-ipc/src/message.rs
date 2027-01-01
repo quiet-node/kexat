@@ -88,7 +88,7 @@ impl Fault {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetupError {
     /// A vault is open already. Setup has no field that could be wrong, so the code `invalid_request`
-    /// has this one meaning in its reply (ruling of 2027-01-01 in pull request #726).
+    /// has this one meaning in its reply (ADR 0060, amendment of 2027-01-01 on setup).
     VaultExists,
     /// Something is in the place of the vault, and it does not open. The state beside this
     /// error says why.
@@ -135,9 +135,12 @@ pub enum ReplyError {
 }
 
 impl From<FrameError> for ReplyError {
-    /// Keeps the error as it is.
+    /// Gives another protocol version the same name as another build, and keeps every other error.
     fn from(error: FrameError) -> Self {
-        Self::Frame(error)
+        match error {
+            FrameError::Outdated { .. } => Self::Outdated,
+            error => Self::Frame(error),
+        }
     }
 }
 
