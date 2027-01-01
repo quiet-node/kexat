@@ -1,4 +1,5 @@
-//! A failed start of SQLCipher is final for the process (ADR 0013, amendment of 2026-12-26).
+//! A failed start of SQLCipher is final for the process (ADR 0013, amendment "a failed first start
+//! of SQLCipher is final").
 #![cfg(test)]
 
 use std::{env, fs, path::Path, process::Command, thread};
@@ -52,6 +53,11 @@ fn every_result_but_ok_is_a_failed_start() {
             .env(CASE, result.to_string())
             .output()
             .unwrap();
-        assert!(output.status.success(), "result {result}: {output:?}");
+        // A wrong name would run no test and succeed.
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && text.contains("1 passed"),
+            "result {result}: {output:?}"
+        );
     }
 }

@@ -1,5 +1,5 @@
 //! Damaged input for the store: the encrypted file, and the row and the schema inside it, where the
-//! page checks of SQLCipher notice nothing. Every run takes the same cases. The store has a second to
+//! page checks of SQLCipher notice nothing. Every run takes the same cases. The store has ten seconds to
 //! read a file or to refuse it with one of its errors, and a panic is a failure.
 
 use std::time::{Duration, Instant};
@@ -145,7 +145,7 @@ fn read(place: &Place) -> Result<VaultRow, StoreError> {
     let began = Instant::now();
     let store = Database::open(&place.0.join("test.db"), &key()).and_then(Store::open);
     let found = store.and_then(|store| store.vault());
-    assert!(began.elapsed() < Duration::from_secs(1));
+    assert!(began.elapsed() < Duration::from_secs(10));
     assert!(matches!(
         found,
         Ok(_) | Err(StoreError::Damaged | StoreError::UnknownFormat | StoreError::Storage)

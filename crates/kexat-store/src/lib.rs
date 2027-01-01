@@ -17,24 +17,31 @@ pub enum StoreError {
     Exists,
     /// Nothing has the name of the vault.
     NotFound,
-    /// The folder or a file of the vault has another owner, kind, mode or link count than it must, or
-    /// an access list, or it is a link, or the system denied its open. In a setup it was new, and the
-    /// folder around it hands down an access list or a mode: no vault was made.
+    /// The vault folder, the database or a file of SQLite beside it has another owner, kind, mode
+    /// or link count than it must, or an access list, or it is a link, or the system denied its
+    /// open. In a setup the entry was new, and the folder around the vault hands down an access
+    /// list or a mode: no vault was made.
     NotPrivate,
-    /// The key file is missing or damaged, or the database is missing (state reason 4). The number is
-    /// the state detail: 0 when one of the two files is missing, else which check of the key file
-    /// failed, and 12 when the two files name different vaults.
+    /// A setup found an entry with the name of the vault and `.new` at its end that is not what an
+    /// interrupted setup leaves. It stays as it is. No setup works until the owner has looked at
+    /// that entry and moved it away.
+    Leftover,
+    /// The key file is missing or refused, or the database is missing (state reason 4). The number
+    /// is the state detail: 0 when one of the two files is missing, 1 to 6 when the key file cannot
+    /// be read or is not private, 7 to 11 when its bytes are wrong, and 12 when the two files name
+    /// different vaults.
     DataMissing(u32),
     /// The database does not open with the key of the key file, or it is damaged (state reason 5).
     /// SQLCipher cannot tell these two apart.
     Damaged,
     /// The database is intact and has a format that this build does not know (state reason 10).
     UnknownFormat,
-    /// SQLCipher is not the build that Kexat expects (state reason 11). Final for the process.
+    /// SQLCipher is not the build that Kexat expects, or a check of it failed (state reason 11).
+    /// The next call checks again.
     Guard,
     /// SQLCipher did not start (state reason 13). Final for the process.
     NotStarted,
-    /// The system refused a step of a setup, or a read or a write of the database (state reason 12).
-    /// After a failed write, only a new open shows what the file holds.
+    /// The system refused a step of a setup, or a read or a write of the database (state reason
+    /// 12). After a failed write, only a new open shows what the file holds.
     Storage,
 }

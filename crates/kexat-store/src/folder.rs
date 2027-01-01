@@ -23,8 +23,16 @@ use crate::{
 
 const KEY_FILE: &str = "vault.key";
 const DATABASE: &str = "vault.db";
-/// The files that SQLite puts beside the database.
-const SQLITE_FILES: [&str; 3] = ["vault.db-journal", "vault.db-wal", "vault.db-shm"];
+/// The rollback journal of SQLite. It is there only while a setup makes the database.
+const JOURNAL: &str = "vault.db-journal";
+/// The write-ahead log of SQLite, which holds a change until it is in the database file.
+const LOG: &str = "vault.db-wal";
+/// The index of the log. SQLite writes it anew at each open.
+const INDEX: &str = "vault.db-shm";
+/// All files that a setup can leave.
+const SETUP_FILES: [&str; 5] = [KEY_FILE, DATABASE, JOURNAL, LOG, INDEX];
+/// What the folder in which a setup builds a vault has after the name of the vault.
+const SETUP_END: &str = ".new";
 
 /// One byte more than a good key file has, so that a longer one is noticed without reading it all.
 const KEY_FILE_READ: usize = KEY_FILE_LENGTH + 1;
@@ -38,12 +46,15 @@ pub struct OpenVault {
 }
 
 /// Makes a new, empty vault with a random id and a random master key. `folder` is the absolute path
-/// of the vault folder, and the folder around it exists. `Ok` means that the vault is on the disk and
-/// has been opened from there once. Links above the vault folder are followed.
+/// of the vault folder, and the folder around it exists. `Ok` means that the vault is on the disk
+/// and has been opened from there once. Links above the vault folder are followed.
 ///
-/// It leaves a whole vault or none, also after an error and when the process is killed: what such an
-/// end leaves is in the folder `<name>.new` beside the vault, and the next call removes it. After a
-/// whole vault, only the last flush can have failed, and [`open`] does it again.
+/// It leaves a whole vault or none, also after an error and when the process is killed: what such
+/// an end leaves is in the folder `<name>.new` beside the vault, and the next call removes it.
+/// After a whole vault, only the last flush can have failed, and [`open`] does it again.
+///
+/// A whole vault that somebody has moved by hand to `<name>.new` counts as such a leftover too: the
+/// next call for `<name>` deletes it.
 ///
 /// The caller makes sure that no two calls for one folder run at once: the second one would remove
 /// what the first one is building.
@@ -53,16 +64,20 @@ pub struct OpenVault {
 /// [`StoreError::Exists`] when anything has the name of the vault, a link to nothing included. It
 /// stays as it is. [`StoreError::NotPrivate`] when the folder around the vault hands down an access
 /// list or a mode that lets others in: a new call works once that is taken away.
-/// [`StoreError::Storage`] when `folder` is no absolute path with a name at its end, when the system
-/// refuses a step, and when `<name>.new` is not what a setup leaves: it then stays as it is. Else as
-/// [`open`].
+/// [`StoreError::Leftover`] when `<name>.new` is not what a setup leaves: it stays as it is.
+/// [`StoreError::Storage`] when `folder` is no path that [`open`] takes, or the system refuses a
+/// step. Else as [`open`].
 pub fn create(folder: &Path) -> Result<(), StoreError> {
-    // Before any key is in use (ADR 0013, amendment of 2026-12-26, point 1).
+    // Before any key is in use (ADR 0013, amendment of 2026-12-26 "a failed first start of
+    // SQLCipher is final", point 1).
     database::start()?;
     let (parent, folder) = locate(folder).map_err(storage)?;
     is_free(&folder)?;
+    // Before anything is made: a folder that lets this account write but not read would take the
+    // vault and then refuse the flush at the end.
+    let parent = File::open(parent).map_err(storage)?;
     let mut setup = folder.clone().into_os_string();
-    setup.push(".new");
+    setup.push(SETUP_END);
     let setup = PathBuf::from(setup);
     remove_leftover(&setup)?;
     new_folder(&setup)?;
@@ -106,17 +121,17 @@ pub fn create(folder: &Path) -> Result<(), StoreError> {
     step();
 
     // The rename replaces an empty folder without a word, and it fails on every other entry. The
-    // standard library has no rename that never replaces. So only an empty folder that appears after
-    // this second look can go, and it holds nothing to lose.
+    // standard library has no rename that never replaces. So only an empty folder that appears
+    // after this second look can go, and it holds nothing to lose.
     is_free(&folder)?;
     fs::rename(&setup, &folder).map_err(storage)?;
     step();
-    flush_parent(&parent)
+    parent.sync_all().map_err(storage)
 }
 
 /// Opens the vault in `folder`, an absolute path as in [`create`]. It repairs, replaces and deletes
-/// nothing. Only after every check does the change that a killed process left in the write-ahead log
-/// go into the database file.
+/// nothing. Only after every check does the change that a killed process left in the write-ahead
+/// log go into the database file.
 ///
 /// A process opens a vault once at a time: SQLite loses its locks on a file when another handle to
 /// that file closes, and every open makes such a handle for its checks.
@@ -124,22 +139,26 @@ pub fn create(folder: &Path) -> Result<(), StoreError> {
 /// # Errors
 ///
 /// [`StoreError::NotFound`] when nothing has the name of the vault. [`StoreError::NotPrivate`] when
-/// the folder or a file in it is a link, is of another kind or lets others in.
+/// the folder, the database or a file of SQLite is a link, is of another kind or lets others in.
 /// [`StoreError::DataMissing`] when the key file or the database is missing, and with the number of
-/// the check when the key file fails one. [`StoreError::Storage`] when `folder` is no absolute path
-/// with a name at its end or the system refuses a step, and each error of the database, of which
-/// [`StoreError::Damaged`] stands for a damaged one and for a wrong key.
+/// the check when the key file fails one. [`StoreError::Storage`] when `folder` is not absolute,
+/// has no name at its end or a name that ends in `.new`, and when the system refuses a step. Else
+/// the error of the database, of which [`StoreError::Damaged`] stands for a damaged one and for a
+/// wrong key.
 pub fn open(folder: &Path) -> Result<OpenVault, StoreError> {
-    // Before any key is read (ADR 0013, amendment of 2026-12-26, point 1).
+    // Before any key is read, as in `create`.
     database::start()?;
     let (parent, folder) = locate(folder).map_err(|error| match error.kind() {
         ErrorKind::NotFound => StoreError::NotFound,
         _ => StoreError::Storage,
     })?;
     private(&folder, PrivateKind::Folder)?.ok_or(StoreError::NotFound)?;
-    // The vault got its name in the last step of a setup, and only this flush keeps that name through
-    // a power cut. It is here because a setup can have been killed before it (SA 5.3.1).
-    flush_parent(&parent)?;
+    // The vault got its name by a rename, and only the flush of the folder around it keeps that
+    // name through a power cut (ADR 0016, amendment of 2027-01-01, point 2). It is repeated here
+    // because the setup can have been killed before its own.
+    File::open(parent)
+        .and_then(|parent| parent.sync_all())
+        .map_err(storage)?;
     open_files(&folder)
 }
 
@@ -155,36 +174,50 @@ fn open_files(folder: &Path) -> Result<OpenVault, StoreError> {
     // when another handle to that file closes.
     let path = folder.join(DATABASE);
     private(&path, PrivateKind::File)?.ok_or(StoreError::DataMissing(0))?;
-    for name in SQLITE_FILES {
+    for name in [LOG, INDEX] {
         private(&folder.join(name), PrivateKind::File)?;
+    }
+    // SQLite would write the pages of a journal into the database before any check. A finished
+    // vault has none, because its setup left the mode that uses one.
+    if private(&folder.join(JOURNAL), PrivateKind::File)?.is_some() {
+        return Err(StoreError::Damaged);
     }
     let store = Store::open(Database::open(&path, &derive_key(&master_key, vault_id)?)?)?;
     if store.vault()?.vault_id != vault_id {
         return Err(StoreError::DataMissing(12));
     }
-    // The last step, because a refused vault stays as it is. It also removes what SQLite did not read
-    // behind a damaged page of the log.
+    // The last step, because a refused vault stays as it is. It also removes what SQLite did not
+    // read behind a damaged page of the log.
     store.empty_log();
     Ok(OpenVault { store, master_key })
 }
 
-/// Takes the path of a vault folder apart, and gives back the folder around it without a link in its
-/// path and the vault folder in there, without a slash at its end.
+/// Takes the path of a vault folder apart, and gives back the folder around it without a link in
+/// its path and the vault folder in there, without a slash at its end.
 ///
-/// SQLite refuses a database behind a link, also one far above the vault. Only the folder around the
-/// vault loses its links, so a vault folder that is itself a link is still refused, and with a slash
-/// at the end too, where the system would follow it.
+/// SQLite refuses a database behind a link, also one far above the vault. Only the folder around
+/// the vault loses its links, so a vault folder that is itself a link is still refused, and with a
+/// slash at the end too, where the system would follow it.
+///
+/// A name that ends in `.new` belongs to a setup, which would delete such a vault as its own
+/// leftover. The file system of a Mac can take two names that differ in case for one, so the case
+/// does not count.
 ///
 /// # Errors
 ///
-/// [`ErrorKind::InvalidInput`] when the path is not absolute or has no name at its end, else the error
-/// of the system, [`ErrorKind::NotFound`] when there is no folder around the vault.
+/// [`ErrorKind::InvalidInput`] when the path is not absolute, has no name at its end or one that
+/// ends in `.new`, else the error of the system, [`ErrorKind::NotFound`] when there is no folder
+/// around the vault.
 fn locate(folder: &Path) -> io::Result<(PathBuf, PathBuf)> {
     let (true, Some(parent), Some(name)) =
         (folder.is_absolute(), folder.parent(), folder.file_name())
     else {
         return Err(ErrorKind::InvalidInput.into());
     };
+    let name_bytes = name.as_encoded_bytes().to_ascii_lowercase();
+    if name_bytes.ends_with(SETUP_END.as_bytes()) {
+        return Err(ErrorKind::InvalidInput.into());
+    }
     let parent = parent.canonicalize()?;
     let folder = parent.join(name);
     Ok((parent, folder))
@@ -249,16 +282,25 @@ fn borrowed(master_key: &SecretBuf) -> Result<MasterKey<'_>, StoreError> {
         .map_err(|_| StoreError::Storage)
 }
 
-/// Reads the vault id and the master key from a key file. The bytes are only ever in buffers that are
-/// wiped.
+/// Reads the vault id and the master key from a key file. The bytes are only ever in buffers that
+/// are wiped.
 ///
 /// # Errors
 ///
-/// [`StoreError::NotPrivate`] when the file fails a check of [`open_private`],
-/// [`StoreError::DataMissing`] with the number that ADR 0060 ("State detail") gives a missing file or
-/// the first check of its bytes that fails, [`StoreError::Storage`] when there is no buffer.
+/// [`StoreError::DataMissing`] with the number that ADR 0060 ("State detail") gives the first check
+/// that fails, [`StoreError::Storage`] when there is no buffer.
 fn read_key_file(path: &Path) -> Result<(VaultId, SecretBuf), StoreError> {
-    let file = private(path, PrivateKind::File)?.ok_or(StoreError::DataMissing(0))?;
+    let file = open_private(path, PrivateKind::File).map_err(|check| {
+        StoreError::DataMissing(match check {
+            NotPrivate::Missing => 0,
+            NotPrivate::Open | NotPrivate::Unreadable => 1,
+            NotPrivate::Kind => 2,
+            NotPrivate::Owner => 3,
+            NotPrivate::Mode => 4,
+            NotPrivate::Links => 5,
+            NotPrivate::AccessList => 6,
+        })
+    })?;
     let mut bytes = SecretBuf::new(KEY_FILE_READ).map_err(|_| StoreError::Storage)?;
     let content = read(&file, bytes.expose_mut()).map_err(|_| StoreError::DataMissing(1))?;
     let key_file = KeyFile::decode(&BorrowedSecret::new(content)).map_err(|check| {
@@ -296,7 +338,8 @@ fn read<'b>(mut file: &File, buffer: &'b mut [u8]) -> io::Result<&'b [u8]> {
     Ok(buffer.get(..filled).unwrap_or_default())
 }
 
-/// Opens an entry that only the own account can reach. `None` means that nothing is there.
+/// Opens an entry other than the key file, which only the own account can reach. `None` means that
+/// nothing is there.
 ///
 /// # Errors
 ///
@@ -339,35 +382,40 @@ fn new_folder(path: &Path) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Removes what a setup that was cut off left. It never had the name of the vault, so nobody was told
-/// of a vault in it.
+/// Removes what a setup that was cut off left. It never had the name of the vault, so nobody was
+/// told of a vault in it.
 ///
-/// A folder that failed the check of [`new_folder`] is empty and still open to others or with an access
-/// list. An empty folder holds nothing to lose, so it goes without the check: otherwise no later setup
-/// could work, even when the cause is gone.
+/// A folder that failed the check of [`new_folder`] is empty and still open to others or with an
+/// access list. An empty folder holds nothing to lose, so it goes without the check: otherwise no
+/// later setup could work, even when the cause is gone.
 ///
 /// # Errors
 ///
-/// [`StoreError::Storage`], with nothing removed, when the folder or an entry in it is not private, or
-/// an entry has a name that no setup makes. Also when the system refuses a step.
+/// [`StoreError::Leftover`], with nothing removed, when the folder or an entry in it is not
+/// private, or an entry has a name that no setup makes. [`StoreError::Storage`] when the system
+/// refuses a step.
 fn remove_leftover(setup: &Path) -> Result<(), StoreError> {
+    let foreign = |error: StoreError| match error {
+        StoreError::NotPrivate => StoreError::Leftover,
+        other => other,
+    };
     // This fails when nothing is there, when it is no folder and when it is not empty. What is left
     // then goes through the checks.
     let _ = fs::remove_dir(setup);
-    match private(setup, PrivateKind::Folder) {
-        Ok(None) => return Ok(()),
-        Ok(Some(_)) => {}
-        Err(_) => return Err(StoreError::Storage),
+    if private(setup, PrivateKind::Folder)
+        .map_err(foreign)?
+        .is_none()
+    {
+        return Ok(());
     }
     let mut files = Vec::new();
     for entry in fs::read_dir(setup).map_err(storage)? {
         let entry = entry.map_err(storage)?;
         let name = entry.file_name();
-        let is_known =
-            name == KEY_FILE || name == DATABASE || SQLITE_FILES.iter().any(|n| name == *n);
-        if !is_known || open_private(&entry.path(), PrivateKind::File).is_err() {
-            return Err(StoreError::Storage);
+        if !SETUP_FILES.iter().any(|known| name == *known) {
+            return Err(StoreError::Leftover);
         }
+        private(&entry.path(), PrivateKind::File).map_err(foreign)?;
         files.push(entry.path());
     }
     for file in files {
@@ -387,7 +435,8 @@ pub(crate) fn new_file(path: &Path) -> Result<(), StoreError> {
 }
 
 /// Makes a private file with this content where nothing is. The checks come before the first byte
-/// (ADR 0008, amendment of 2026-12-22, "Writing"). The content is not flushed yet.
+/// (ADR 0008, amendment of 2026-12-22, "Writing"). A file that fails them is removed again. The
+/// content is not flushed yet.
 ///
 /// # Errors
 ///
@@ -402,15 +451,19 @@ fn write_new(path: &Path, content: &[u8]) -> Result<(), StoreError> {
             ErrorKind::AlreadyExists => StoreError::Exists,
             _ => StoreError::Storage,
         })?;
-    check_private(&file, PrivateKind::File).map_err(not_private)?;
+    if let Err(check) = check_private(&file, PrivateKind::File) {
+        // This call has made the file, and nothing is in it yet.
+        let _ = fs::remove_file(path);
+        return Err(not_private(check));
+    }
     step();
     file.write_all(content).map_err(storage)?;
     step();
     Ok(())
 }
 
-/// Writes what the system still holds of a new file or folder to the disk. On macOS `sync_all` is the
-/// full flush, which also empties the cache of the disk (ADR 0008, amendment of 2026-12-30).
+/// Writes what the system still holds of a new file or folder to the disk. On macOS `sync_all` is
+/// the full flush, which also empties the cache of the disk (ADR 0008, amendment of 2026-12-30).
 ///
 /// # Errors
 ///
@@ -419,18 +472,6 @@ fn flush(path: &Path, kind: PrivateKind) -> Result<(), StoreError> {
     open_private(path, kind)
         .map_err(|_| StoreError::Storage)?
         .sync_all()
-        .map_err(storage)
-}
-
-/// Writes the names in the folder around a vault to the disk. That folder is the caller's and need not
-/// be private.
-///
-/// # Errors
-///
-/// [`StoreError::Storage`].
-fn flush_parent(parent: &Path) -> Result<(), StoreError> {
-    File::open(parent)
-        .and_then(|folder| folder.sync_all())
         .map_err(storage)
 }
 

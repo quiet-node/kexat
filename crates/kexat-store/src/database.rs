@@ -18,12 +18,23 @@ const _: () = assert!(KEY_TEXT_LENGTH == 2 + 2 * KEY_LENGTH + 1);
 /// What SQLCipher has to say about itself.
 struct Build {
     version: &'static str,
+    /// The options that it has to list (ADR 0013): temporary data in memory only, SQLCipher ready
+    /// before the first connection, and the limits on columns and on the depth of an expression.
+    options: &'static [&'static str],
     provider: &'static str,
 }
 
 /// The pinned build. Kexat runs on macOS only; Linux builds and tests it with OpenSSL.
 const BUILD: Build = Build {
     version: "4.21.0 community",
+    options: &[
+        "OMIT_LOAD_EXTENSION",
+        "MAX_COLUMN=16",
+        "MAX_EXPR_DEPTH=16",
+        "TEMP_STORE=3",
+        "EXTRA_INIT=sqlcipher_extra_init",
+        "EXTRA_INIT_MUTEXED=sqlcipher_extra_init",
+    ],
     provider: if cfg!(target_os = "macos") {
         "commoncrypto"
     } else {
@@ -31,13 +42,17 @@ const BUILD: Build = Build {
     },
 };
 
+/// The length of one page, and so of the smallest file that holds a database.
+const PAGE_LENGTH: u64 = 4096;
+
 /// The longest wait for a lock that another program holds on the files. None is meant to, and the
 /// owner waits for the answer to each save.
 const WAIT_FOR_OTHERS: Duration = Duration::from_millis(200);
 
-/// The settings of every connection, each with the answer that proves it. `journal_mode` is the
-/// first that reads the file, so it comes last. The first one caps the memory of SQLite, so that a
-/// file with a huge value ends in an error; no value of a vault comes near it.
+/// The settings of every connection, each with the answer that proves it. The first one caps the
+/// memory of SQLite, so that a file with a huge value ends in an error; no value of a vault comes
+/// near it. It stands before `synchronous`, the first that reads the file. `journal_mode` can write
+/// the file, so it comes last, when all others hold.
 const SETTINGS: [(&str, &str, &str); 6] = [
     (
         "PRAGMA hard_heap_limit = 67108864",
@@ -60,8 +75,9 @@ const SWITCHES: [(DbConfig, bool); 4] = [
 
 /// An open encrypted database whose first read has passed the page checks of SQLCipher.
 ///
-/// It holds no connection any more after a page has failed a check (ADR 0013, amendment of
-/// 2026-12-26, point 1). Every later call then ends with [`StoreError::Damaged`].
+/// It holds no connection any more after a page has failed a check (ADR 0013, amendment "a read
+/// counts only after the page checks of SQLCipher have passed", point 1). Every later call then ends
+/// with [`StoreError::Damaged`].
 pub(crate) struct Database(RefCell<Option<Connection>>);
 
 impl Database {
@@ -82,17 +98,24 @@ impl Database {
     /// [`StoreError::Guard`] when SQLCipher is not the expected build, [`StoreError::Damaged`]
     /// for a wrong key or a damaged file, [`StoreError::Storage`] for every other failure.
     pub(crate) fn open(path: &Path, key: &SecretBuf) -> Result<Self, StoreError> {
-        // An empty file is a new database for SQLite, and a vault never is one.
+        // SQLite can take a shorter file for a new database, and it then deletes the log beside it
+        // with every save in there (ADR 0013, amendment "a read counts only after the page checks of
+        // SQLCipher have passed", point 4).
         let length = std::fs::metadata(path)
             .map_err(|_| StoreError::Storage)?
             .len();
-        if length == 0 {
+        if length < PAGE_LENGTH {
             return Err(StoreError::Damaged);
         }
         Self::connect(path, key)
     }
 
     /// Open the file at an absolute path, check the build, give the key and read the first page.
+    ///
+    /// The file has to keep its texts in UTF-8. SQLite converts every text of another encoding, and
+    /// `rusqlite` panics when there is no memory for that. It also has to be without auto-vacuum,
+    /// where SQLCipher takes a page of zero bytes for a good one (ADR 0013, amendment "a read counts
+    /// only after the page checks of SQLCipher have passed", point 3). Kexat creates no other file.
     ///
     /// # Errors
     /// As [`Database::open`], and [`StoreError::NotStarted`] when SQLCipher did not start.
@@ -119,14 +142,21 @@ impl Database {
             true,
         )?;
         configure(&connection)?;
-        let first = connection.query_one("SELECT count(*) FROM sqlite_schema", (), |_| Ok(()));
-        intact(&connection)?;
-        first.map_err(|e| failure(&e))?;
-        Ok(Self(RefCell::new(Some(connection))))
+        let database = Self(RefCell::new(Some(connection)));
+        let is_expected = database.read(|db| {
+            db.query_one("SELECT count(*) FROM sqlite_schema", (), |_| Ok(()))?;
+            Ok(answers(db, "PRAGMA encoding", "UTF-8")? && answers(db, "PRAGMA auto_vacuum", "0")?)
+        })?;
+        if is_expected {
+            Ok(database)
+        } else {
+            Err(StoreError::Damaged)
+        }
     }
 
     /// Run queries and give back their result only after SQLCipher confirms that every page it
-    /// read was authentic (ADR 0013, amendment of 2026-12-26, point 1).
+    /// read was authentic (ADR 0013, amendment "a read counts only after the page checks of
+    /// SQLCipher have passed", point 1).
     ///
     /// # Errors
     /// [`StoreError::Damaged`] when a page was not authentic or an earlier one was not, else the
@@ -180,10 +210,12 @@ impl Database {
         }
     }
 
-    /// Close the database. The write-ahead log goes into the file.
+    /// Close the database. The write-ahead log goes into the file. SQLite does not say when that
+    /// fails: the log then stays, and the next open reads the saved changes from it.
     ///
     /// # Errors
-    /// [`StoreError::Damaged`] when a page was not authentic earlier, else the error of SQLite.
+    /// [`StoreError::Damaged`] when a page was not authentic earlier, else the error of SQLite when
+    /// it does not close the connection.
     pub(crate) fn close(self) -> Result<(), StoreError> {
         let connection = self.0.into_inner().ok_or(StoreError::Damaged)?;
         set_switch(
@@ -219,28 +251,44 @@ fn in_transaction<T>(
     }
 }
 
-/// Start SQLCipher once for the whole process. A failed start is final, because a second one
-/// would use freed memory (ADR 0013, amendment of 2026-12-26).
+/// Start SQLCipher and look at its build, before any connection to a file.
 ///
 /// # Errors
-/// [`StoreError::NotStarted`], or [`StoreError::Guard`] when the build is not the expected one.
+/// [`StoreError::NotStarted`], which is final for the process. Else as [`first_connection`], and
+/// the next call looks again.
 pub(crate) fn start() -> Result<(), StoreError> {
-    static STARTED: OnceLock<Result<(), StoreError>> = OnceLock::new();
-    *STARTED.get_or_init(|| {
-        if !kexat_sys::start_sqlite() {
-            return Err(StoreError::NotStarted);
-        }
-        first_connection(&BUILD)
-    })
+    start_as(&BUILD)
+}
+
+/// [`start`] with the build to expect.
+///
+/// A failed start is final, because a second one would use freed memory (ADR 0013, amendment "a
+/// failed first start of SQLCipher is final"). A failed look at the build is not (amendment of
+/// 2026-12-28, point 3): a lack of memory can be its cause.
+///
+/// # Errors
+/// As [`start`].
+fn start_as(build: &Build) -> Result<(), StoreError> {
+    static STARTED: OnceLock<bool> = OnceLock::new();
+    static EXPECTED: OnceLock<()> = OnceLock::new();
+    if !*STARTED.get_or_init(kexat_sys::start_sqlite) {
+        return Err(StoreError::NotStarted);
+    }
+    if EXPECTED.get().is_none() {
+        first_connection(build)?;
+        EXPECTED.get_or_init(|| ());
+    }
+    Ok(())
 }
 
 /// Look at the build of SQLCipher on a connection to no file, before any other opens (ADR 0013,
 /// amendment of 2026-12-28, point 3). A wrong build then never gets the key of a vault.
 ///
 /// # Errors
-/// [`StoreError::Guard`] when the build is not the expected one.
+/// [`StoreError::Guard`] for the causes that point 4 of that amendment lists, and
+/// [`StoreError::Storage`] when there is no memory for the key or the connection does not close.
 fn first_connection(build: &Build) -> Result<(), StoreError> {
-    let key = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Guard)?;
+    let key = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
     let connection = Connection::open_in_memory().map_err(|_| StoreError::Guard)?;
     // The key is 32 zero bytes. It protects nothing.
     give_key(&connection, &key, build)?;
@@ -248,7 +296,7 @@ fn first_connection(build: &Build) -> Result<(), StoreError> {
         &connection,
         "SELECT DISTINCT name FROM pragma_function_list",
     )?;
-    connection.close().map_err(|_| StoreError::Guard)?;
+    connection.close().map_err(|_| StoreError::Storage)?;
     if functions.iter().any(|name| name == "sqlcipher_export") {
         Ok(())
     } else {
@@ -266,17 +314,9 @@ fn strings(db: &Connection, sql: &str) -> Result<Vec<String>, StoreError> {
         .map_err(|_| StoreError::Guard)
 }
 
-/// Whether the options are those of ADR 0013: temporary data in memory only, SQLCipher ready
-/// before the first connection, and none of the modules that Kexat leaves out.
-fn build_is_expected(options: &[String]) -> bool {
-    const LISTED: &[&str] = &[
-        "OMIT_LOAD_EXTENSION",
-        "MAX_COLUMN=16",
-        "MAX_EXPR_DEPTH=16",
-        "TEMP_STORE=3",
-        "EXTRA_INIT=sqlcipher_extra_init",
-        "EXTRA_INIT_MUTEXED=sqlcipher_extra_init",
-    ];
+/// Whether the options hold every one that the build demands, and none of a module that Kexat leaves
+/// out (ADR 0013).
+fn options_are_expected(options: &[String], build: &Build) -> bool {
     const LEFT_OUT: [&str; 6] = [
         "ENABLE_LOAD_EXTENSION",
         "ENABLE_FTS3",
@@ -286,9 +326,10 @@ fn build_is_expected(options: &[String]) -> bool {
         "ENABLE_DBSTAT_VTAB",
     ];
     let name = |option: &str| option.split('=').next().unwrap_or_default().to_owned();
-    LISTED
+    build
+        .options
         .iter()
-        .all(|listed| options.iter().any(|option| option == listed))
+        .all(|demanded| options.iter().any(|option| option == demanded))
         && !options
             .iter()
             .any(|option| LEFT_OUT.contains(&name(option).as_str()))
@@ -307,7 +348,7 @@ fn give_key(db: &Connection, key: &SecretBuf, build: &Build) -> Result<(), Store
         .map_err(|_| StoreError::Guard)?;
     guard(db, "PRAGMA cipher_memory_security", "1")?;
     guard(db, "PRAGMA cipher_version", build.version)?;
-    if !build_is_expected(&strings(db, "PRAGMA compile_options")?) {
+    if !options_are_expected(&strings(db, "PRAGMA compile_options")?, build) {
         return Err(StoreError::Guard);
     }
     db.key(None::<&str>, key_text(key)?.expose(), false)

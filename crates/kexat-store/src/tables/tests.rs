@@ -252,22 +252,16 @@ fn a_wrong_row_about_the_vault_is_damage() {
 /// The build takes 16 columns at most, and 12 is what Kexat needs (ADR 0013, the amendment on the two
 /// limits). A wider table or query needs a new decision there before it comes near the limit.
 #[test]
-fn no_table_and_no_query_is_wider_than_the_measured_need() {
-    let place = Place::new();
-    let store = place.create();
-    let count = store
-        .database
-        .read(|db| Ok(db.prepare("SELECT * FROM vault")?.column_count()));
-    assert!(count.unwrap() <= 12);
-}
-
-#[test]
 fn a_new_database_holds_exactly_the_objects_of_the_schema() {
     let place = Place::new();
     let store = place.create();
     let all = "SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY rowid";
     let found: Vec<[Value; 4]> = store.database.read(|db| rows(db, all)).unwrap();
     assert_eq!(found, [expected_schema()]);
+    let columns = store
+        .database
+        .read(|db| Ok(db.prepare("SELECT * FROM vault")?.column_count()));
+    assert!(columns.unwrap() <= 12);
 }
 
 /// Open the file so that SQL can write rows and a schema that Kexat never writes.
@@ -296,6 +290,7 @@ fn another_schema_is_damage() {
         "CREATE INDEX extra ON vault (abs(key_epoch))",
         "CREATE TRIGGER extra AFTER UPDATE ON vault BEGIN DELETE FROM vault; END",
         "ALTER TABLE vault ADD COLUMN extra INTEGER",
+        "DROP TABLE vault",
         "DROP TABLE vault; CREATE TABLE vault (schema_version); INSERT INTO vault VALUES (2)",
     ] {
         let place = Place::new();
@@ -329,22 +324,13 @@ fn each_column_of_the_schema_is_compared() {
         "name = 'VAULT'",
         "tbl_name = 'VAULT'",
         "sql = replace(sql, 'CREATE', 'create')",
+        // A text that is not UTF-8.
+        "sql = replace(sql, 'TABLE', 'TABLE /*' || CAST(x'ff' AS TEXT) || '*/')",
     ] {
         let sql = format!("UPDATE sqlite_schema SET {change} WHERE name = 'vault'");
         let refused = Store::open(open_changed(&sql).unwrap()).err();
         assert_eq!(refused, Some(StoreError::Damaged), "{change}");
     }
-}
-
-#[test]
-fn a_schema_that_is_not_utf_8_is_damage() {
-    let database = open_changed(
-        "UPDATE sqlite_schema
-        SET sql = replace(sql, 'TABLE', 'TABLE /*' || CAST(x'ff' AS TEXT) || '*/')
-        WHERE name = 'vault'",
-    );
-    let refused = Store::open(database.unwrap()).err();
-    assert_eq!(refused, Some(StoreError::Damaged));
 }
 
 /// The file brings an index on `sqlite_schema` with exactly the expected row. A plain read of the
@@ -442,15 +428,6 @@ fn a_long_chain_of_computed_columns_is_refused() {
             }
         },
     );
-}
-
-#[test]
-fn a_database_without_tables_is_damage() {
-    let place = Place::new();
-    let mut store = place.create();
-    assert_eq!(run(&mut store, "DROP TABLE vault"), Ok(()));
-    store.close().unwrap();
-    assert_eq!(place.open().err(), Some(StoreError::Damaged));
 }
 
 #[test]

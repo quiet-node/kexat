@@ -1,7 +1,10 @@
 use std::{
+    collections::BTreeMap,
     env, fs,
+    os::unix::fs::symlink,
     path::PathBuf,
     process::{self, Command},
+    thread,
     time::Instant,
 };
 
@@ -41,12 +44,12 @@ impl Place {
         Database::open(&self.file(), &secret(&KEY))
     }
 
-    /// Whether a file of the folder holds the bytes.
-    fn holds(&self, bytes: &[u8]) -> bool {
-        fs::read_dir(&self.0).unwrap().any(|entry| {
-            let content = fs::read(entry.unwrap().path()).unwrap();
-            content.windows(bytes.len()).any(|part| part == bytes)
-        })
+    /// Every file of the folder with its content.
+    fn content(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+        let paths = fs::read_dir(&self.0).unwrap().map(|entry| entry.unwrap());
+        paths
+            .map(|entry| (entry.path(), fs::read(entry.path()).unwrap()))
+            .collect()
     }
 
     fn change_byte(&self, position: usize) {
@@ -95,16 +98,28 @@ fn saved(database: &Database) -> Result<Vec<String>, StoreError> {
 /// Runs a test in a process of its own, because the memory setting and the first connection belong
 /// to the process. `test` is its name with all modules.
 pub(crate) fn alone(test: &str, body: impl FnOnce()) {
+    limited("", test, body);
+}
+
+/// As [`alone`], after the shell has run `limits` for that process.
+fn limited(limits: &str, test: &str, body: impl FnOnce()) {
     const CHILD: &str = "KEXAT_TEST_ALONE";
     if env::var_os(CHILD).is_some() {
         return body();
     }
-    let output = Command::new(env::current_exe().unwrap())
+    let output = Command::new("/bin/bash")
+        .args(["-c", &format!("{limits} exec \"$0\" \"$@\"")])
+        .arg(env::current_exe().unwrap())
         .args(["--exact", test])
         .env(CHILD, "1")
         .output()
         .unwrap();
-    assert!(output.status.success(), "{output:?}");
+    // A wrong name would run no test and succeed.
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && text.contains("1 passed"),
+        "{output:?}"
+    );
 }
 
 fn provider(db: &Connection) -> rusqlite::Result<String> {
@@ -116,7 +131,7 @@ fn the_library_is_the_expected_build() {
     assert_eq!(start(), Ok(()));
     let db = Connection::open_in_memory().unwrap();
     let options = strings(&db, "PRAGMA compile_options").unwrap();
-    assert!(build_is_expected(&options), "{options:?}");
+    assert!(options_are_expected(&options, &BUILD), "{options:?}");
 }
 
 /// The build leaves out the code that switches the log on when SQLCipher starts.
@@ -182,11 +197,11 @@ fn a_build_with_one_other_option_is_refused() {
         "TEMP_STORE=3",
     ]
     .map(str::to_owned);
-    assert!(build_is_expected(&good));
+    assert!(options_are_expected(&good, &BUILD));
     for missing in 1..good.len() {
         let mut options = good.to_vec();
         options.remove(missing);
-        assert!(!build_is_expected(&options), "{options:?}");
+        assert!(!options_are_expected(&options, &BUILD), "{options:?}");
     }
     for more in [
         "ENABLE_LOAD_EXTENSION",
@@ -199,7 +214,7 @@ fn a_build_with_one_other_option_is_refused() {
     ] {
         let mut options = good.to_vec();
         options.push(more.to_owned());
-        assert!(!build_is_expected(&options), "{more}");
+        assert!(!options_are_expected(&options, &BUILD), "{more}");
     }
 }
 
@@ -214,33 +229,50 @@ fn a_build_without_the_memory_setting_is_refused() {
                 guard(&db, "PRAGMA cipher_memory_security", "1"),
                 Err(StoreError::Guard)
             );
-            db.execute_batch("PRAGMA cipher_memory_security = ON")
-                .unwrap();
+            assert_eq!(give_key(&db, &secret(&KEY), &BUILD), Ok(()));
             assert_eq!(guard(&db, "PRAGMA cipher_memory_security", "1"), Ok(()));
+            // Several that open at the same time have it as well.
+            thread::scope(|scope| {
+                for _ in 0..4 {
+                    scope.spawn(|| {
+                        assert_eq!(start(), Ok(()));
+                        let db = Connection::open_in_memory().unwrap();
+                        assert_eq!(give_key(&db, &secret(&KEY), &BUILD), Ok(()));
+                        assert_eq!(guard(&db, "PRAGMA cipher_memory_security", "1"), Ok(()));
+                    });
+                }
+            });
         },
     );
 }
 
 #[test]
-fn another_version_is_refused_before_the_key() {
+fn another_version_or_option_is_refused_before_the_key() {
     alone(
-        "database::tests::another_version_is_refused_before_the_key",
+        "database::tests::another_version_or_option_is_refused_before_the_key",
         || {
-            let other = Build {
+            let version = Build {
                 version: "4.22.0 community",
                 ..BUILD
             };
+            let option = Build {
+                options: &["MADE_UP"],
+                ..BUILD
+            };
             assert!(kexat_sys::start_sqlite());
-            assert_eq!(first_connection(&other), Err(StoreError::Guard));
             let db = Connection::open_in_memory().unwrap();
-            assert_eq!(give_key(&db, &secret(&KEY), &other), Err(StoreError::Guard));
-            assert_eq!(provider(&db), Err(rusqlite::Error::QueryReturnedNoRows));
+            for other in [version, option] {
+                assert_eq!(first_connection(&other), Err(StoreError::Guard));
+                assert_eq!(give_key(&db, &secret(&KEY), &other), Err(StoreError::Guard));
+                assert_eq!(provider(&db), Err(rusqlite::Error::QueryReturnedNoRows));
+            }
             assert_eq!(give_key(&db, &secret(&KEY), &BUILD), Ok(()));
             assert_eq!(provider(&db).as_deref(), Ok(BUILD.provider));
         },
     );
 }
 
+/// The refusal is not kept: the next attempt of the same process looks at the build again.
 #[test]
 fn another_provider_is_refused_at_the_first_connection() {
     alone(
@@ -250,9 +282,9 @@ fn another_provider_is_refused_at_the_first_connection() {
                 provider: "libtomcrypt",
                 ..BUILD
             };
-            assert!(kexat_sys::start_sqlite());
-            assert_eq!(first_connection(&other), Err(StoreError::Guard));
-            assert_eq!(first_connection(&BUILD), Ok(()));
+            assert_eq!(start_as(&other), Err(StoreError::Guard));
+            assert_eq!(start_as(&other), Err(StoreError::Guard));
+            assert_eq!(start_as(&BUILD), Ok(()));
         },
     );
 }
@@ -284,18 +316,78 @@ fn only_the_exact_answer_passes_the_guard() {
     );
 }
 
+/// The expected values stand here once more, so that a setting that the code loses is missed. Some of
+/// them are what SQLite does by itself, so each is turned around first.
 #[test]
 fn every_setting_holds_on_an_open_database() {
     let place = Place::new("settings");
     let database = place.create().0.into_inner().unwrap();
-    for (_, ask, answer) in SETTINGS {
-        assert_eq!(answers(&database, ask, answer), Ok(true), "{ask}");
-    }
-    for (switch, on) in SWITCHES {
-        assert_eq!(database.db_config(switch), Ok(on));
-    }
     let no_checkpoint = DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE;
     assert_eq!(database.db_config(no_checkpoint), Ok(true));
+
+    let switches = [
+        (DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true),
+        (DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false),
+        (DbConfig::SQLITE_DBCONFIG_DQS_DML, false),
+        (DbConfig::SQLITE_DBCONFIG_DQS_DDL, false),
+    ];
+    for (switch, on) in switches {
+        assert_eq!(database.set_db_config(switch, !on), Ok(!on));
+    }
+    database
+        .execute_batch(
+            "PRAGMA synchronous = OFF; PRAGMA fullfsync = OFF; PRAGMA secure_delete = OFF;
+            PRAGMA foreign_keys = OFF; PRAGMA journal_mode = DELETE",
+        )
+        .unwrap();
+    configure(&database).unwrap();
+    for (switch, on) in switches {
+        assert_eq!(database.db_config(switch), Ok(on));
+    }
+    for (ask, answer) in [
+        ("PRAGMA hard_heap_limit", "67108864"),
+        ("PRAGMA synchronous", "2"),
+        ("PRAGMA fullfsync", "1"),
+        ("PRAGMA secure_delete", "1"),
+        ("PRAGMA foreign_keys", "1"),
+        ("PRAGMA journal_mode", "wal"),
+        ("PRAGMA auto_vacuum", "0"),
+    ] {
+        assert_eq!(answers(&database, ask, answer), Ok(true), "{ask}");
+    }
+}
+
+/// The check connection needs a buffer for its key before anything can be wrong with the build.
+#[test]
+fn no_memory_for_the_check_says_nothing_about_the_build() {
+    limited(
+        "ulimit -l 0;",
+        "database::tests::no_memory_for_the_check_says_nothing_about_the_build",
+        || assert_eq!(start(), Err(StoreError::Storage)),
+    );
+}
+
+/// The file has the right key, so only the one setting that it was made with is refused.
+#[test]
+fn a_database_of_another_encoding_or_with_auto_vacuum_is_damage() {
+    start().unwrap();
+    for (setting, refused) in [
+        ("encoding = 'UTF-8'", None),
+        ("encoding = 'UTF-16le'", Some(StoreError::Damaged)),
+        ("encoding = 'UTF-16be'", Some(StoreError::Damaged)),
+        ("auto_vacuum = FULL", Some(StoreError::Damaged)),
+        ("auto_vacuum = INCREMENTAL", Some(StoreError::Damaged)),
+    ] {
+        let place = Place::new("file-setting");
+        let db = Connection::open(place.file()).unwrap();
+        give_key(&db, &secret(&KEY), &BUILD).unwrap();
+        db.execute_batch(&format!(
+            "PRAGMA {setting}; CREATE TABLE made_up (value TEXT) STRICT"
+        ))
+        .unwrap();
+        db.close().unwrap();
+        assert_eq!(place.open().err(), refused, "{setting}");
+    }
 }
 
 #[test]
@@ -358,71 +450,6 @@ fn a_write_beside_an_open_one_is_refused() {
 }
 
 #[test]
-fn no_file_holds_a_value_in_the_clear() {
-    let place = Place::new("clear");
-    let mut database = place.create();
-    save(&mut database, MARKER);
-    save_in_log(&database, MARKER);
-    assert!(log_length(&place) > 0);
-    assert!(!place.holds(MARKER.as_bytes()));
-    database.close().unwrap();
-    assert!(!place.holds(MARKER.as_bytes()));
-    assert!(!place.holds(b"SQLite format 3"));
-    assert!(!place.holds(&KEY));
-
-    // The search finds the value where nothing encrypts it.
-    let control = Connection::open(place.0.join("control.db")).unwrap();
-    control
-        .execute_batch(&format!(
-            "CREATE TABLE made_up AS SELECT '{MARKER}' AS value"
-        ))
-        .unwrap();
-    assert!(place.holds(MARKER.as_bytes()));
-}
-
-#[test]
-fn a_damaged_or_foreign_file_is_refused_and_stays_as_it_is() {
-    let place = Place::new("damaged");
-    let mut database = place.create();
-    save(&mut database, MARKER);
-    database.close().unwrap();
-    let good = fs::read(place.file()).unwrap();
-
-    let refused = |content: &[u8], key: &[u8; KEY_LENGTH], what: &str| {
-        fs::write(place.file(), content).unwrap();
-        let result = Database::open(&place.file(), &secret(key)).err();
-        assert_eq!(result, Some(StoreError::Damaged), "{what}");
-        assert_eq!(fs::read(place.file()).unwrap(), content, "{what}");
-        // A file that SQLite takes for its own at first gets a log, which stays empty.
-        assert_eq!(log_length(&place), 0, "{what}");
-    };
-    // The salt, the encrypted part, the nonce and the tag of the first page.
-    for position in [0, 15, 16, 2000, 4015, 4016, 4031, 4032, 4095] {
-        let mut content = good.clone();
-        content[position] ^= 1;
-        refused(&content, &KEY, &format!("byte {position}"));
-    }
-    let mut other_key = KEY;
-    other_key[31] ^= 1;
-    refused(&good, &other_key, "another key");
-    let other = Place::new("other-vault");
-    let other_vault = Database::create(&other.file(), &secret(&other_key)).unwrap();
-    other_vault
-        .read(|db| db.execute_batch("CREATE TABLE made_up (value TEXT) STRICT"))
-        .unwrap();
-    other_vault.close().unwrap();
-    let other_file = fs::read(other.file()).unwrap();
-    assert!(!other_file.is_empty());
-    refused(&other_file, &KEY, "the database of another vault");
-    refused(&[], &KEY, "an empty file");
-    refused(&good[..100], &KEY, "a part of the first page");
-    refused(&good[..4096], &KEY, "the first page alone");
-    refused(&vec![0x5a; good.len()], &KEY, "no database");
-    fs::write(place.file(), &good).unwrap();
-    assert!(place.open().is_ok());
-}
-
-#[test]
 fn a_missing_file_is_an_error_and_no_new_database() {
     let place = Place::new("missing");
     assert_eq!(place.open().err(), Some(StoreError::Storage));
@@ -432,6 +459,7 @@ fn a_missing_file_is_an_error_and_no_new_database() {
     assert_eq!(fs::read_dir(&place.0).unwrap().count(), 0);
 }
 
+/// SQLite deletes the log beside a file of one byte, which it takes for a new database.
 #[test]
 fn a_refused_open_leaves_the_log_of_a_killed_process() {
     let place = Place::new("killed");
@@ -444,6 +472,15 @@ fn a_refused_open_leaves_the_log_of_a_killed_process() {
     database.close().unwrap();
     fs::write(place.file(), &file).unwrap();
     fs::write(&log, &content).unwrap();
+
+    for length in [0, 1, 4095] {
+        fs::write(place.file(), &file[..length]).unwrap();
+        let before = place.content();
+        assert_eq!(before.len(), 2);
+        assert_eq!(place.open().err(), Some(StoreError::Damaged), "{length}");
+        assert!(place.content() == before, "{length}");
+    }
+    fs::write(place.file(), &file).unwrap();
 
     let mut other_key = KEY;
     other_key[0] ^= 1;
@@ -478,6 +515,20 @@ fn a_damaged_later_page_is_never_half_an_answer() {
     });
     assert_eq!(written, Err(StoreError::Damaged));
     assert!(database.0.borrow().is_none());
+
+    // Code that takes no notice of the error gets no result either.
+    let content = fs::read(place.file()).unwrap();
+    let query = |db: &Connection| {
+        db.query_one("SELECT value FROM made_up", (), |row| {
+            row.get::<_, String>(0)
+        })
+        .is_ok()
+    };
+    let read = place.open().unwrap().read(|db| Ok(query(db)));
+    assert_eq!(read, Err(StoreError::Damaged));
+    let written = place.open().unwrap().write(|db| Ok(query(db)));
+    assert_eq!(written, Err(StoreError::Damaged));
+    assert!(fs::read(place.file()).unwrap() == content);
 }
 
 /// A page is damaged in the log while the database is open. The older one in the file is good and has
@@ -602,47 +653,40 @@ fn a_kill_while_the_log_is_emptied_loses_nothing() {
 /// limit and its log does not, as when the disk is full at that moment.
 #[test]
 fn a_save_counts_when_the_file_cannot_grow() {
-    const CHILD: &str = "KEXAT_TEST_SMALL_FILES";
-    if env::var_os(CHILD).is_none() {
-        let output = Command::new("/bin/bash")
-            .args(["-c", "trap '' XFSZ; ulimit -f 128; exec \"$0\" \"$@\""])
-            .arg(env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "database::tests::a_save_counts_when_the_file_cannot_grow",
-            ])
-            .env(CHILD, "1")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        return;
-    }
-    let place = Place::new("small-files");
-    let mut database = place.create();
-    let mut values = Vec::new();
-    while log_length(&place) == 0 {
-        assert!(values.len() < 100, "the limit has no effect");
-        values.push(format!("{:4000}", values.len()));
-        save(&mut database, values.last().unwrap());
-    }
-    drop(database);
-    assert_eq!(saved(&place.open().unwrap()).unwrap(), values);
+    limited(
+        "trap '' XFSZ; ulimit -f 128;",
+        "database::tests::a_save_counts_when_the_file_cannot_grow",
+        || {
+            let place = Place::new("small-files");
+            let mut database = place.create();
+            let mut values = Vec::new();
+            while log_length(&place) == 0 {
+                assert!(values.len() < 100, "the limit has no effect");
+                values.push(format!("{:4000}", values.len()));
+                save(&mut database, values.last().unwrap());
+            }
+            drop(database);
+            assert_eq!(saved(&place.open().unwrap()).unwrap(), values);
+        },
+    );
 }
 
+/// Each path leads to a good database, which SQLite itself would open.
 #[test]
-fn only_an_absolute_path_is_opened() {
-    start().unwrap();
-    for path in [
-        "",
-        "vault.db",
-        "file:vault.db",
-        "file:/vault.db",
-        ":memory:",
-    ] {
-        let result = Database::connect(Path::new(path), &secret(&KEY)).err();
+fn only_an_absolute_path_without_a_link_is_opened() {
+    let place = Place::new("path");
+    place.create().close().unwrap();
+    let file = place.file();
+    let file = file.to_str().unwrap();
+    let relative = format!("{}{file}", "../".repeat(50));
+    assert!(Path::new(&relative).exists());
+    let link = format!("{file}.link");
+    symlink(file, &link).unwrap();
+    for path in [format!("file:{file}"), relative, link] {
+        let result = Database::connect(Path::new(&path), &secret(&KEY)).err();
         assert_eq!(result, Some(StoreError::Storage), "{path}");
-        assert!(path.is_empty() || !Path::new(path).exists());
     }
+    assert!(place.open().is_ok());
 }
 
 #[test]

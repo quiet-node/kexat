@@ -18,13 +18,15 @@ fn sources(folder: &Path) -> Vec<String> {
     found
 }
 
-/// It does not see a word that the code puts together from parts.
+/// It does not see a word that the code puts together from parts. The name of the setting that every
+/// open asks for is no `VACUUM` (ADR 0013, amendment "a read counts only after the page checks of
+/// SQLCipher have passed", point 3).
 #[test]
 fn no_source_file_holds_a_word_of_the_unused_parts() {
     let files = sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
     assert!(files.iter().any(|text| text.contains("CREATE TABLE")));
     for text in files {
-        let text = text.to_lowercase();
+        let text = text.to_lowercase().replace("auto_vacuum", "");
         for word in ["attach", "vacuum", "json"] {
             assert!(!text.contains(word), "{word}");
         }

@@ -69,7 +69,8 @@ impl Store {
     /// [`StoreError::UnknownFormat`] when the database names another schema version,
     /// [`StoreError::Damaged`] when it is no such database, [`StoreError::Storage`] when a read fails.
     pub(crate) fn open(database: Database) -> Result<Self, StoreError> {
-        // The order that ADR 0013 asks for (amendments of 2026-12-28 and 2026-12-30): the limits of the
+        // The order that ADR 0013 asks for (amendments of 2026-12-28, 2026-12-30 and, for the limits,
+        // "SQLite takes at most 16 columns and an expression depth of 16"): the limits of the
         // build, then the key and the settings in `Database::open`, then this comparison, and only
         // then any other statement. A name of the schema can belong to a view, and a query would run
         // it. An index of the file on `sqlite_schema` could hide a row, so none is used. One row more
@@ -126,12 +127,13 @@ impl Store {
         self.database.empty_log();
     }
 
-    /// Close the database and move its write-ahead log into the file. A store that is dropped instead
-    /// leaves both as they are, and the next open finds the same row.
+    /// Close the database and move its write-ahead log into the file. SQLite does not say when that
+    /// fails: the log then stays. A store that is dropped leaves both as they are. Each time the next
+    /// open finds the same row.
     ///
     /// # Errors
-    /// [`StoreError::Storage`] when the system refuses the last write, [`StoreError::Damaged`] when
-    /// a page did not pass its check earlier.
+    /// [`StoreError::Storage`] when SQLite does not close the connection, [`StoreError::Damaged`]
+    /// when a page did not pass its check earlier.
     pub fn close(self) -> Result<(), StoreError> {
         self.database.close()
     }

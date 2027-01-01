@@ -1025,7 +1025,7 @@ This replaces, in the Evidence of the amendment of 2026-12-24 on the SQLCipher v
 
 ## Amendment (2027-01-01): SQLite 3.54.1 serves made-up secrets only
 
-**Status of this amendment: Accepted 2027-01-01 by the maintainers**, by the owner's decision of that day. It takes effect with its merge.
+**Status of this amendment: Accepted 2027-01-01 by the maintainers**, by the owner's decision of that day, except item 4. That item is an engineering matter (PRD PD-112), **accepted 2027-01-01 by the CTO session**. All of it takes effect with its merge.
 
 **Context.** SQLCipher 4.21.0 is built on SQLite 3.54.1. Published records name 28 faults of that version that SQLite 3.55.0 repairs, and SQLCipher has 3.55.0 from 4.22.0 on. The amendment of 2026-12-30 on one more module left out describes two that a crafted database file can use to end the process. No released `libsqlite3-sys` takes 4.22.0.
 
@@ -1049,6 +1049,11 @@ This replaces, in the Evidence of the amendment of 2026-12-24 on the SQLCipher v
 - VERIFIED (crates.io): 0.41.0 is the newest `libsqlite3-sys`; it requires `sqlcipher-src` 421.0.0 (Evidence of 2026-12-24).
 - VERIFIED (NVD): the 28 records. VERIFIED (cveawg.mitre.org): CVE-2026-162442 names 3.55.0.
 - VERIFIED (change log of SQLCipher): 4.20.0 moved to SQLite 3.54.1, 4.22.0 to 3.55.0.
-- UNVERIFIED: that Kexat reaches none of the other 26. The owner's decision: UNVERIFIED in the repository, since the chat is not in it.
+- VERIFIED by reading, not by a run (the records at cveawg.mitre.org, `sqlcipher.c` of `sqlcipher-src` 421.0.0, `build.rs` of `libsqlite3-sys` 0.41.0, the flags in `.github/scripts/start_cargo.sh` and the statements of `kexat-store`): `kexat-store`, as this change adds it, reaches none of the other 26.
+   - Not in the source that Kexat compiles (10): CVE-2026-156327, 156332, 159445, 159446, 159447, 159448, 159454, 159455, 159459 and 159460.
+   - Left out by the flags, FTS3, FTS5 and R-Tree (7): CVE-2026-156328, 156330, 156333, 156334, 159452, 159458 and 159504.
+   - An option that no flag sets (6): CVE-2026-156335, 159449, 159450, 159456, 159457 and 159503.
+   - Compiled but not used (3): CVE-2026-156329 needs `VACUUM`, 156331 needs a hundred nested joins, and 159453 needs a change over several attached databases. `kexat-store` has none of them.
+- UNVERIFIED in the repository: the owner's decision, since the chat is not in it.
 
 **Revisit conditions.** A `libsqlite3-sys` with a newer SQLCipher; a published fault that can lose or reveal data as Kexat uses SQLite.
