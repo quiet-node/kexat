@@ -116,7 +116,7 @@ pub fn check_private(file: &File, kind: PrivateKind) -> Result<(), NotPrivate> {
 }
 
 /// The effective user id of this process.
-fn own_account() -> u32 {
+pub(crate) fn own_account() -> u32 {
     #[expect(
         unsafe_code,
         reason = "the own user id comes only from the system call"

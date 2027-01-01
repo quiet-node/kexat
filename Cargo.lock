@@ -216,6 +216,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kexat-ipc"
+version = "0.1.0"
+dependencies = [
+ "kexat-wire",
+]
+
+[[package]]
 name = "kexat-store"
 version = "0.1.0"
 dependencies = [

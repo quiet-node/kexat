@@ -4,13 +4,17 @@
 //! the rows that later amendments add). The two functions of SQLite that it calls are those of ADR
 //! 0044, amendment of 2026-12-26; the second is for one test program only.
 
+mod clock;
 #[cfg(feature = "sqlite-test-allocator")]
 pub mod kexat_sqlite_test_allocator;
+mod peer;
 mod private_file;
 mod secret;
 #[cfg(feature = "sqlite")]
 mod sqlite;
 
+pub use clock::monotonic_now;
+pub use peer::{PeerRefused, check_peer};
 pub use private_file::{NotPrivate, PrivateKind, check_private, open_private};
 pub use secret::{SecretBuf, SecretBufError};
 #[cfg(feature = "sqlite-start-seam")]
