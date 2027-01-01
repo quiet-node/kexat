@@ -1,0 +1,111 @@
+# Throwaway: makes the known-answer database of ADR 0013 once and tries both directions. Runs on this branch only and never merges. Made-up values only.
+name: known-answer
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: known-answer
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  STORED: Vectors/known-answers/sqlcipher
+jobs:
+  # The other build makes the file.
+  make:
+    if: github.head_ref == 'chore/729-known-answer-run' && github.event.pull_request.head.repo.full_name == github.repository && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      file: ${{ steps.print.outputs.file }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make the file
+        run: |
+          echo "image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          bash "$STORED/other_build.sh" make "$RUNNER_TEMP/other-build.db"
+      - name: Print the file
+        id: print
+        run: |
+          base64 "$RUNNER_TEMP/other-build.db"
+          echo "file=$(base64 -w 0 "$RUNNER_TEMP/other-build.db")" >> "$GITHUB_OUTPUT"
+  # The build of Kexat with CommonCrypto reads that file, and writes one.
+  core:
+    needs: make
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      CARGO_NET_OFFLINE: true
+    outputs:
+      file: ${{ steps.print.outputs.file }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Take the file of the other build
+        env:
+          FILE: ${{ needs.make.outputs.file }}
+        run: |
+          sw_vers
+          printf %s "$FILE" | base64 --decode > "$STORED/other-build.db"
+          shasum -a 256 "$STORED/other-build.db"
+      - name: Install the pinned toolchain
+        run: rustup toolchain install --profile minimal --no-self-update
+      - name: Fetch the packages and check them
+        run: |
+          mkdir "$RUNNER_TEMP/cargo-home"
+          CARGO_NET_OFFLINE=false bash .github/scripts/start_cargo.sh cargo fetch --locked
+          python3 -I .github/scripts/check_fetched.py "$RUNNER_TEMP"/cargo-home/registry/src/*
+      - name: Read the file
+        run: bash .github/scripts/start_cargo.sh cargo test --locked -p kexat-store --lib -- known_answer
+      - name: Write a file
+        run: |
+          cat >> crates/kexat-store/src/database/tests/known_answer.rs <<'END'
+
+          #[test]
+          fn write_for_the_other_build() {
+              let place = Place::new("for-the-other-build");
+              let mut database = Database::create(&place.file(), &secret(&KEY)).unwrap();
+              database
+                  .write(|db| {
+                      db.execute_batch("CREATE TABLE known (id INTEGER PRIMARY KEY, value TEXT NOT NULL) STRICT")
+                          .map_err(|e| failure(&e))?;
+                      for row in ROWS {
+                          db.execute("INSERT INTO known VALUES (?1, ?2)", row)
+                              .map_err(|e| failure(&e))?;
+                      }
+                      Ok(())
+                  })
+                  .unwrap();
+              database.close().unwrap();
+              assert_eq!(log_length(&place), 0);
+              fs::copy(place.file(), concat!(env!("CARGO_MANIFEST_DIR"), "/written.db")).unwrap();
+          }
+          END
+          bash .github/scripts/start_cargo.sh cargo test --locked -p kexat-store --lib -- write_for_the_other_build
+      - name: Print the file
+        id: print
+        run: |
+          shasum -a 256 crates/kexat-store/written.db
+          base64 -i crates/kexat-store/written.db
+          echo "file=$(base64 -i crates/kexat-store/written.db | tr -d '\n')" >> "$GITHUB_OUTPUT"
+  # The other build reads the file that Kexat wrote.
+  read:
+    needs: core
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the file
+        env:
+          FILE: ${{ needs.core.outputs.file }}
+        run: |
+          printf %s "$FILE" | base64 --decode > "$RUNNER_TEMP/written.db"
+          bash "$STORED/other_build.sh" read "$RUNNER_TEMP/written.db"
