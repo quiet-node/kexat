@@ -42,12 +42,17 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<END
           This is a trial version of Kexat. **Made-up secrets only: do not save a real one.** These protections are missing:
 
-          - Every program that runs in your macOS account can read all saved values, and can replace Kexat itself.
+          - Every program that runs in your macOS account, an AI agent too, can read, change and delete everything that is saved, API keys included. It can also set up the vault, stop Kexat, and replace Kexat itself.
+          - Kexat never asks for an administrator password, not even for an install or an update.
+          - Saved values are also shown to somebody who is logged in to your account over the network (Remote Login).
           - The key lies in a file beside the vault. Whoever gets both files, from a Mac without FileVault or from a Time Machine backup, can open the vault.
-          - Kexat does not check whether FileVault is on or automatic login is off.
+          - Kexat does not check whether FileVault is on or automatic login is off. With automatic login, starting the Mac is enough to reach the vault.
           - There is no recovery key and no backup. If the key file is lost or damaged, everything saved is lost.
-          - There is no log, and Kexat does not notice when somebody puts an older or a changed vault in place.
+          - There is no log, and Kexat does not notice when somebody puts an older or a changed vault in place. It does not tell you when a saved value has changed.
           - Nothing limits how much a program saves, changes or deletes.
+          - The website of a login is encrypted with the vault file only, without the second encryption that passwords and API keys have.
+          - Nothing checks the install script before it runs. The checksum finds a damaged download, not a replaced one, and no signature shows who made these programs.
+          - Kexat does not look for updates.
           - The programs are not notarized by Apple, and macOS does not ask before their first start.
           - The review of how Kexat encrypts is not finished, and nobody from outside the project has checked Kexat.
           - Version 0.1 and later do not open this vault.

@@ -434,7 +434,11 @@ PROGRAMS_JOB = (
           cd "$RUNNER_TEMP/archive"
           tar -czf "$archive" -C "$RUNNER_TEMP/kexat/release" kexat kexatd
           shasum -a 256 "$archive" | tee "$archive.sha256"
-      # For the job `install` and, from a run on main, for the release workflow, which takes it only when the whole run has succeeded.
+      # It builds both programs again, in the folder `target`, which holds SQLCipher already. It is the last check. The next step hands on the archive, and every step behind that one runs code of the pull request as a matter of course, which could change the archive, the scripts or the variables of the steps after it.
+      - name: Refuse a program that holds SQLCipher or test code it may not hold
+        if: runner.os == 'macOS'
+        run: python3 -I "$RUNNER_TEMP/scripts/check_programs.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+      # For the job `install` and, from a run on main, for the release workflow, which takes it only when the whole run has succeeded. A job that is repeated replaces the archive of the attempt before.
       - name: Hand on the archive
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -442,11 +446,8 @@ PROGRAMS_JOB = (
           name: programs
           path: ${{ runner.temp }}/archive
           if-no-files-found: error
+          overwrite: true
           retention-days: ${{ github.event_name == 'push' && 7 || 1 }}
-      # It builds both programs again, in the folder `target`, which holds SQLCipher already. It is the last check: every step behind it runs code of the pull request as a matter of course, which could change the scripts or the variables of the steps after it.
-      - name: Refuse a program that holds SQLCipher or test code it may not hold
-        if: runner.os == 'macOS'
-        run: python3 -I "$RUNNER_TEMP/scripts/check_programs.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
       # `kexatd` reads the compile options of its SQLCipher whenever it opens the vault, and refuses one that is missing or forbidden (ADR 0013, amendment of 2026-12-24, item 5). The vault is empty, and the last line fails when no `kexatd` runs. Every Mac has the folder `Application Support`, so Kexat does not make it.
       - name: Make a vault with the two release programs
         if: runner.os == 'macOS'
@@ -527,6 +528,87 @@ CHECKS = (
     ("Check that every entry is a regular file", "check_file_modes.py", '"$HEAD"'),
 )
 # The checkout and the Python assert have no condition: every check reads the checkout, and its condition reads the assert's outcome.
+INSTALL_JOB = """\
+    needs: [range, programs]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '["ubuntu-24.04"]' || '["macos-15","xcode-27"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@PIN
+        with:
+          persist-credentials: false
+      - name: Take the archive of the job programs
+        if: runner.os == 'macOS'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: ${{ runner.temp }}/archive
+      - name: Install with install.sh and set up a vault
+        if: runner.os == 'macOS'
+        run: |
+          cd "$RUNNER_TEMP"
+          release=www/quiet-node/kexat/releases/download/$(sed -n 's/^VERSION=//p' "$GITHUB_WORKSPACE/install.sh")
+          mkdir -p curl "$release"
+          mv archive/* "$release"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=github.com -addext subjectAltName=DNS:github.com -keyout key.pem -out cert.pem
+          python3 -I -m http.server 8443 --bind 127.0.0.1 --directory www --tls-cert cert.pem --tls-key key.pem &
+          trap 'kill %1' EXIT
+          printf 'connect-to = "github.com:443:127.0.0.1:8443"\\ncacert = "%s"\\nretry = 5\\nretry-connrefused\\n' "$RUNNER_TEMP/cert.pem" > curl/.curlrc
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          SHELL=/bin/zsh CURL_HOME=$RUNNER_TEMP/curl sh < "$GITHUB_WORKSPACE/install.sh" # The machine names bash as its shell.
+          zsh -ic 'kexat setup' # A new shell that reads ~/.zshrc, as a new Terminal window does.
+          pkill -x kexatd # Fails when none runs."""
+
+# The release workflow without its first comment and without the text of the release.
+RELEASE = """\
+name: Release
+
+on:
+  push:
+    tags: ['v0.0.*']
+
+permissions: {}
+
+cache-mode: none
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # Reads the run and its archive.
+      contents: write # Creates the release.
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Take the archive that the run on main has checked
+        run: |
+          # A signed tag is an object of its own, so the tag is resolved to its commit here.
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)
+          run=$(gh run list --workflow harness.yml --branch main --event push --commit "$commit" --status success --limit 1 --json databaseId --jq '.[].databaseId')
+          [ -n "$run" ] || { echo "::error::The Harness workflow has no successful run on main for the commit $commit."; exit 1; }
+          # A run for documents alone succeeds too, but hands on nothing.
+          handed_on=$(gh run view "$run" --json jobs --jq '[.jobs[] | select(.name | startswith("programs")) | .steps[] | select(.name == "Hand on the archive" and .conclusion == "success")] | length')
+          [ "$handed_on" = 1 ] || { echo "::error::The run $run has built no programs."; exit 1; }
+          echo "Taking the archive of run $run."
+          gh run download "$run" --name programs --dir archive
+          cd archive
+          sha256sum --check --strict "kexat-$GITHUB_REF_NAME-aarch64-apple-darwin.tar.gz.sha256"
+      - name: Publish the pre-release
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<END
+          END
+          gh release create "$GITHUB_REF_NAME" archive/* --verify-tag --prerelease --title "Kexat $GITHUB_REF_NAME (trial, made-up secrets only)" --notes-file "$RUNNER_TEMP/notes.md"
+"""
+
 CHECKS_JOB = (
     "    name: checks\n    needs: range\n    runs-on: ubuntu-24.04\n    timeout-minutes: 45\n    steps:\n"
     + FIRST_STEPS.replace("      - name: Assert the python3 version\n", "      - name: Assert the python3 version\n        id: python\n")
@@ -761,7 +843,6 @@ BEFORE_THE_LAST_CHECK = {
         "name: Build each program by a command of its own, in a new folder",
         "name: Compare the build of SQLCipher with its record",
         "name: Sign and pack the two programs",
-        "name: Hand on the archive",
         "name: Refuse a program that holds SQLCipher or test code it may not hold",
     ],
 }
@@ -1031,6 +1112,14 @@ class HarnessTest(unittest.TestCase):
     def test_the_job_of_the_programs_holds_these_lines_alone(self):
         """A step less could leave a proof out, and a changed one could build from a folder that is not new or with features that the other program switches on."""
         self.assertEqual(job_text(HARNESS.read_text(encoding="utf-8"), "programs"), PROGRAMS_JOB)
+
+    def test_the_job_that_installs_holds_these_lines_alone(self):
+        self.assertEqual(job_text(HARNESS.read_text(encoding="utf-8"), "install"), INSTALL_JOB)
+
+    def test_the_release_workflow_holds_these_lines_alone(self):
+        """Its first real run is a release, and its token can write, so a change of its start, its rights, the run it takes or the comparison is noticed here."""
+        text = HARNESS.with_name("release.yml").read_text(encoding="utf-8").split("\n", 1)[1]
+        self.assertEqual(re.sub(r"(?s)(<<END\n).*?( +END\n)", r"\1\2", text), RELEASE)
 
     def test_the_job_of_the_programs_takes_its_scripts_from_the_base_commit(self):
         """A script comes from the head commit only when the base commit does not have it."""
