@@ -12,6 +12,8 @@ use std::{
 
 use super::*;
 
+mod known_answer;
+
 // Made-up values.
 const KEY: [u8; KEY_LENGTH] = *b"made-up database key for a test!";
 const MARKER: &str = "made-up marker that no file may hold in the clear";
