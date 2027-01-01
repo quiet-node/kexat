@@ -1120,7 +1120,7 @@ The labels `macos-15` and `xcode-27` now serve the job `rust` as well, so that t
 
 **Security implications.** The installer has no switch for the test: a settings file of `curl`, which exists on the test machine only, sends the address of the release to the local server. So the test runs the same file that a person runs. The archive is handed on before the job `programs` runs a program of the pull request. A missing C function in a part that the test does not reach stays unseen. No security claim is added.
 
-**Evidence.** `curl` reads the folder in `CURL_HOME` for `.curlrc` and takes `connect-to` and `cacert` from it, and `http.server` of Python 3.14 takes `--tls-cert`: VERIFIED 2027-01-01 by running `install.sh` this way on Linux, with stand-ins for the programs and for the commands of macOS. That it works the same way on the macOS image: UNVERIFIED until the job has run.
+**Evidence.** `curl` reads the folder in `CURL_HOME` for `.curlrc` and takes `connect-to` and `cacert` from it, and `http.server` of Python 3.14 takes `--tls-cert`: VERIFIED 2027-01-01 by running `install.sh` this way on Linux, with stand-ins for the programs and for the commands of macOS. That it works the same way on the macOS images, and that the programs built on macOS 26 start on macOS 15 and on macOS 27 and make a vault there: VERIFIED 2027-01-01 by the job `install` on both.
 
 **Consequences.** No new package.
 
