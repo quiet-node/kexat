@@ -2,12 +2,20 @@
 
 import itertools
 import os
+import re
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / "start_cargo.sh"
+ADR_0013 = Path(__file__).resolve().parents[2] / "docs/adr/0013-storage-sqlcipher-value-seal.md"
+SQLITE_FLAGS = (
+    "-USQLITE_TEMP_STORE -DSQLITE_TEMP_STORE=3 -DSQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init"
+    " -USQLITE_ENABLE_LOAD_EXTENSION -DSQLITE_OMIT_LOAD_EXTENSION -USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS"
+    " -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB"
+    " -DSQLCIPHER_OMIT_DEFAULT_LOGGING -DSQLITE_MAX_COLUMN=16 -DSQLITE_MAX_EXPR_DEPTH=16"
+)
 
 
 class StartCargo(unittest.TestCase):
@@ -35,14 +43,30 @@ class StartCargo(unittest.TestCase):
         return subprocess.run(["bash", str(SCRIPT), *command], cwd=folder or self.checkout, env=env, capture_output=True, text=True, timeout=60)
 
     def test_only_the_listed_variables_reach_the_command(self):
-        result = self.start("cargo", "/usr/bin/env", RUSTFLAGS="-C x", CARGO_BUILD_RUSTC="x", RUSTC_WRAPPER="x", RUSTUP_TOOLCHAIN="nightly", CARGO_HOME="/x", CARGO_NET_OFFLINE="true")
+        result = self.start("cargo", "/usr/bin/env", RUSTFLAGS="-C x", CARGO_BUILD_RUSTC="x", RUSTC_WRAPPER="x", RUSTUP_TOOLCHAIN="nightly", CARGO_HOME="/x", CARGO_NET_OFFLINE="true", LIBSQLITE3_FLAGS="-DSQLITE_DEBUG")
         self.assertEqual(dict(line.split("=", 1) for line in result.stdout.splitlines()[1:]), {
             "PATH": f"{self.programs}:/usr/bin:/bin", "HOME": str(self.top), "RUSTUP_HOME": f"{self.top}/.rustup",
             "RUSTUP_TOOLCHAIN": "1.100.1", "CARGO_HOME": f"{self.top}/temp/cargo-home", "CARGO_NET_OFFLINE": "true",
-            "CARGO": f"{self.programs}/cargo",
+            "CARGO": f"{self.programs}/cargo", "LIBSQLITE3_FLAGS": SQLITE_FLAGS,
             "PWD": str(self.checkout),  # The shell of the stand-in sets this one.
         }, result.stderr)
         self.assertIn("CARGO_NET_OFFLINE=false\n", self.start("cargo", "/usr/bin/env").stdout)
+
+    def test_the_sqlite_flags_are_those_of_the_record(self):
+        """ADR 0013 records the value in one sentence of its item 5, and each amendment that adds to it says what the value "also holds". The setting of SQLITE_TEMP_STORE takes back the one of the build script first, hence its two words."""
+        text = ADR_0013.read_text()
+        words = r"(`-[^`]*`(?: and `-[^`]*`)*)"
+        first = re.findall(rf"The recorded value holds {words}, next to the setting for `(SQLITE_TEMP_STORE)=(3)`\.", text)
+        self.assertEqual(len(first), 1)
+        later = re.findall(rf"[Tt]he (?:recorded )?value of `LIBSQLITE3_FLAGS`[^.`]* also holds {words}", text)
+        held, name, value = first[0]
+        recorded = [f"-U{name}", f"-D{name}={value}", *" ".join((held, *later)).replace("`", "").replace(" and ", " ").split()]
+
+        def name_of(word):
+            return word[2:].split("=")[0]
+
+        # The compiler goes by the last word about a name, so the order counts for the words of one name only. Sorting by name keeps that order.
+        self.assertEqual(sorted(SQLITE_FLAGS.split(), key=name_of), sorted(recorded, key=name_of))
 
     def refused(self, message, *command, **variables):
         """The script stops with the message on the error output. Standard output belongs to the command."""
