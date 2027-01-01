@@ -26,12 +26,12 @@ GOOD = {
     SYS + "src/sqlite.rs": "// sqlite3_initialize()\n",
     "kexat/crates/kexat-types/Cargo.toml": PACKAGE.format("kexat-types", ""),
     "kexat/crates/kexat-types/src/lib.rs": "",
-    STORE + "Cargo.toml": PACKAGE.format("kexat-store", '[features]\nplain-logins = []\n[dependencies]\nkexat-sys = { path = "../kexat-sys", features = ["sqlite"] }\nrusqlite = { path = "../../../rusqlite" }\n[dev-dependencies]\nkexat-sys = { path = "../kexat-sys", features = ["sqlite-start-seam", "sqlite-test-allocator"] }\n'),
+    STORE + "Cargo.toml": PACKAGE.format("kexat-store", '[dependencies]\nkexat-sys = { path = "../kexat-sys", features = ["sqlite"] }\nrusqlite = { path = "../../../rusqlite" }\n[dev-dependencies]\nkexat-sys = { path = "../kexat-sys", features = ["sqlite-start-seam", "sqlite-test-allocator"] }\n'),
     STORE + "src/lib.rs": "",
     STORE + "src/database.rs": "// Connection::open_with_flags() and Connection::open_in_memory()\n",
     STORE + "src/database/tests.rs": "// Connection::open()\n",
     STORE + "tests/held_start.rs": "// Connection::open()\n",
-    CORE + "Cargo.toml": PACKAGE.format("kexatd", f'[dev-dependencies]\nkexat-store = {{ path = "../kexat-store", features = ["plain-logins"] }}\n[dependencies]\n{NEEDS_SYS}{NEEDS_TYPES}kexat-store = {{ path = "../kexat-store" }}\n'),
+    CORE + "Cargo.toml": PACKAGE.format("kexatd", f'[dependencies]\n{NEEDS_SYS}{NEEDS_TYPES}kexat-store = {{ path = "../kexat-store" }}\n'),
     CORE + "src/main.rs": "fn main() {}\n",
     CLI + "Cargo.toml": PACKAGE.format("kexat", f"[dependencies]\n{NEEDS_SYS}{NEEDS_TYPES}"),
     CLI + "src/main.rs": "fn main() {}\n",
@@ -73,8 +73,6 @@ class Workspaces(unittest.TestCase):
             with self.subTest(feature=feature):
                 found = self.found(replaced={CORE + "Cargo.toml": (NEEDS_SYS, NEEDS_SYS.replace(" }", f', features = ["{feature}"] }}'))})
                 self.assertEqual(found, [f"kexatd: it turns on the feature {feature} of kexat-sys"])
-        found = self.found(replaced={CORE + "Cargo.toml": ('"../kexat-store" }', '"../kexat-store", features = ["plain-logins"] }')})
-        self.assertEqual(found, ["kexatd: it turns on the feature plain-logins of kexat-store"])
         found = self.found(replaced={STORE + "Cargo.toml": ('"../../../rusqlite" }', '"../../../rusqlite", features = ["session"] }')})
         self.assertEqual(found, ["kexatd: it turns on the feature session of rusqlite"])
 

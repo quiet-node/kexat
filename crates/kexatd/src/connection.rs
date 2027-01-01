@@ -329,15 +329,22 @@ mod tests {
         assert_eq!(count, 0);
     }
 
-    /// Runs `clients` beside a real vault, which is not set up yet, and gives them its folder and a
-    /// function that makes one more connection, with the hello behind it.
-    fn beside_a_vault(test: &str, clients: impl FnOnce(&Path, &dyn Fn() -> UnixStream)) {
+    /// What the thread of the vault does: [`vault::run`], or the same with a test in front of the save.
+    type RunVault = fn(&Path, &Receiver<Job>);
+
+    /// Runs `clients` beside a real vault, which is not set up yet and runs as `run` says. Gives them its
+    /// folder and a function that makes one more connection, with the hello behind it.
+    fn beside_a_vault(
+        test: &str,
+        run: RunVault,
+        clients: impl FnOnce(&Path, &dyn Fn() -> UnixStream),
+    ) {
         let home = Home::new(test);
         let folder = place(&home);
         let (jobs, inbox) = sync_channel(MOST_JOBS);
         let vault = {
             let folder = folder.clone();
-            thread::spawn(move || vault::run(&folder, &inbox))
+            thread::spawn(move || run(&folder, &inbox))
         };
         let connect = || {
             let (ours, theirs) = UnixStream::pair().unwrap();
@@ -370,7 +377,7 @@ mod tests {
 
     #[test]
     fn a_login_is_saved_once_over_all_connections() {
-        beside_a_vault("save", |_, connect| {
+        beside_a_vault("save", vault::run, |_, connect| {
             let (first, second) = (connect(), connect());
             let locked = Err(CreateError::VaultLocked);
             let none = VaultState::Uninitialized;
@@ -395,31 +402,38 @@ mod tests {
         });
     }
 
-    /// The messages and the store have tests of their own, and this one covers the way between them.
+    /// Every byte arrives at the step that saves. That `OpenVault::add_login` keeps every byte of this login
+    /// is the test `a_saved_login_is_there_after_a_new_open` of the store.
     #[test]
-    fn every_byte_of_a_login_gets_into_the_vault() {
-        beside_a_vault("bytes", |folder, connect| {
-            let (name, username) = ("made-up name", "made-up username");
-            // Made up. Each pair of bytes is there once, so that a cut, a shift or a repeat shows.
-            let password: Vec<u8> = (0x4000_u16..0x4200).flat_map(u16::to_be_bytes).collect();
-            assert_eq!(password.len(), LONGEST_PASSWORD);
+    fn every_byte_of_a_login_gets_to_the_step_that_saves_it() {
+        const NAME: &str = "made-up whole name";
+        const USERNAME: &str = "made-up whole username";
+        /// Made up. Each pair of bytes is there once, so that a cut, a shift or a repeat shows.
+        fn password() -> Vec<u8> {
+            (0x4000_u16..0x4200).flat_map(u16::to_be_bytes).collect()
+        }
+        assert_eq!(password().len(), LONGEST_PASSWORD);
+
+        // A difference ends the thread of the vault, and the client gets no answer.
+        let run: RunVault = |folder, jobs| {
+            vault::run_with(folder, jobs, |vault, name, username, bytes| {
+                assert_eq!((name, username), (NAME, USERNAME));
+                assert!(bytes == password());
+                vault.add_login(name, username, bytes)
+            });
+        };
+        beside_a_vault("bytes", run, |_, connect| {
             let stream = connect();
             set_up(&stream);
-            write_create_secret(&mut &stream, 3, name, username, &password).unwrap();
+            write_create_secret(&mut &stream, 3, NAME, USERNAME, &password()).unwrap();
             let (saved, _) = read_create_secret_reply(&mut &stream, 3).unwrap();
             assert!(saved.is_ok());
-
-            // The other thread still has the vault open. That can cost SQLite its locks, which only
-            // matter to another process, and none is here.
-            let opened = kexat_store::open(folder).unwrap();
-            let expected = (name.to_owned(), Some(username.to_owned()), password);
-            assert!(opened.plain_logins() == Ok(vec![expected]));
         });
     }
 
     #[test]
     fn of_two_saves_of_one_pair_at_the_same_time_exactly_one_is_done() {
-        beside_a_vault("same-time", |_, connect| {
+        beside_a_vault("same-time", vault::run, |_, connect| {
             let streams = [connect(), connect()];
             set_up(&connect());
             let start = Barrier::new(streams.len());
@@ -443,7 +457,7 @@ mod tests {
 
     #[test]
     fn a_save_into_a_deleted_vault_is_not_reported_as_done() {
-        beside_a_vault("gone", |folder, connect| {
+        beside_a_vault("gone", vault::run, |folder, connect| {
             let stream = connect();
             set_up(&stream);
             fs::remove_dir_all(folder).unwrap();
@@ -471,7 +485,7 @@ mod tests {
 
     #[test]
     fn a_client_that_does_not_wait_for_its_answer_stops_nobody() {
-        beside_a_vault("left", |_, connect| {
+        beside_a_vault("left", vault::run, |_, connect| {
             let other = connect();
             set_up(&other);
             let stream = connect();

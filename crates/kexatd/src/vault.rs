@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::mpsc::{Receiver, SyncSender};
 
 use kexat_ipc::message::{CreateError, Fault, NewLogin, SetupError, VaultState};
-use kexat_store::{DATABASE, KEY_FILE, OpenVault, StoreError};
+use kexat_store::{DATABASE, ItemId, KEY_FILE, OpenVault, StoreError};
 use kexat_sys::SecretBuf;
 
 /// The folder of the vault in the folder of Kexat. Only `kexat_store::create` makes it.
@@ -17,6 +17,10 @@ const OTHER: Fault = Fault::new(12, 0).unwrap();
 
 /// The answer to a save: the 16 bytes of the new item id, or the code for the reply.
 pub(crate) type Saved = Result<[u8; 16], CreateError>;
+
+/// The step that saves a name, a username and a password: [`OpenVault::add_login`], or a test in front of
+/// it that sees what it gets.
+pub(crate) type AddLogin = fn(&mut OpenVault, &str, &str, &[u8]) -> Result<ItemId, StoreError>;
 
 /// What a connection asks the vault for, with the way back for the answer.
 pub(crate) enum Job {
@@ -104,8 +108,9 @@ impl Vault {
         outcome(made, self.state)
     }
 
-    /// Saves a new login in the open vault in `folder`. `password` holds the password at its start.
-    /// The text is checked here and not in the decoder (ADR 0060, amendment of 2026-12-31, point 2).
+    /// Saves a new login in the open vault in `folder`, with the step `add`. `password` holds the password
+    /// at its start. The text is checked here and not in the decoder (ADR 0060, amendment of 2026-12-31,
+    /// point 2).
     ///
     /// A vault that somebody has deleted or replaced while it was open still takes the save, into a
     /// file that nobody finds again or that no key opens. So the save stands between two looks
@@ -123,7 +128,13 @@ impl Vault {
     ///   saved.
     /// - [`CreateError::StorageError`] when a write failed or the vault is not in its place.
     ///   Nobody knows whether the login is saved. The vault is opened again, which shows its state.
-    fn save(&mut self, folder: &Path, login: &NewLogin, password: &SecretBuf) -> Saved {
+    fn save(
+        &mut self,
+        folder: &Path,
+        login: &NewLogin,
+        password: &SecretBuf,
+        add: AddLogin,
+    ) -> Saved {
         let Some((vault, place)) = &mut self.open else {
             return Err(CreateError::VaultLocked);
         };
@@ -134,7 +145,7 @@ impl Vault {
         ) else {
             return Err(CreateError::InvalidRequest);
         };
-        match in_place(folder, place, || vault.add_login(name, username, password)) {
+        match in_place(folder, place, || add(vault, name, username, password)) {
             Ok(id) => Ok(*id.as_bytes()),
             Err(StoreError::LoginExists) => Err(CreateError::LoginExists),
             Err(StoreError::Storage) => {
@@ -252,6 +263,11 @@ const fn outcome(made: Result<(), StoreError>, state: VaultState) -> Result<(), 
 /// database needs a thread with at least 256 KiB, because a crafted file can use up a smaller stack and
 /// end the process (ADR 0013, amendment of 2026-12-31 on the limits of SQLite, point 5).
 pub(crate) fn run(folder: &Path, jobs: &Receiver<Job>) {
+    run_with(folder, jobs, OpenVault::add_login);
+}
+
+/// [`run`] with this step for every save.
+pub(crate) fn run_with(folder: &Path, jobs: &Receiver<Job>, add: AddLogin) {
     let mut vault = Vault::open(folder);
     for job in jobs {
         // A connection that has ended has no use for its answer.
@@ -264,7 +280,7 @@ pub(crate) fn run(folder: &Path, jobs: &Receiver<Job>) {
                 let _ = answer.send((outcome, vault.state));
             }
             Job::Save(login, password, answer) => {
-                let outcome = vault.save(folder, &login, &password);
+                let outcome = vault.save(folder, &login, &password, add);
                 // This wipes the password, before anybody has the answer.
                 drop(password);
                 let _ = answer.send((outcome, vault.state));
@@ -318,7 +334,7 @@ pub(crate) mod tests {
     /// Saves a login with a made-up password of 7 bytes. Gives back the answer and the state beside it.
     fn save(vault: &mut Vault, folder: &Path, name: &str, username: &str) -> (Saved, VaultState) {
         let login = login(name.as_bytes(), username.as_bytes(), 7);
-        let answer = vault.save(folder, &login, &password());
+        let answer = vault.save(folder, &login, &password(), OpenVault::add_login);
         (answer, vault.state)
     }
 
@@ -454,14 +470,17 @@ pub(crate) mod tests {
         ];
         for text in wrong {
             for login in [login(text, b"made up", 7), login(b"made up", text, 7)] {
-                let answer = vault.save(&folder, &login, &password());
+                let answer = vault.save(&folder, &login, &password(), OpenVault::add_login);
                 assert_eq!(answer, invalid, "{text:?}");
                 assert_eq!(vault.state, VaultState::Unlocked);
             }
         }
         // More than the buffer holds, which the decoder never says.
         let login = login(b"made up", b"", LONGEST_PASSWORD.saturating_add(1));
-        assert_eq!(vault.save(&folder, &login, &password()), invalid);
+        assert_eq!(
+            vault.save(&folder, &login, &password(), OpenVault::add_login),
+            invalid
+        );
 
         // The neighbours of the two ranges, and letters of other languages.
         for text in [" ~\u{a0}", "Müller 日本"] {

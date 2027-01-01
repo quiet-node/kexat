@@ -55,9 +55,33 @@ fn with_key<T>(vault: &OpenVault, action: impl FnOnce(&ValueKey<'_>) -> T) -> T 
     action(&derive_value_key(&master_key, vault_id, &mut bytes).unwrap())
 }
 
-/// Every saved login, sorted by its name.
+/// Every saved login, sorted by its name. It opens each one at the place that its row names.
 fn saved(vault: &OpenVault) -> Vec<Login> {
-    let mut logins = vault.plain_logins().unwrap();
+    let database = &vault.store.database;
+    let rows: Vec<([u8; 16], [u8; 16], Vec<u8>)> = database
+        .read(|db| {
+            db.prepare("SELECT item_id, version_id, sealed FROM login")?
+                .query_map((), |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                .collect()
+        })
+        .unwrap();
+    let mut logins: Vec<Login> = with_key(vault, |key| {
+        rows.into_iter()
+            .map(|(item_id, version_id, mut sealed)| {
+                let place = ValuePlace {
+                    item_id: ItemId::from_bytes(item_id).unwrap(),
+                    version_id: VersionId::from_bytes(version_id).unwrap(),
+                };
+                let opened = open_value(key, &place, &mut sealed).unwrap();
+                let login = LoginPayload::decode(RecordKind::Login, &opened).unwrap();
+                (
+                    login.name.to_owned(),
+                    login.username.map(str::to_owned),
+                    login.password.unwrap().expose().to_vec(),
+                )
+            })
+            .collect()
+    });
     logins.sort();
     logins
 }
@@ -72,9 +96,12 @@ fn login(name: &str, username: &str, password: &[u8]) -> Login {
 fn a_saved_login_is_there_after_a_new_open() {
     let place = Place::with_vault("login-saved");
     let longest = "x".repeat(65_536);
+    // The login that a test of `kexatd` follows from a connection to `add_login`. Each pair of bytes is
+    // there once, so that a cut, a shift or a repeat shows.
+    let whole: Vec<u8> = (0x4000_u16..0x4200).flat_map(u16::to_be_bytes).collect();
     let mut expected = Vec::new();
     let mut ids = Vec::new();
-    let cases: [(&str, &str, &[u8]); 8] = [
+    let cases: [(&str, &str, &[u8]); 9] = [
         ("made-up name", "made-up username", b"first"),
         // The same name with another username, and without one.
         ("made-up name", "other username", b"second"),
@@ -86,6 +113,7 @@ fn a_saved_login_is_there_after_a_new_open() {
         ("made-up namem", "ade-up username", b"first"),
         // A password is bytes, and no text.
         ("名前", "é", b"\0\xff"),
+        ("made-up whole name", "made-up whole username", &whole),
         (&longest, &longest, longest.as_bytes()),
     ];
     for (name, username, password) in cases {

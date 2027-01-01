@@ -2,16 +2,13 @@
 //! ADR 0016).
 #![forbid(unsafe_code)]
 
-// Only the tests of `kexatd` turn this feature on. No release may hold a way to read a saved login.
-#[cfg(all(feature = "plain-logins", not(debug_assertions)))]
-compile_error!("the feature `plain-logins` is for tests only, never for a release build");
-
 mod database;
 mod folder;
 mod login;
 mod tables;
 
 pub use folder::{DATABASE, KEY_FILE, OpenVault, create, open};
+pub use kexat_types::ItemId;
 pub use tables::{Store, VaultRow};
 
 /// Why the store refused. No variant holds a path, an SQL text or a byte of a file. The numbers of

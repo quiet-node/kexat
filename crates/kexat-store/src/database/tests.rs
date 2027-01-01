@@ -117,10 +117,7 @@ fn limited(limits: &str, test: &str, body: impl FnOnce()) {
     if env::var_os(CHILD).is_some() {
         return body();
     }
-    let output = Command::new("/bin/bash")
-        .args(["-c", &format!("{limits} exec \"$0\" \"$@\"")])
-        .arg(env::current_exe().unwrap())
-        .args(["--exact", test])
+    let output = limited_child(limits, test)
         .env(CHILD, "1")
         .output()
         .unwrap();
@@ -130,6 +127,16 @@ fn limited(limits: &str, test: &str, body: impl FnOnce()) {
         output.status.success() && text.contains("1 passed"),
         "{output:?}"
     );
+}
+
+/// This program again, as a child that runs one test, after the shell has run `limits` for it.
+pub(crate) fn limited_child(limits: &str, test: &str) -> Command {
+    let mut command = Command::new("/bin/bash");
+    command
+        .args(["-c", &format!("{limits} exec \"$0\" \"$@\"")])
+        .arg(env::current_exe().unwrap())
+        .args(["--exact", test]);
+    command
 }
 
 fn provider(db: &Connection) -> rusqlite::Result<String> {

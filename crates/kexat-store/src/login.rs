@@ -174,7 +174,5 @@ fn is_saved(
     }
 }
 
-#[cfg(any(test, feature = "plain-logins"))]
-mod plain;
 #[cfg(test)]
 mod tests;
