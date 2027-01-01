@@ -19,12 +19,13 @@ pub enum StoreError {
     NotFound,
     /// The vault folder, the database or a file of SQLite beside it has another owner, kind, mode
     /// or link count than it must, or an access list, or it is a link, or the system denied its
-    /// open. In a setup the entry was new, and the folder around the vault hands down an access
-    /// list or a mode: no vault was made.
+    /// open. In a setup it means that a new entry did not get exactly the private mode, or got an
+    /// access list, for example from the umask of the process or from the folder around the vault:
+    /// no vault was made.
     NotPrivate,
-    /// A setup found an entry with the name of the vault and `.new` at its end that is not what an
-    /// interrupted setup leaves. It stays as it is. No setup works until the owner has looked at
-    /// that entry and moved it away.
+    /// A setup found an entry with the name of the vault and `.new` at its end that is neither an
+    /// empty folder nor a private one with only private files that a setup names so. It stays as it
+    /// is. No setup works until the owner has looked at that entry and moved it away.
     Leftover,
     /// The key file is missing or refused, or the database is missing (state reason 4). The number
     /// is the state detail: 0 when one of the two files is missing, 1 to 6 when the key file cannot

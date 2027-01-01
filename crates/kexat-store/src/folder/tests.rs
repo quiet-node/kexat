@@ -14,6 +14,8 @@ use std::{
     thread,
 };
 
+use rusqlite::Connection;
+
 use super::*;
 use crate::tables::tests::save_in_log;
 
@@ -481,6 +483,61 @@ fn a_missing_or_damaged_file_is_refused() {
         };
         fs::write(&path, good).unwrap();
         set_mode(&path, 0o600);
+    }
+    assert_eq!(place.refusal(), None);
+}
+
+/// It has the table, the vault id and the row of the vault, so only the page checks can refuse it.
+#[test]
+fn a_database_without_encryption_is_refused() {
+    let place = Place::with_vault("plain");
+    let [key_file, database] = [KEY_FILE, DATABASE].map(|name| place.vault().join(name));
+    let (vault_id, master_key) = read_key_file(&key_file).unwrap();
+    let database_key = derive_key(&master_key, vault_id).unwrap();
+    let encrypted = Database::open(&database, &database_key).unwrap();
+    let table: String = encrypted
+        .read(|db| db.query_one("SELECT sql FROM sqlite_schema", (), |row| row.get(0)))
+        .unwrap();
+    encrypted.close().unwrap();
+
+    fs::remove_file(&database).unwrap();
+    let plain = Connection::open(&database).unwrap();
+    plain.execute_batch(&table).unwrap();
+    let row = "INSERT INTO vault VALUES (1, ?1, 1, 1)";
+    plain.execute(row, (vault_id.as_bytes(),)).unwrap();
+    drop(plain);
+    set_mode(&database, 0o600);
+
+    let bytes = fs::read(&database).unwrap();
+    assert!(bytes.starts_with(b"SQLite format 3\0") && holds(&bytes, vault_id.as_bytes()));
+    place.refuses(StoreError::Damaged, "a database without encryption");
+}
+
+/// SQLite takes the pages of any whole log that lies there, and the key of this vault fits none of
+/// them.
+#[test]
+fn a_log_of_another_vault_is_refused_and_stays() {
+    let place = Place::with_vault("log-here");
+    let other = Place::with_vault("log-other");
+    // The other vault is open while its files are read, because a close would empty its log.
+    let opened = open(&other.vault()).unwrap();
+    save_in_log(&opened.store, 2);
+    let [log, index] = [LOG, INDEX].map(|name| fs::read(other.vault().join(name)).unwrap());
+    drop(opened);
+    // The header of the log has 32 bytes, and a page in it 4,096 and a header of 24.
+    assert!(log.len() >= 4152);
+
+    for files in [&[(LOG, &log)][..], &[(LOG, &log), (INDEX, &index)]] {
+        for (name, bytes) in files {
+            let path = place.vault().join(name);
+            fs::write(&path, bytes).unwrap();
+            set_mode(&path, 0o600);
+        }
+        place.refuses(StoreError::Damaged, &format!("{} files", files.len()));
+    }
+    // Without them the vault opens with its own id, so they were the only cause.
+    for name in [LOG, INDEX] {
+        fs::remove_file(place.vault().join(name)).unwrap();
     }
     assert_eq!(place.refusal(), None);
 }

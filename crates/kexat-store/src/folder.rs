@@ -53,8 +53,9 @@ pub struct OpenVault {
 /// an end leaves is in the folder `<name>.new` beside the vault, and the next call removes it.
 /// After a whole vault, only the last flush can have failed, and [`open`] does it again.
 ///
-/// A whole vault that somebody has moved by hand to `<name>.new` counts as such a leftover too: the
-/// next call for `<name>` deletes it.
+/// The call cannot know who made `<name>.new`. It removes an empty folder there, and a private one
+/// that holds only private files with names that a setup uses. So a whole vault that somebody has
+/// moved there by hand is deleted too.
 ///
 /// The caller makes sure that no two calls for one folder run at once: the second one would remove
 /// what the first one is building.
@@ -62,11 +63,11 @@ pub struct OpenVault {
 /// # Errors
 ///
 /// [`StoreError::Exists`] when anything has the name of the vault, a link to nothing included. It
-/// stays as it is. [`StoreError::NotPrivate`] when the folder around the vault hands down an access
-/// list or a mode that lets others in: a new call works once that is taken away.
-/// [`StoreError::Leftover`] when `<name>.new` is not what a setup leaves: it stays as it is.
-/// [`StoreError::Storage`] when `folder` is no path that [`open`] takes, or the system refuses a
-/// step. Else as [`open`].
+/// stays as it is. [`StoreError::NotPrivate`] when a new entry did not get exactly the private
+/// mode, or got an access list, for example from the umask of the process or from the folder around
+/// the vault: a new call works once the cause is gone. [`StoreError::Leftover`] when `<name>.new`
+/// is anything else than the two folders above: it stays as it is. [`StoreError::Storage`] when
+/// `folder` is no path that [`open`] takes, or the system refuses a step. Else as [`open`].
 pub fn create(folder: &Path) -> Result<(), StoreError> {
     // Before any key is in use (ADR 0013, amendment of 2026-12-26 "a failed first start of
     // SQLCipher is final", point 1).
@@ -131,7 +132,9 @@ pub fn create(folder: &Path) -> Result<(), StoreError> {
 
 /// Opens the vault in `folder`, an absolute path as in [`create`]. It repairs, replaces and deletes
 /// nothing. Only after every check does the change that a killed process left in the write-ahead
-/// log go into the database file.
+/// log go into the database file. One write can come earlier: a database that is refused for its
+/// tables or its vault id can have the write-ahead log turned on by then (ADR 0013, amendment of
+/// 2027-01-01, item 5).
 ///
 /// A process opens a vault once at a time: SQLite loses its locks on a file when another handle to
 /// that file closes, and every open makes such a handle for its checks.
@@ -139,12 +142,12 @@ pub fn create(folder: &Path) -> Result<(), StoreError> {
 /// # Errors
 ///
 /// [`StoreError::NotFound`] when nothing has the name of the vault. [`StoreError::NotPrivate`] when
-/// the folder, the database or a file of SQLite is a link, is of another kind or lets others in.
-/// [`StoreError::DataMissing`] when the key file or the database is missing, and with the number of
-/// the check when the key file fails one. [`StoreError::Storage`] when `folder` is not absolute,
-/// has no name at its end or a name that ends in `.new`, and when the system refuses a step. Else
-/// the error of the database, of which [`StoreError::Damaged`] stands for a damaged one and for a
-/// wrong key.
+/// the folder, the database or a file of SQLite fails a check that the text of that error names.
+/// [`StoreError::DataMissing`] with a number: 0 when the key file or the database is missing, 1 to
+/// 11 for the check that the key file fails, and 12 when the two files name different vaults.
+/// [`StoreError::Storage`] when `folder` is not absolute, has no name at its end or a name that
+/// ends in `.new`, and when the system refuses a step. Else the error of the database, of which
+/// [`StoreError::Damaged`] stands for a damaged one and for a wrong key.
 pub fn open(folder: &Path) -> Result<OpenVault, StoreError> {
     // Before any key is read, as in `create`.
     database::start()?;
@@ -186,8 +189,9 @@ fn open_files(folder: &Path) -> Result<OpenVault, StoreError> {
     if store.vault()?.vault_id != vault_id {
         return Err(StoreError::DataMissing(12));
     }
-    // The last step, because a refused vault stays as it is. It also removes what SQLite did not
-    // read behind a damaged page of the log.
+    // The last step, because a refused vault keeps its log and, except for the mode that `open`
+    // names, its database as they are. It also removes what SQLite did not read behind a damaged
+    // page of the log.
     store.empty_log();
     Ok(OpenVault { store, master_key })
 }
@@ -370,7 +374,7 @@ fn not_private(check: NotPrivate) -> StoreError {
 ///
 /// # Errors
 ///
-/// [`StoreError::NotPrivate`] when the new folder took over an access list or another mode, else
+/// [`StoreError::NotPrivate`] when the new folder got an access list or another mode, else
 /// [`StoreError::Storage`].
 fn new_folder(path: &Path) -> Result<(), StoreError> {
     DirBuilder::new()
@@ -382,18 +386,18 @@ fn new_folder(path: &Path) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Removes what a setup that was cut off left. It never had the name of the vault, so nobody was
-/// told of a vault in it.
+/// Removes what a setup that was cut off left, and whatever looks the same: a private folder that
+/// holds only private files with the names in [`SETUP_FILES`].
 ///
-/// A folder that failed the check of [`new_folder`] is empty and still open to others or with an
-/// access list. An empty folder holds nothing to lose, so it goes without the check: otherwise no
-/// later setup could work, even when the cause is gone.
+/// An empty folder goes without the check, whoever made it, because it holds nothing to lose. A
+/// folder that failed the check of [`new_folder`] is such a one: otherwise no later setup could
+/// work, even when the cause is gone.
 ///
 /// # Errors
 ///
-/// [`StoreError::Leftover`], with nothing removed, when the folder or an entry in it is not
-/// private, or an entry has a name that no setup makes. [`StoreError::Storage`] when the system
-/// refuses a step.
+/// [`StoreError::Leftover`], with nothing removed, when a folder that is not empty or an entry in
+/// it is not private, when an entry has a name that no setup makes, and when `setup` is no folder.
+/// [`StoreError::Storage`] when the system refuses a step.
 fn remove_leftover(setup: &Path) -> Result<(), StoreError> {
     let foreign = |error: StoreError| match error {
         StoreError::NotPrivate => StoreError::Leftover,
@@ -428,8 +432,8 @@ fn remove_leftover(setup: &Path) -> Result<(), StoreError> {
 ///
 /// # Errors
 ///
-/// [`StoreError::Exists`] when anything is there, [`StoreError::NotPrivate`] when the new file took
-/// over an access list or another mode, else [`StoreError::Storage`].
+/// [`StoreError::Exists`] when anything is there, [`StoreError::NotPrivate`] when the new file got
+/// an access list or another mode, else [`StoreError::Storage`].
 pub(crate) fn new_file(path: &Path) -> Result<(), StoreError> {
     write_new(path, &[])
 }
