@@ -24,6 +24,10 @@ const TAG_LENGTH: usize = 16;
 /// The only format of release 0.1: XChaCha20-Poly1305 with a random nonce.
 const FORMAT: u8 = 2;
 
+/// The first byte of a buffer in which a plaintext can stand. No format has this number, so such a
+/// buffer never passes for a stored form.
+const NOT_SEALED: u8 = 0;
+
 /// The place of a value in its vault: the item and the version it belongs to. A sealed value opens
 /// only in its own place, and only with the key of its own vault.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,14 +106,17 @@ impl<'a> StoredForm<'a> {
 
 /// The part of a buffer where the plaintext has to stand before [`seal_value`] seals it in place.
 ///
-/// The buffer has the length of the plaintext and [`SEAL_OVERHEAD`] bytes more.
+/// The buffer has the length of the plaintext and [`SEAL_OVERHEAD`] bytes more. From then on it is no
+/// stored form, also when it was one.
 ///
 /// # Errors
 ///
 /// [`SealError::BufferLength`] and [`SealError::PlaintextCap`] for a buffer of another length than a
 /// stored form can have.
 pub fn plaintext_part(buffer: &mut [u8]) -> Result<&mut [u8], SealError> {
-    Ok(StoredForm::split(buffer)?.value)
+    let form = StoredForm::split(buffer)?;
+    *form.format = NOT_SEALED;
+    Ok(form.value)
 }
 
 /// Seals the plaintext that stands in the [`plaintext_part`] of the buffer, with a new random nonce.
@@ -132,6 +139,8 @@ pub(crate) fn seal_with_nonce(
     fill_nonce: impl FnOnce(&mut [u8]) -> Result<(), RandomError>,
 ) -> Result<(), SealError> {
     let form = StoredForm::split(buffer)?;
+    // First, so that no error leaves the byte of an earlier seal before a plaintext.
+    *form.format = NOT_SEALED;
     fill_nonce(form.nonce).map_err(|_| SealError::Random)?;
     let associated_data = join_associated_data(key.vault_id, place);
     run_and_wipe(|| {
@@ -144,7 +153,7 @@ pub(crate) fn seal_with_nonce(
             )
             .ok()?;
         *form.tag = tag.into();
-        // Written last, so that a failed seal does not mark the buffer as a stored form.
+        // Last, so that only a finished seal has the byte.
         *form.format = FORMAT;
         Some(())
     })
@@ -184,7 +193,6 @@ pub fn open_value<'a>(
             .ok()
     })
     .ok_or(OpenError::Authentication)?;
-    // No format has the number 0, so a buffer that holds a plaintext never passes for a stored form.
-    *form.format = 0;
+    *form.format = NOT_SEALED;
     Ok(BorrowedSecret::new(form.value))
 }
