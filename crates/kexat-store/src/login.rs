@@ -1,5 +1,5 @@
-//! Saves a login as one row of the table `login`, and lists the saved logins. A row holds two ids and the sealed bytes, in which
-//! the name, the username and the password stand together (ADR 0013, ADR 0051).
+//! Saves a login as one row of the table `login`, and lists the saved logins. A row holds two ids and the
+//! sealed bytes, in which the name, the username and the password stand together (ADR 0013, ADR 0051).
 
 use std::ops::ControlFlow;
 
