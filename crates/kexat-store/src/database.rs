@@ -418,7 +418,7 @@ fn key_text(key: &SecretBuf) -> Result<SecretBuf, StoreError> {
     }
     let digits = key.expose().iter().flat_map(|byte| [byte >> 4, byte & 15]);
     let digits = digits.filter_map(|digit| DIGITS.get(usize::from(digit)).copied());
-    let bytes = b"x'".iter().copied().chain(digits).chain([b'\'']);
+    let bytes = b"x'".iter().copied().chain(digits).chain(*b"'");
     let mut text = SecretBuf::new(KEY_TEXT_LENGTH).map_err(|_| StoreError::Storage)?;
     for (place, byte) in text.expose_mut().iter_mut().zip(bytes) {
         *place = byte;
