@@ -1,6 +1,7 @@
 //! Where the folder of Kexat and the socket of the vault are. The links on the way are looked up, and
-//! nothing here opens or makes a file.
+//! nothing here makes a file.
 
+use std::fs;
 use std::io::{self, ErrorKind};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -32,7 +33,7 @@ const MAX_PATH: usize = 103;
 /// Why there is no path for the socket. The path itself is not kept.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NoSocketPath {
-    /// What is around the folder of Kexat is missing, is no folder or cannot be searched.
+    /// What is around the folder of Kexat is missing, is no folder, or cannot be read and searched.
     NoFolder,
     /// The path is longer than macOS takes.
     TooLong,
@@ -45,18 +46,18 @@ pub enum NoSocketPath {
 ///
 /// # Errors
 ///
-/// The error of the system when what is around it is missing, is no folder or cannot be searched.
+/// The error of the system when what is around it is missing, is no folder, or cannot be read and
+/// searched.
 pub fn folder(home: &Path) -> io::Result<PathBuf> {
     let folder = home.join(FOLDER);
-    let folder = match (folder.parent(), folder.file_name()) {
-        (Some(around), Some(name)) => around.canonicalize()?.join(name),
-        _ => return Err(ErrorKind::NotFound.into()),
+    let (Some(around), Some(name)) = (folder.parent(), folder.file_name()) else {
+        return Err(ErrorKind::NotFound.into());
     };
-    // Only a folder that this user may search can answer whether it holds the name.
-    match folder.symlink_metadata() {
-        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
-        _ => Ok(folder),
-    }
+    let around = around.canonicalize()?;
+    // `kexatd` opens this folder for its flush, which takes read permission. The dot takes search
+    // permission too.
+    fs::read_dir(around.join("."))?;
+    Ok(around.join(name))
 }
 
 /// The path of the socket of the user with this home folder, in the folder that [`folder`] gives.
@@ -80,7 +81,7 @@ fn socket_in(folder: &Path) -> Result<PathBuf, NoSocketPath> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs::{self, Permissions};
+    use std::fs::Permissions;
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::process;
 
@@ -133,24 +134,25 @@ mod tests {
         assert_eq!(path, Err(NoSocketPath::TooLong));
     }
 
-    /// Read permission is not needed. Mode 0 stops nobody who runs the tests as root.
+    /// A mode stops nobody who runs the tests as root.
     #[test]
-    fn what_is_around_has_to_be_a_folder_that_can_be_searched() {
-        let (_, (root, closed, searched, file)) = linked("closed", "elsewhere", |home| {
+    fn what_is_around_has_to_be_a_folder_that_can_be_read_and_searched() {
+        let (_, (root, closed, file)) = linked("closed", "elsewhere", |home| {
             let around = home.join("Library/Application Support");
             let set = |mode| fs::set_permissions(&around, Permissions::from_mode(mode)).unwrap();
-            set(0);
-            let (root, closed) = (fs::read_dir(&around).is_ok(), socket_path(home));
-            set(0o300);
-            let searched = socket_path(home);
+            let closed = [0o300, 0o400, 0o000].map(|mode| {
+                set(mode);
+                socket_path(home)
+            });
+            let root = fs::read_dir(&around).is_ok();
             set(0o700);
             fs::remove_file(&around).unwrap();
             fs::write(&around, "made up").unwrap();
-            (root, closed, searched, socket_path(home))
+            (root, closed, socket_path(home))
         });
-        assert!(searched.is_ok(), "{searched:?}");
         assert_eq!(file, Err(NoSocketPath::NoFolder));
-        assert!(root || closed == Err(NoSocketPath::NoFolder), "{closed:?}");
+        let refused = [const { Err(NoSocketPath::NoFolder) }; 3];
+        assert!(root || closed == refused, "{closed:?}");
     }
 
     #[test]

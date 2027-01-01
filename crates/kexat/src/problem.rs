@@ -12,7 +12,7 @@ pub(crate) enum Problem {
     NoHome,
     /// The home folder is not that of the user who runs this program, as with `sudo` on macOS.
     OthersHome,
-    /// What is around the folder of Kexat is missing, is no folder or cannot be searched.
+    /// What is around the folder of Kexat is missing, is no folder, or cannot be read and searched.
     NoPlace,
     /// The path of the socket, with its links followed, is longer than macOS allows.
     LongPath,
