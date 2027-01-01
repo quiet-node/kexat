@@ -12,6 +12,7 @@ set -u
 VERSION=v0.0.1
 ARCHIVE=kexat-$VERSION-aarch64-apple-darwin.tar.gz
 RELEASE=https://github.com/quiet-node/kexat/releases/download/$VERSION
+RELEASE_PAGE=https://github.com/quiet-node/kexat/releases/tag/$VERSION
 
 # Prints the reason $1 on stderr and ends the script.
 fail() {
@@ -64,6 +65,8 @@ add_to_path() {
 # Runs the whole installation. The call is the last line, so a cut-off download runs nothing.
 main() {
   check_mac
+  echo "Kexat $VERSION is a trial version for made-up secrets only. It has no recovery key, no backup and no log,"
+  echo "and every program in your account can read what you save. Full list: $RELEASE_PAGE"
   bin=$HOME/.local/bin
   work=$(mktemp -d) || fail "could not create a temporary folder."
   trap 'rm -rf "$work"' EXIT

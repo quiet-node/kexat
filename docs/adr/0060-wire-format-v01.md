@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. The fields of the fixed lines rest on the Proposed amendments pending PRD OQ-149, OQ-165 and OQ-169. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent (PRD OQ-175, open). Amended 2026-12-31 (see Amendment, sections 1 to 3 for Kexat 0.0.1; accepted by the CTO session, PRD PD-112, PD-186): these sections hold for 0.0.1 only, with new calls for the terminal; for 0.1 the ADR stays Proposed.
+Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. The fields of the fixed lines rest on the Proposed amendments pending PRD OQ-149, OQ-165 and OQ-169. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent (PRD OQ-175, open). Amended 2026-12-31 (see Amendment, sections 1 to 3 for Kexat 0.0.1; accepted by the CTO session, PRD PD-112, PD-186): these sections hold for 0.0.1 only, with new calls for the terminal; for 0.1 the ADR stays Proposed. Amended 2027-01-01 (see Amendment, the fuzz target of the decoder; accepted by the maintainers): the fuzz target may follow the code of the decoder, and is due before the first real secret. Amended 2027-01-01 (see Amendment, the code for a second setup; accepted by the CTO session, PRD PD-112, PD-144): in 0.0.1 setup answers code 2 when a vault is open. Amended 2027-01-01 (see Amendment, the first two programs; Proposed until the CTO session's approval comment, PRD PD-112): what state reason 4 and code 17 mean in 0.0.x, which state may stand beside which code, no reason leads to deleting a vault, and `stop` comes later.
 
 ## Date
 
@@ -387,3 +387,66 @@ The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the 
 **Security implications.** The frame, its caps and the order of its checks are those of sections 1 to 3; nothing is loosened. The check of the user id keeps other accounts out and nothing else: every program of the owner's account can connect, read every password and API key, and change or delete every record (ADR 0059, amendment of 2026-12-31, item 3). The decoder gets its corpus and its fuzz target with its code. No security claim is added.
 
 **Revisit conditions.** A version after 0.0.1 is to use one of the four new calls.
+
+## Amendment (2027-01-01): the fuzz target of the decoder
+
+**Status of this amendment: Accepted** 2027-01-01 by the maintainers. It changes one sentence of the amendment of 2026-12-31, which asks for the fuzz target of the decoder together with its code.
+
+**Context.** A fuzz target feeds the decoder with random input until something breaks. It needs the package `fuzz/` and with it an outside package, which is not admitted yet. The code of the decoder needs no outside package.
+
+**Decision.** The fuzz target may come after the code of the decoder in `kexat-ipc`. It has to be there before the first real secret goes into a vault. Everything else stays as it was: the corpus, which is the tests with valid, damaged and cut messages, comes with the code; and the fuzz runs of row `SA/S-26`, which covers this decoder, still have to pass before the first real secret (ADR 0059, amendment of 2026-12-30, items 1 and 6).
+
+**Security implications.** Until the target exists, a fault that only random input finds can stay in the decoder unnoticed. Kexat 0.0.1 holds made-up secrets only, so such a fault puts no real one at risk. No limit and no check of the decoder changes, and no security claim is added.
+
+**Revisit conditions.** None: the limit above ends this amendment.
+
+## Amendment (2027-01-01): the code for a second setup
+
+**Status of this amendment: accepted** 2027-01-01 by the CTO session (an engineering matter, PRD PD-112, PD-144). It adds one meaning of a code to the amendment of 2026-12-31 and holds for 0.0.1 only.
+
+**Context.** Setup can be asked for while a vault is open, state 6. The amendment of 2026-12-31 says what setup answers in state 2, but not in state 6.
+
+**Options considered.** A new code number, or `invalid_request` (2), which the table in section 2 has already.
+
+**Decision.** In state 6 setup answers code 2 in its reply, with state 6 beside it, and changes nothing. Setup has no field that could be wrong, so code 2 has this one meaning there, and `kexat` can tell the owner that a vault exists already. The connection stays open. A refusal frame with code 2 keeps its own meaning: the frame broke a rule of the format.
+
+**Security implications.** A vault that is there is never written over. No limit and no check changes, and no security claim is added.
+
+**Revisit conditions.** Setup gets a field, or a version after 0.0.1 keeps the call.
+
+## Amendment (2027-01-01): the first two programs
+
+**Status of this amendment: Proposed** until the CTO session accepts it under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. It corrects and completes the amendment of 2026-12-31, and holds for 0.0.x only. It takes effect with the merge of the programs `kexat` and `kexatd`.
+
+**Context.** The first `kexatd` answers the hello and setup. Two things changed after the amendment of 2026-12-31: 0.0.x has neither `CURRENT` nor generations (ADR 0016, amendment of 2027-01-01), and a setup can meet an entry that is not from Kexat, for which no code was named.
+
+**Options considered.** For the foreign entry: a code of its own, or `storage_error` (17). Chosen is 17, because only the owner can act on either cause, and one sentence of `kexat` can name both.
+
+**Decision.**
+
+1. **Reason 4.** It means that the key file or the database is missing, or that the key file fails a check. `CURRENT` and the generation fall away as causes; the numbers of the details stay.
+2. **Code 17.** Setup answers it when it leaves no working vault and no other code fits. The two likely causes are a write that fails, and an entry `vault.new` that did not come from a setup. When there is no vault after it, `kexat` first advises to free disk space, close other programs and try again. Only if the problem comes back does it advise to move an entry `vault.new` out of the folder of Kexat, which itself leaves that entry alone. Beside state 2 the advice follows the reason (point 7).
+3. **Stop.** The programs of this change do not have it yet. `kexatd` refuses it as it refuses every kind it does not know, in state 2 too. The call comes at the latest with the change that starts Kexat again after a restart of the Mac. Until then the owner ends the process `kexatd` or restarts the Mac wherever the amendment of 2026-12-31 says to stop `kexatd`.
+4. **State 2 without a vault.** When SQLCipher fails its check or does not start, the state is 2 with reason 11 or 13 whatever the folder holds, an empty one included (ADR 0013, amendments of 2026-12-26, point 2, and of 2026-12-28, point 4). Setup then answers `vault_locked` (3).
+5. **Codes and states of the setup reply.** The reply carries the state after the call, and only these pairs exist. `kexatd` sends no other pair, and `kexat` refuses any other one as an invalid value (section 1, step 7).
+
+   | Code | State beside it |
+   |---|---|
+   | 0, done | 6 |
+   | 2, a vault is open | 6 |
+   | 3, `vault_locked` | 2 |
+   | 17, `storage_error` | 1 when nothing has the name of the vault, else 2. Never 6: after an error `kexatd` opens the folder again, and if a vault opens, the answer is 0 |
+
+   Code 28 is not in use here: `kexat-store` reports missing random bytes as a storage error. When the folder of the vault has gone while `kexatd` runs, the next setup makes a new vault.
+6. **Exit codes of `kexatd`.** 1: a reason without a code of its own, such as a failed call of the system. 3: another `kexatd` holds the folder, and `kexat` goes on waiting for that one. 4: the folder, or what lies in the place of the socket, was refused and left as it is. 5: `accept` failed, which is not tried again.
+7. **No reason leads to deleting a vault.** The last two sentences of point 4 of the amendment of 2026-12-31 no longer hold: a vault in good order can end in state 2 too. Each way out now starts with a restart of the Mac, and `kexat` says the rest:
+   - Reasons 4 and 5: only if the restart did not help, rename the folder of the vault and keep it, then set up an empty one.
+   - Reason 10: install a newer Kexat.
+   - Reasons 11 and 13: these concern SQLCipher and not the vault. If they come back, install the newest Kexat.
+   - Reason 12 and any other: leave the vault where it is. Free disk space, and make sure that only the owner can open the folder.
+
+**Security implications.** One check is added, none is loosened, and no security claim is added. Ending the process loses no finished vault: the rename is the last step of a setup.
+
+**Evidence.** Read on 2027-01-01 in the source of macOS and not shown by a run: `accept` gives `ECONNABORTED` only for the state of the listening socket itself, never because a peer has gone (XNU, commit f6217f891ac0, `bsd/kern/uipc_syscalls.c`, `accept_nocancel`). So a second try would not help.
+
+**Revisit conditions.** `stop` is built.

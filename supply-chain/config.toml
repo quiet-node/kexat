@@ -4,6 +4,11 @@
 [cargo-vet]
 version = "0.10"
 
+[[exemptions.bitflags]]
+version = "2.13.2"
+criteria = "safe-to-deploy"
+notes = "Handles no key and no secret. Searched for unsafe code and build-time code, not read: third_party/sqlcipher/AUDIT.md."
+
 [[exemptions.cfg-if]]
 version = "1.0.5"
 criteria = "safe-to-deploy"
@@ -14,17 +19,82 @@ version = "0.3.1"
 criteria = "safe-to-deploy"
 notes = "Handles no key and no secret. Its one trap, a panic when macOS does not answer, is held off by a rule in ADR 0045 (amendment of 2026-12-27, rule 1). No reading of it as product code is on record. Its source was read in full for the code that runs during a build: third_party/crypto-crates/AUDIT.md."
 
+[[exemptions.fallible-iterator]]
+version = "0.3.0"
+criteria = "safe-to-deploy"
+notes = "Handles no key and no secret. No unsafe code, no build script, not read: third_party/sqlcipher/AUDIT.md."
+
+[[exemptions.fallible-streaming-iterator]]
+version = "0.1.9"
+criteria = "safe-to-deploy"
+notes = "Handles no key and no secret. No unsafe code, no build script, not read: third_party/sqlcipher/AUDIT.md."
+
 [[exemptions.libc]]
 version = "0.2.191"
 criteria = "safe-to-deploy"
 notes = "Declarations of the system. Handles no key and no secret itself. The build script was read in full: third_party/build-helpers/libc-0.2.191.md. The declarations were not read."
+
+[[exemptions.libsqlite3-sys]]
+version = "0.41.0"
+criteria = "safe-to-deploy"
+notes = "A key passes its declarations. The build script was read in full and the bindings were compared with the header; src/ was read in part: third_party/sqlcipher/AUDIT.md. The rest is due before the first real secret."
+
+[[exemptions.proc-macro2]]
+version = "1.0.107"
+criteria = "safe-to-deploy"
+notes = "Never built: only for WebAssembly. Cargo.lock names it because quote and syn and thiserror-impl do. Not read."
+
+[[exemptions.quote]]
+version = "1.0.47"
+criteria = "safe-to-deploy"
+notes = "Never built: only for WebAssembly. Cargo.lock names it because syn and thiserror-impl do. Not read."
 
 [[exemptions.r-efi]]
 version = "7.2.0"
 criteria = "safe-to-deploy"
 notes = "Never built: only for UEFI systems. Cargo.lock names it because getrandom does. Not read."
 
+[[exemptions.rsqlite-vfs]]
+version = "0.2.0"
+criteria = "safe-to-deploy"
+notes = "Never built: only for WebAssembly. Cargo.lock names it because sqlite-wasm-rs does. Not read."
+
+[[exemptions.rusqlite]]
+version = "0.44.0"
+criteria = "safe-to-deploy"
+notes = "Keys and stored values pass through it. All unsafe code of this build was read, some other files only in part: third_party/sqlcipher/rusqlite-0.44.0.md. The rest is due before the first real secret. Known fault: GHSA-x358-6xhm-872r is in the module vtab, which is not compiled."
+
+[[exemptions.smallvec]]
+version = "1.16.6"
+criteria = "safe-to-deploy"
+notes = "Holds names of tables and schemas in rusqlite, no key and no secret. Its unsafe code was not read. Known faults: GHSA-qh3p-ghwg-hcr4 is in the feature impl_bincode, which is off; GHSA-jqjp-p5r9-w9gv and GHSA-95wf-3g22-8397 are in code for borsh and zeroize that this version does not have."
+
+[[exemptions.sqlite-wasm-rs]]
+version = "0.7.0"
+criteria = "safe-to-deploy"
+notes = "Never built: only for WebAssembly. Cargo.lock names it because libsqlite3-sys does. Not read."
+
+[[exemptions.syn]]
+version = "3.0.10"
+criteria = "safe-to-deploy"
+notes = "Never built: only for WebAssembly. Cargo.lock names it because thiserror-impl does. Not read."
+
+[[exemptions.thiserror]]
+version = "2.0.21"
+criteria = "safe-to-deploy"
+notes = "Never built: only for WebAssembly. Cargo.lock names it because rsqlite-vfs does. Not read."
+
+[[exemptions.thiserror-impl]]
+version = "2.0.21"
+criteria = "safe-to-deploy"
+notes = "Never built: only for WebAssembly. Cargo.lock names it because thiserror does. Not read."
+
 [[exemptions.typenum]]
 version = "1.20.1"
 criteria = "safe-to-deploy"
 notes = "Numbers as types, no unsafe code, and it is given no value of a key or a secret. The generated files under src/gen were read, their long tables by a script: third_party/crypto-crates/AUDIT.md."
+
+[[exemptions.unicode-ident]]
+version = "1.0.27"
+criteria = "safe-to-deploy"
+notes = "Never built: only for WebAssembly. Cargo.lock names it because proc-macro2 and syn do. Not read."

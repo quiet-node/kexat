@@ -1,12 +1,11 @@
-# Builds Kexat 0.0.1, and the builds that correct it, from a pushed tag and publishes the programs as a pre-release (ADR 0059, amendment of 2027-01-01; ADR 0054, amendment of the same day). No secret, no cache, standard runners, actions pinned by full commit SHA. Only the job that publishes may write, and it runs no code of the repository or of a package.
+# Publishes Kexat 0.0.1, and the builds that correct it, as a pre-release when a tag is pushed (ADR 0059, amendment of 2027-01-01; ADR 0054, amendment of the same day, the programs for the release and the installer). It builds nothing: it takes the archive that the Harness workflow built, checked and installed in its run for the same commit on main, and stops when that run has not succeeded or has built no programs. No secret, no cache, a standard runner, and no code of the repository or of a package runs here, since the token can write.
 name: Release
 
 on:
   push:
     tags: ['v0.0.*']
 
-permissions:
-  contents: read
+permissions: {}
 
 cache-mode: none
 
@@ -15,47 +14,28 @@ defaults:
     shell: bash
 
 jobs:
-  build:
-    runs-on: macos-26
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build the programs
-        run: |
-          rustup toolchain install --profile minimal --no-self-update
-          mkdir "$RUNNER_TEMP/cargo-home" "$RUNNER_TEMP/release" # Cargo does not check again what is already there.
-          bash .github/scripts/start_cargo.sh cargo fetch --locked
-          python3 -I .github/scripts/check_fetched.py "$RUNNER_TEMP"/cargo-home/registry/src/*
-          CARGO_NET_OFFLINE=true bash .github/scripts/start_cargo.sh cargo build --release --locked -p kexat -p kexatd
-      - name: Sign and pack the programs
-        run: |
-          codesign --force --sign - --options runtime target/release/kexat target/release/kexatd
-          archive=kexat-$GITHUB_REF_NAME-aarch64-apple-darwin.tar.gz
-          tar -czf "$RUNNER_TEMP/release/$archive" -C target/release kexat kexatd
-          cd "$RUNNER_TEMP/release"
-          shasum -a 256 "$archive" | tee "$archive.sha256"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release
-          path: ${{ runner.temp }}/release
-          if-no-files-found: error
-          retention-days: 1
-
   publish:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: write
+      actions: read # Reads the run and its archive.
+      contents: write # Creates the release.
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release
+      - name: Take the archive that the run on main has checked
+        run: |
+          run=$(gh run list --workflow harness.yml --branch main --event push --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[].databaseId')
+          [ -n "$run" ] || { echo "::error::The Harness workflow has no successful run for this commit on main."; exit 1; }
+          # A run for documents alone succeeds too, but hands on nothing.
+          handed_on=$(gh run view "$run" --json jobs --jq '[.jobs[] | select(.name | startswith("programs")) | .steps[] | select(.name == "Hand on the archive" and .conclusion == "success")] | length')
+          [ "$handed_on" = 1 ] || { echo "::error::The run $run has built no programs."; exit 1; }
+          echo "Taking the archive of run $run."
+          gh run download "$run" --name programs --dir archive
+          cd archive
+          sha256sum --check --strict "kexat-$GITHUB_REF_NAME-aarch64-apple-darwin.tar.gz.sha256"
       - name: Publish the pre-release
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           cat > "$RUNNER_TEMP/notes.md" <<END
           This is a trial version of Kexat. **Made-up secrets only: do not save a real one.** These protections are missing:
@@ -76,4 +56,4 @@ jobs:
 
           Kexat is free software under the GNU Affero General Public License, version 3 only. The source of this build: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA
           END
-          gh release create "$GITHUB_REF_NAME" kexat-* --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Kexat $GITHUB_REF_NAME (trial, made-up secrets only)" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" archive/* --verify-tag --prerelease --title "Kexat $GITHUB_REF_NAME (trial, made-up secrets only)" --notes-file "$RUNNER_TEMP/notes.md"

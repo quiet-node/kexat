@@ -1,6 +1,6 @@
 # Wycheproof tests
 
-Three files of the folder `testvectors_v1` of the project Wycheproof (https://github.com/C2SP/wycheproof), unchanged. ADR 0013 (amendment of 2026-12-30, "Vectors") names the one for XChaCha20-Poly1305 as a source of vectors for the construction of the two seals of release 0.1. The other two are published vectors for HMAC and HKDF. No program of Kexat reads these two yet, so they show nothing about a package. `../README.md` says what is still missing.
+Three files of the folder `testvectors_v1` of the project Wycheproof (https://github.com/C2SP/wycheproof), unchanged. ADR 0013 (amendment of 2026-12-30, "Vectors") names the one for XChaCha20-Poly1305 as a source of vectors for the construction of the two seals of release 0.1. The other two are published vectors for HMAC and HKDF. `../README.md` says which test reads them and what is still missing.
 
 - **Commit:** `cb2308fa39a7451e03405ef4796d62dc9924d82d`, fetched on 2026-12-31.
 - **Licence:** Apache License 2.0, whose text is in `LICENSE`, unchanged from the same commit. The project has no `NOTICE` file at that commit. The licence covers the files of the project, not this one.
@@ -21,7 +21,7 @@ The 315 tests, counted on 2026-12-31:
 | 60 | 24 bytes | invalid | `ModifiedTag` |
 | 9 | 0, 8, 11, 12, 13, 14, 16, 20 and 32 bytes, one test each | invalid | `InvalidNonceSize` |
 
-A seal of Kexat always has a nonce of 24 bytes. A program that takes no other nonce leaves out the 9 tests of the last row, whose nonce does not have 24 bytes, and says so. It leaves out no other test. In the file, each of the 9 is a test group of its own, and the other 306 are in one group.
+A seal of Kexat always has a nonce of 24 bytes. In the known-answer test, the 9 tests of the last row fail before the cipher, because the package takes the nonce as a type of 24 bytes. The test counts them apart from the 60 that the cipher refuses (ADR 0045, amendment of 2026-12-31). The program that made `seals.json` leaves them out and says so. No other test is left out. In the file, each of the 9 is a test group of its own, and the other 306 are in one group.
 
 ## HMAC-SHA-256
 

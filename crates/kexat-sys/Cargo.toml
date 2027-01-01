@@ -1,0 +1,39 @@
+[package]
+name = "kexat-sys"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Only `kexat-store` turns on `sqlite`, and only its tests and those of `kexat-core` turn on `sqlite-start-seam`; only the tests of `kexat-store` turn on `sqlite-test-allocator`: no other program may hold SQLCipher, and no release the seam or the layer on the allocator (ADR 0013, amendment of 2026-12-26 on a failed first start, points 4 and 5).
+[features]
+sqlite = ["dep:rusqlite"]
+sqlite-start-seam = ["sqlite"]
+sqlite-test-allocator = ["sqlite"]
+
+[dependencies]
+libc = { version = "=0.2.191", default-features = false }
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled-sqlcipher"], optional = true }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+
+# The one crate that may hold `unsafe` code (AGENTS.md section 7.1), so it cannot take on the lints of the workspace. It differs from the levels of the root manifest in three lints: `unsafe_code`, so that each site can carry an #[expect] with its reason, and the first two of clippy (ADR 0047, amendment of 2026-12-31).
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "forbid"
+multiple_unsafe_ops_per_block = "forbid"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+arithmetic_side_effects = "deny"
+as_conversions = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+todo = "forbid"
+unimplemented = "forbid"
+dbg_macro = "forbid"
+allow_attributes = "forbid"
+allow_attributes_without_reason = "forbid"

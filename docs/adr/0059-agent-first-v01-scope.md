@@ -12,6 +12,8 @@ Amended 2026-12-30 (PRD PD-177, accepted by the maintainers): the amendment on t
 
 Amended 2026-12-31 (see the amendment "what a restore names as lost"; accepted by the maintainers): item 21 promises the names of the records only for change files that the restore can read.
 
+Amended 2027-01-01 (see the amendment "the known-answer tests come with the first code of `kexat-crypto`"; accepted by the maintainers): item 4 of the amendment of 2026-12-30 (PRD PD-177) no longer asks for these tests in an earlier pull request.
+
 ## Date
 
 2026-12-21
@@ -2116,6 +2118,32 @@ Accepted by the maintainers (PRD PD-186). It records what the owner decided in c
 
 **Revisit conditions.** The design pass reports a blocking finding; a version after 0.0.1 is to run on the owner's Mac before the postponed rows have passed; or 0.0.1 is to be announced or recommended to anyone.
 
+**Note of 2027-01-01 on item 9.** The ADR 0013 amendment of 2027-01-01 (item 2) adds one condition to that list: before the first real secret, Kexat moves to a SQLCipher with SQLite 3.55.0 or newer.
+
+## Amendment (2027-01-01): the known-answer tests come with the first code of `kexat-crypto`
+
+Accepted 2027-01-01 by the maintainers. It takes effect with the merge of the pull request that adds it. The earlier text stays and is read together with this section.
+
+**Context.** Item 4 of the amendment of 2026-12-30 (PD-177) wants the published vectors of the first group of packages, and the ciphertext tests of the value seal and of the K_val wrap, in a pull request before any code of `kexat-crypto`. Since the amendment of 2026-12-31 (PD-186, item 6) that code no longer waits for the design pass, so tests and code are ready at the same time.
+
+**Decision.** These tests may land in the same pull request as the first code of `kexat-crypto`. That pull request merges only when they pass. Everything else of item 4 stays, the rule for later groups included. Where item 6 of the amendment of 2026-12-31 keeps the vectors of F5/SP-10 ahead of the code, it is read with this change.
+
+**Options considered.** Keeping the separate pull request. Not chosen: it needs a crate for the test alone, which the next pull request would delete (ADR 0045, amendment of 2027-01-01).
+
+**Security implications.** As before, no code of `kexat-crypto` is on `main` without these tests passing. What is lost is the earlier proof: code is now written before the packages have been seen to give the right results, and a failure can mean rework. No guard and no claim of SEC section 11 changes.
+
+**Evidence.** The maintainers' decision of 2027-01-01: UNVERIFIED in the repository, since the chat is not in it. The old order and item 6: VERIFIED 2027-01-01 by reading the two amendments above.
+
+**Revisit conditions.** A test of the first group fails because of a package.
+
+## Note (2027-01-01): the trial folder and its first programs
+
+**Status of this note: Proposed** until the CTO session accepts it under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. It fills in items 2, 3 and 9 of the amendment of 2026-12-31 and changes no rule.
+
+- **The folder.** The one folder of the trial is `~/Library/Application Support/kexat/`. `vault/` in it holds the vault, and `run/` holds the socket. Deleting the folder deletes everything that `kexatd` has written. Afterwards the owner ends `kexatd` or restarts the Mac, because the running process still holds the key of the deleted vault.
+- **An older `kexatd`.** Before 0.0.1 there was no build, so the first programs meet no `kexatd` of an older build. How a newer `kexat` deals with one that still runs is settled with 0.0.2 at the latest.
+- **Before the first real secret.** The list of item 9 gets one more condition from item 5 of the ADR 0013 amendment "what the first build of `kexatd` proves", which the maintainers accepted on 2027-01-01: a build on a person's own machine has its closed list of settings, and one on Linux uses CommonCrypto and links no OpenSSL, or the maintainers decide about both again.
+
 ## Amendment (2027-01-01, PD-187): a short line installs Kexat 0.0.1
 
 Accepted by the maintainers (PRD PD-187). It takes effect when the pull request that adds it merges, covers 0.0.1 with the builds that correct it, and ends with the exception of item 8 of the amendment of 2026-12-31 above. It replaces the bullet "How the owner installs and updates it" of that item, except that each build is still published as an immutable release.
@@ -2124,13 +2152,13 @@ Accepted by the maintainers (PRD PD-187). It takes effect when the pull request 
 
 **Decision.**
 
-1. **The line** is `curl -fsSL https://raw.githubusercontent.com/quiet-node/kexat/main/install.sh | sh`, the same for every build. `install.sh` on `main` names the version. It downloads the archive of that version and the `.sha256` file beside it over HTTPS and installs nothing when the two do not match. The ban on piping a download into a shell (PD-24, NG-21, DEP-10, AC-55) does not hold for 0.0.1. The one on a Homebrew cask does.
+1. **The line** is `curl -fsSL https://raw.githubusercontent.com/quiet-node/kexat/main/install.sh | sh`, the same for every build. `install.sh` on `main` names the version. It downloads the archive of that version and the `.sha256` file beside it over HTTPS and installs nothing when the two do not match. These rules do not hold for 0.0.1, and stay as they are for 0.1 and every later version: the ban on piping a download into a shell, in PD-24, PD-186 (f), NG-21, DEP-10, FR-32 step 1, AC-55, the row "Setup" of the table in PRD section 18, TESTING_STRATEGY (AC-55, RG-17 and MS-01) and the bullet "What stays" of item 8; and the rules of PD-186 (f) and item 8 that the line compares the SHA-256 of `install.sh` before it starts it, and that `install.sh` comes from the release and holds the SHA-256 of the archive. The ban on a Homebrew cask stays.
 2. **The place.** `kexat` and `kexatd` go into `~/.local/bin`, outside the trial folder, and `install.sh` may add one line to `~/.zshrc` that puts this folder on the PATH. The vault stays in the trial folder, and `kexatd` still writes nothing outside it.
 3. **An update** is the same line again, once `install.sh` names a newer version. It replaces the programs and does not stop or start `kexatd`.
-4. **The warning.** `install.sh` and the README say that 0.0.1 is for made-up secrets only. The list of missing protections is in the text of the release alone. The README shows the line; nothing else announces 0.0.1.
-5. **Release rules.** 0.0.1 is published without the second build and its comparison, the attestation and the list of components (ADR 0027). The other conditions of item 8 for a publication stay. The release workflow does not check them, so they are checked before the tag is pushed.
+4. **The warning.** As item 8 asks under "What it costs", `install.sh` says before it installs anything that 0.0.1 is for made-up secrets only and which protections are missing: the main ones in two lines, with the address of the text of the release, which has the full list. The README says that it is for made-up secrets only. The README shows the line; nothing else announces 0.0.1.
+5. **Release rules.** 0.0.1 is published without the second build and its comparison, the attestation and the list of components (ADR 0027). The published archive is the one that CI built, checked and installed for the same commit on `main`. The other conditions of item 8 for a publication stay. The release workflow checks only that this run of CI succeeded, so the others are checked before the tag is pushed.
 
-**Security implications.** Nothing is compared before `install.sh` runs, and the checksum comes from the same place as the archive. It finds a damaged download, not a replaced one: whoever can change `main` or a release of this repository can run any program in the account of the person who pastes the line. The owner accepts this while every secret is made up. No claim of SEC section 11 changes, and none is made for 0.0.1.
+**Security implications.** The protection that is lost: nobody and nothing checks `install.sh` itself before it runs. The checksum of the archive comes from the same place as the archive. It finds a damaged download, not a replaced one: whoever can change `main` or a release of this repository can run any program in the account of the person who pastes the line. The owner accepts this while every secret is made up. No claim of SEC section 11 changes, and none is made for 0.0.1.
 
 **Options considered.** Keep the long line: not chosen, because it is hard to hand over and changes with every build.
 

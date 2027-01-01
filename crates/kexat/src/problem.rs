@@ -1,0 +1,174 @@
+//! What can go wrong, each with one sentence for the person at the terminal.
+
+use kexat_ipc::message::Fault;
+
+/// Why there is no new vault, or why it is not known. It holds nothing from outside this program, so no
+/// foreign text or system error can reach the terminal (AGENTS.md section 7.4).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Problem {
+    /// The words after `kexat` are no command.
+    Usage,
+    /// `HOME` names no folder.
+    NoHome,
+    /// The home folder is not that of the user who runs this program, as with `sudo` on macOS.
+    OthersHome,
+    /// What is around the folder of Kexat is missing, is no folder, or cannot be read and searched.
+    NoPlace,
+    /// The path of the socket, with its links followed, is longer than macOS allows.
+    LongPath,
+    /// There is no `kexatd` beside this program.
+    NoProgram,
+    /// `kexatd` could not be started, or it ended before it answered.
+    NotStarted,
+    /// `kexatd` refuses its folder, or something in it.
+    Folder,
+    /// Another user listens on the socket.
+    OtherUser,
+    /// `kexat` and the running `kexatd` are of different builds.
+    OtherBuild,
+    /// No valid answer came in time. It is the one problem for every such cause (ADR 0060 section 1,
+    /// the client's side).
+    NoAnswer,
+    /// There was a vault before this setup.
+    VaultExists,
+    /// The data of the vault is missing, damaged or not readable.
+    Damaged,
+    /// The vault has a format that this build does not know.
+    UnknownFormat,
+    /// SQLCipher failed its check or did not start, whatever is in the folder.
+    NoDatabase,
+    /// The system or a check of the folder kept the vault from being opened. The vault can be whole.
+    NotOpened,
+    /// This setup left no vault.
+    Storage,
+    /// The answer to setup was lost, and there is an open vault now.
+    AnswerLost,
+    /// The answer to setup was lost, and there is no vault.
+    NotReady,
+    /// The answer to setup was lost, and so was the question after it.
+    Unknown,
+}
+
+impl Problem {
+    /// The problem of a vault that does not open (ADR 0060 section 2, state reasons). Only for missing
+    /// or damaged data is a person told to put the vault aside.
+    pub(crate) const fn of(fault: Fault) -> Self {
+        match fault.reason() {
+            4 | 5 => Self::Damaged,
+            10 => Self::UnknownFormat,
+            11 | 13 => Self::NoDatabase,
+            _ => Self::NotOpened,
+        }
+    }
+
+    /// The exit code: 2 for a wrong command, and 1 for everything else.
+    pub(crate) const fn exit_code(self) -> u8 {
+        match self {
+            Self::Usage => 2,
+            _ => 1,
+        }
+    }
+
+    /// The sentence. It says only what is known in every case that leads to it, and its advice never
+    /// costs a vault.
+    pub(crate) const fn sentence(self) -> &'static str {
+        match self {
+            Self::Usage => "The only command is: kexat setup.",
+            Self::NoHome => {
+                "Your home folder was not found, so nothing was done: open a new Terminal window and run kexat setup again."
+            }
+            Self::OthersHome => {
+                "The home folder in use belongs to another user of this Mac, so nothing was done: run kexat setup again without sudo."
+            }
+            Self::NoPlace => {
+                "Kexat has no place for its folder ~/Library/Application Support/kexat, so nothing was done: make sure that the folder Application Support is there and that you can open it, and run kexat setup again."
+            }
+            Self::LongPath => {
+                "The full path of the folder ~/Library/Application Support/kexat is too long for Kexat, so nothing was done."
+            }
+            Self::NoProgram => {
+                "The program kexatd, which Kexat needs, was not found: install Kexat again."
+            }
+            Self::NotStarted => {
+                "The program kexatd did not start or ended too early: free some space on the disk, restart your Mac and run kexat setup again, and if this comes back, install Kexat again."
+            }
+            Self::Folder => {
+                "Kexat cannot use the folder ~/Library/Application Support/kexat: do not delete it, because a vault may be in it, but rename it to kexat-old, keep it, and run kexat setup again to start with an empty vault."
+            }
+            Self::OtherUser => {
+                "The program that answered was started by another user of this Mac, for example with sudo, so nothing was sent to it: restart your Mac and run kexat setup again."
+            }
+            Self::OtherBuild => {
+                "The programs kexat and kexatd are not of the same version: restart your Mac and run kexat setup again, and if this comes back, install Kexat again."
+            }
+            Self::NoAnswer => {
+                "The program kexatd did not answer, so it was not asked to make a vault: run kexat setup again, and if this comes back, restart your Mac."
+            }
+            Self::VaultExists => "You have a vault already, so nothing was changed.",
+            Self::Damaged => {
+                "Kexat cannot open the vault in ~/Library/Application Support/kexat: restart your Mac and run kexat setup again, and only if this comes back, rename the folder vault in there to vault-old, keep it, restart your Mac and run kexat setup to start with an empty vault."
+            }
+            Self::UnknownFormat => {
+                "This Kexat does not know the format of your vault: install the newest Kexat, restart your Mac and run kexat setup again."
+            }
+            Self::NoDatabase => {
+                "The database of Kexat does not work now, so no vault can be opened: close other programs, restart your Mac and run kexat setup again, and if this comes back, install the newest Kexat."
+            }
+            Self::NotOpened => {
+                "Kexat cannot open the vault in ~/Library/Application Support/kexat now, but it may be in good order, so leave it there: free some space on the disk, make sure that only you can open that folder and what is in it, restart your Mac and run kexat setup again."
+            }
+            Self::Storage => {
+                "No vault was made: free some space on the disk, close other programs and run kexat setup again, and if this comes back, move vault.new out of ~/Library/Application Support/kexat, if it is there, and run kexat setup once more."
+            }
+            Self::AnswerLost => {
+                "The answer to this setup was lost, but there is a vault and you can use it, for made-up secrets only, so nothing is left to do."
+            }
+            Self::NotReady => {
+                "The setup did not finish and there is no vault yet: run kexat setup again, and if this comes back, restart your Mac."
+            }
+            Self::Unknown => {
+                "The answer to this setup was lost, so it is not known whether there is a vault: run kexat setup again to find out."
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kexat_ipc::place::FOLDER;
+
+    use super::*;
+
+    #[test]
+    fn only_a_vault_with_missing_or_damaged_data_is_to_be_put_aside() {
+        for (reason, expected) in [
+            (4, Problem::Damaged),
+            (5, Problem::Damaged),
+            (10, Problem::UnknownFormat),
+            (11, Problem::NoDatabase),
+            (12, Problem::NotOpened),
+            (13, Problem::NoDatabase),
+        ] {
+            let problem = Problem::of(Fault::new(reason, 0).unwrap());
+            assert_eq!(problem, expected, "{reason}");
+            let aside = problem.sentence().contains("vault-old");
+            assert_eq!(aside, problem == Problem::Damaged, "{reason}");
+        }
+    }
+
+    /// The sentences are read from this file, so a new one cannot be left out. Nothing from outside can
+    /// be in them, because `sentence` returns only text that is part of the program.
+    #[test]
+    fn the_folder_of_kexat_is_the_only_path_in_a_sentence() {
+        let folder = format!("~/{FOLDER}");
+        let (code, _) = include_str!("problem.rs")
+            .split_once("#[cfg(test)]")
+            .unwrap();
+        let is_comment = |line: &&str| line.trim_start().starts_with("//");
+        let code: String = code.lines().filter(|line| !is_comment(line)).collect();
+        assert!(code.contains(Problem::Folder.sentence()));
+        for text in [code.as_str(), crate::READY] {
+            assert!(!text.replace(&folder, "").contains('/'), "{text}");
+        }
+    }
+}
