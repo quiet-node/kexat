@@ -416,21 +416,30 @@ fn a_failed_commit_is_never_a_saved_login() {
     vault.add_login("made-up name", "", b"made up").unwrap();
 }
 
+/// The database may have 40 pages, and the login needs about 50. SQLite gives the error of a full disk
+/// when it asks for the next page, but no disk is full here and no write fails. As in the child that
+/// saves canaries, a part of the login is in the log by then.
 #[test]
 fn a_save_without_room_is_an_error_and_saves_nothing() {
     let place = Place::with_vault("login-room");
     let mut vault = opened(&place);
-    // SQLite raises the limit to the pages that the file has.
-    run(&vault, "PRAGMA max_page_count = 1");
-    let failed = vault.add_login("made-up name", "", &[b'x'; 20_000]);
+    save_numbered(&mut vault, 0);
+    run(&vault, "PRAGMA cache_size = 10; PRAGMA max_page_count = 40");
+    let (name, username, password) = long_canary();
+    let username = username.unwrap();
+    let failed = vault.add_login(&name, &username, &password);
     assert_eq!(failed, Err(StoreError::Storage));
+    assert!(fs::metadata(log(&place)).unwrap().len() > 20_000);
+    assert_no_canary(&place);
     drop(vault);
 
+    // The limit belongs to the connection, so there is room again.
     let mut vault = opened(&place);
-    assert!(saved(&vault).is_empty());
-    vault
-        .add_login("made-up name", "", &[b'x'; 20_000])
-        .unwrap();
+    assert!(saved(&vault) == numbered(1));
+    vault.add_login(&name, &username, &password).unwrap();
+    drop(vault);
+    assert_no_canary(&place);
+    assert!(saved(&opened(&place)) == [numbered(1), vec![long_canary()]].concat());
 }
 
 /// A child that runs this test on the vault of the place. The folder `temp` beside the vault is its
