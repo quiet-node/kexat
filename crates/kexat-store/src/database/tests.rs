@@ -117,10 +117,7 @@ fn limited(limits: &str, test: &str, body: impl FnOnce()) {
     if env::var_os(CHILD).is_some() {
         return body();
     }
-    let output = Command::new("/bin/bash")
-        .args(["-c", &format!("{limits} exec \"$0\" \"$@\"")])
-        .arg(env::current_exe().unwrap())
-        .args(["--exact", test])
+    let output = limited_child(limits, test)
         .env(CHILD, "1")
         .output()
         .unwrap();
@@ -130,6 +127,16 @@ fn limited(limits: &str, test: &str, body: impl FnOnce()) {
         output.status.success() && text.contains("1 passed"),
         "{output:?}"
     );
+}
+
+/// This program again, as a child that runs one test, after the shell has run `limits` for it.
+pub(crate) fn limited_child(limits: &str, test: &str) -> Command {
+    let mut command = Command::new("/bin/bash");
+    command
+        .args(["-c", &format!("{limits} exec \"$0\" \"$@\"")])
+        .arg(env::current_exe().unwrap())
+        .args(["--exact", test]);
+    command
 }
 
 fn provider(db: &Connection) -> rusqlite::Result<String> {
@@ -403,8 +410,7 @@ fn no_memory_for_the_check_says_nothing_about_the_build() {
     );
 }
 
-/// The one setting that the file was made with is refused. Its journal mode is not the one of Kexat,
-/// and only an open that is not refused changes that.
+/// The one setting that the file was made with is refused, and no open changes the file.
 #[test]
 fn a_database_of_another_encoding_or_with_auto_vacuum_is_damage() {
     start().unwrap();
@@ -419,16 +425,17 @@ fn a_database_of_another_encoding_or_with_auto_vacuum_is_damage() {
         let db = Connection::open(place.file()).unwrap();
         give_key(&db, &secret(&KEY), &BUILD).unwrap();
         db.execute_batch(&format!(
-            "PRAGMA {setting}; CREATE TABLE made_up (value TEXT) STRICT"
+            "PRAGMA {setting}; CREATE TABLE made_up (value TEXT) STRICT;
+            PRAGMA journal_mode = WAL"
         ))
         .unwrap();
         db.close().unwrap();
-        let before = place.content();
+        let before = fs::read(place.file()).unwrap();
         let wrong_key = Database::open(&place.file(), &secret(&[7; KEY_LENGTH]));
         assert_eq!(wrong_key.err(), Some(StoreError::Damaged), "{setting}");
-        assert!(place.content() == before, "{setting}");
         assert_eq!(place.open().err(), refused, "{setting}");
-        assert_eq!(place.content() == before, refused.is_some(), "{setting}");
+        assert!(fs::read(place.file()).unwrap() == before, "{setting}");
+        assert_eq!(log_length(&place), 0, "{setting}");
     }
 }
 
@@ -695,6 +702,12 @@ fn a_damaged_later_page_is_never_half_an_answer() {
     assert_eq!(read, Err(StoreError::Damaged));
     let written = place.open().unwrap().write(|db| Ok(query(db)));
     assert_eq!(written, Err(StoreError::Damaged));
+    // Nor does a refusal that rests on such a read come out.
+    let refused: Result<(), _> = place.open().unwrap().write(|db| {
+        query(db);
+        Err(StoreError::LoginExists)
+    });
+    assert_eq!(refused, Err(StoreError::Damaged));
     assert!(fs::read(place.file()).unwrap() == content);
 }
 

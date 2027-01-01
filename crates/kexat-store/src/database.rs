@@ -61,7 +61,7 @@ const WAIT_FOR_OTHERS: Duration = Duration::from_millis(200);
 /// The settings of every connection, each with the answer that proves it. The first one caps the
 /// memory of SQLite, so that a file with a huge value ends in an error; no value of a vault comes
 /// near it. It stands before `synchronous`, the first that reads the file. None of them writes the
-/// file; `journal_mode`, which can, is set in [`Database::connect`].
+/// file; `journal_mode`, which can, is set in [`Database::create`] alone.
 const SETTINGS: [(&str, &str, &str); 5] = [
     (
         "PRAGMA hard_heap_limit = 67108864",
@@ -98,10 +98,20 @@ impl Database {
         // `create_new` never opens a file that is there. SQLite then finds an empty file, which it
         // takes for a new database.
         crate::folder::new_file(path)?;
-        Self::connect(path, key)
+        let database = Self::connect(path, key)?;
+        // The file keeps this mode, so no open has to set it.
+        database.read(|db| db.execute_batch("PRAGMA journal_mode = WAL"))?;
+        if database.has_log()? {
+            Ok(database)
+        } else {
+            Err(StoreError::Storage)
+        }
     }
 
-    /// Open the database at an absolute path.
+    /// Open the database at an absolute path. One without the write-ahead log is refused, because
+    /// [`Database::create`] turns that on. It writes nothing into the file if no rollback journal is
+    /// beside it: SQLite would write the pages of one back, and [`crate::folder::open`] refuses a
+    /// vault that has one before it calls this.
     ///
     /// # Errors
     /// [`StoreError::NotStarted`] when SQLCipher did not start, [`StoreError::Guard`] when it is not
@@ -117,18 +127,28 @@ impl Database {
         if length < PAGE_LENGTH {
             return Err(StoreError::Damaged);
         }
-        Self::connect(path, key)
+        let database = Self::connect(path, key)?;
+        if database.has_log()? {
+            Ok(database)
+        } else {
+            Err(StoreError::Damaged)
+        }
     }
 
-    /// Open the file at an absolute path, check the build, give the key, read the first page and
-    /// turn the write-ahead log on.
+    /// Whether the write-ahead log is on. This only asks.
+    ///
+    /// # Errors
+    /// As [`Database::read`].
+    fn has_log(&self) -> Result<bool, StoreError> {
+        self.read(|db| answers(db, "PRAGMA journal_mode", "wal"))
+    }
+
+    /// Open the file at an absolute path, check the build, give the key and read the first page.
     ///
     /// Kexat creates no database in another encoding than UTF-8, so such a file is refused before a
     /// text of it is read. It also creates none with `auto_vacuum`, where SQLCipher takes a page of
     /// zero bytes for a good one (ADR 0013, amendment "a read counts only after the page checks of
-    /// SQLCipher have passed", point 3). The log comes last, because turning it on can write the
-    /// file: a file that is refused before that stays as it is, and one that is refused later, for
-    /// its tables or its vault id, can have the log turned on (amendment of 2027-01-01, item 5).
+    /// SQLCipher have passed", point 3).
     ///
     /// # Errors
     /// As [`Database::open`].
@@ -147,8 +167,8 @@ impl Database {
             .map_err(|e| failure(&e))?;
         give_key(&connection, key, &BUILD)?;
         // SQLite moves the write-ahead log into the file at the last close, without a check of its
-        // pages. Only `close` allows that. A connection that is dropped, because the vault is refused
-        // or a page is damaged, moves nothing.
+        // pages. Only `close` allows that, so the drop of a connection, when the vault is refused or a
+        // page is damaged, moves nothing.
         set_switch(
             &connection,
             DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
@@ -163,17 +183,10 @@ impl Database {
             db.query_one("SELECT count(*) FROM sqlite_schema", (), |_| Ok(()))?;
             Ok(answers(db, "PRAGMA encoding", "UTF-8")? && answers(db, "PRAGMA auto_vacuum", "0")?)
         })?;
-        if !is_expected {
-            return Err(StoreError::Damaged);
-        }
-        let has_log = database.read(|db| {
-            db.execute_batch("PRAGMA journal_mode = WAL")?;
-            answers(db, "PRAGMA journal_mode", "wal")
-        })?;
-        if has_log {
+        if is_expected {
             Ok(database)
         } else {
-            Err(StoreError::Storage)
+            Err(StoreError::Damaged)
         }
     }
 
@@ -224,12 +237,31 @@ impl Database {
     /// the first damaged page and leaves out the rest without an error, so every save that is in the
     /// log alone is lost with that page. An empty log has none to lose.
     ///
-    /// A failure is not reported, because it takes nothing away: SQLite empties the log only after
-    /// it has flushed the file, and until then every save is still in the log. The next call tries
-    /// it again.
-    pub(crate) fn empty_log(&self) {
-        if let Some(db) = &*self.0.borrow() {
-            let _ = db.query_one("PRAGMA wal_checkpoint(TRUNCATE)", (), |_| Ok(()));
+    /// A failure, such as another connection that still uses the log, takes nothing away: SQLite
+    /// empties the log only after it has flushed the file, and until then every save is still in the
+    /// log. The next save tries it again.
+    fn empty_log(&self) {
+        let _ = self.read(|db| db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)"));
+    }
+
+    /// Read every page that the database uses, as a query does: from the write-ahead log if it is
+    /// there, else from the file. So the time grows with the database, and a page that a crash has
+    /// left half written in the file comes whole from the log. It writes nothing.
+    ///
+    /// The answer of SQLite is not enough, because it can be `ok` when the last page of a long value is
+    /// damaged. [`Database::read`] asks SQLCipher as well. A free page can stay unread, and no query
+    /// reads it.
+    ///
+    /// # Errors
+    /// [`StoreError::Damaged`] when a page is missing, not whole, not authentic or not where it
+    /// belongs, else as [`Database::read`]. When the system cannot read a page or has no memory for
+    /// it, SQLite can report that as a fault of the page, so that is [`StoreError::Damaged`] too or
+    /// [`StoreError::Storage`]. Nothing was written, and a later open can succeed.
+    pub(crate) fn check_file(&self) -> Result<(), StoreError> {
+        if self.read(|db| answers(db, "PRAGMA quick_check(1)", "ok"))? {
+            Ok(())
+        } else {
+            Err(StoreError::Damaged)
         }
     }
 
@@ -265,7 +297,8 @@ fn in_transaction<T>(
     let result = change(&transaction);
     match intact(&transaction).and(result) {
         Ok(result) => {
-            transaction.commit().map_err(|e| failure(&e))?;
+            // Whatever the cause is, a failed commit does not say what is on the disk.
+            transaction.commit().map_err(|_| StoreError::Storage)?;
             Ok(result)
         }
         Err(error) => {

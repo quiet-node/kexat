@@ -26,7 +26,7 @@ use std::{env, fs, process, thread};
 use kexat_ipc::place::{self, EXIT_ACCEPT, EXIT_FOLDER};
 use kexat_sys::belongs_to_me;
 
-use crate::connection::{MOST_JOBS, accept_all};
+use crate::connection::{MOST_JOBS, accept_all, wait_for_passwords};
 use crate::vault::VAULT_FOLDER;
 
 /// The exit code of a start that failed for a reason without a code of its own.
@@ -34,6 +34,7 @@ const EXIT_OTHER: u8 = 1;
 
 fn main() -> ExitCode {
     let Err(code) = serve();
+    wait_for_passwords();
     ExitCode::from(code)
 }
 
@@ -48,7 +49,8 @@ fn serve() -> Result<Infallible, u8> {
     kexat_sys::forbid_core_dumps().map_err(|_| EXIT_OTHER)?;
     abort_on_panic();
     let folder = folder(env::var_os("HOME"))?;
-    // The lock has to last as long as the process, so it stays in this function.
+    // The lock has to outlive the open vault, so it stays in this function. It ends before the process
+    // does: while `main` still waits for passwords, another `kexatd` can start.
     let (listener, _lock) = run_folder::open(&folder)?;
     let (jobs, inbox) = sync_channel(MOST_JOBS);
     thread::Builder::new()

@@ -275,8 +275,9 @@ mod tests {
         }
     }
 
-    /// The memory cannot be read after a drop, so this reads it at the moment when the drop gives it
-    /// back: every byte is 0 by then.
+    /// This calls `wipe_then` itself and reads the memory at the moment when it would go back: every
+    /// byte is 0 by then. It sees no drop, after which the memory can no longer be read. That `drop`
+    /// calls `wipe_then` is known only from reading the code.
     #[test]
     fn the_memory_is_wiped_before_it_goes_back() {
         for len in [1, 32, MAX_LEN] {

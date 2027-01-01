@@ -1,17 +1,21 @@
-//! The hello and setup, each with its reply (ADR 0060 sections 2 and 3, and its amendment of
-//! 2026-12-31 for 0.0.1). Any other kind of message is refused like an unknown one.
+//! The hello, setup and the saving of a login, each with its reply (ADR 0060 sections 2 and 3, and its
+//! amendments for 0.0.1). Any other kind of message is refused like an unknown one.
 
 use std::io::{self, Read, Write};
+use std::ops::RangeInclusive;
 
 use crate::BUILD;
 use crate::frame::{
     CLIENT_OUTDATED, CODE, Fields, FrameError, INVALID_REQUEST, Kind, REFUSAL, Rule, write_frame,
+    write_frame_with_secret,
 };
 
 const HELLO: Kind = Kind(0x0001, 0..=256);
 const HELLO_REPLY: Kind = Kind(0x8001, 0..=2_048);
 const SETUP: Kind = Kind(0x0060, 0..=0);
 const SETUP_REPLY: Kind = Kind(0x8060, 0..=4_096);
+const CREATE_SECRET: Kind = Kind(0x0013, 0..=262_144);
+const CREATE_SECRET_REPLY: Kind = Kind(0x8013, 0..=131_072);
 
 /// The operation id of the hello, the first frame of a connection. Each later one is one higher.
 const HELLO_OP_ID: u64 = 1;
@@ -31,6 +35,19 @@ const COPY2_STALE: u16 = 0x000B;
 /// The tags of the hello. Its reply carries the build too.
 const HELLO_BUILD: u16 = 0x0010;
 const CLIENT_KIND: u16 = 0x0011;
+/// The tags of the request to save a login. The password has the highest one, so the frame rules on every
+/// other field have been checked before it is read (ADR 0060, amendment of 2026-12-31, point 2).
+const NAME: u16 = 0x0010;
+const USERNAME: u16 = 0x0011;
+const PASSWORD: u16 = 0x0015;
+/// The tag of the one own field of its reply.
+const ITEM_ID: u16 = 0x0010;
+
+/// The number of bytes that a name and a username can have (the same point).
+const NAME_LENGTHS: RangeInclusive<usize> = 1..=256;
+const USERNAME_LENGTHS: RangeInclusive<usize> = 0..=256;
+/// The number of bytes of the longest password (the same point). The shortest has one.
+pub const LONGEST_PASSWORD: usize = 1_024;
 
 /// The states of the vault that 0.0.1 has (ADR 0060, amendment of 2026-12-31, point 4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,6 +158,84 @@ const fn go_together(outcome: Result<(), SetupError>, state: VaultState) -> bool
     )
 }
 
+/// Why `kexatd` did not save a login, or does not know whether it did. The connection stays open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CreateError {
+    /// The name or the username is a text that cannot be saved.
+    InvalidRequest,
+    /// No vault is open. The state beside this error says whether there is one.
+    VaultLocked,
+    /// The vault failed, and nobody knows whether the login was saved.
+    StorageError,
+    /// A saved login has this name and this username already.
+    LoginExists,
+}
+
+impl CreateError {
+    /// The number of the code (ADR 0060 section 2 and its amendments).
+    const fn number(self) -> u16 {
+        match self {
+            Self::InvalidRequest => 2,
+            Self::VaultLocked => 3,
+            Self::StorageError => 17,
+            Self::LoginExists => 29,
+        }
+    }
+
+    /// The outcome with this code, or `None` for a code that this call does not give.
+    const fn outcome(code: u16) -> Option<Result<(), Self>> {
+        match code {
+            0 => Some(Ok(())),
+            2 => Some(Err(Self::InvalidRequest)),
+            3 => Some(Err(Self::VaultLocked)),
+            17 => Some(Err(Self::StorageError)),
+            29 => Some(Err(Self::LoginExists)),
+            _ => None,
+        }
+    }
+}
+
+/// Whether the reply to the request to save a login can have `answer` beside `state`, the state after the
+/// call (ADR 0060 section 1, step 7). Only an open vault saves, or looks at the text and at the other
+/// logins. After a failure of the vault each state is possible, none included: its folder can be gone.
+const fn answer_fits(answer: Result<[u8; 16], CreateError>, state: VaultState) -> bool {
+    matches!(
+        (answer, state),
+        (
+            Ok(_) | Err(CreateError::InvalidRequest | CreateError::LoginExists),
+            VaultState::Unlocked
+        ) | (
+            Err(CreateError::VaultLocked),
+            VaultState::Uninitialized | VaultState::Degraded(_)
+        ) | (Err(CreateError::StorageError), _)
+    )
+}
+
+/// A request that follows the hello.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Request {
+    /// To set up a vault.
+    Setup,
+    /// To save a login.
+    CreateSecret(NewLogin),
+}
+
+/// The login of a request to save one. Its password is in the buffer that the caller of [`read_request`]
+/// has lent.
+///
+/// The name and the username are bytes as they came, with a length that is allowed. Whether they are
+/// UTF-8 without control characters is for `kexatd` to check, which answers with
+/// [`CreateError::InvalidRequest`] if not (ADR 0060, amendment of 2026-12-31, point 2).
+#[derive(Debug, PartialEq, Eq)]
+pub struct NewLogin {
+    /// The name, 1 to 256 bytes.
+    pub name: Vec<u8>,
+    /// The username, up to 256 bytes.
+    pub username: Vec<u8>,
+    /// The number of bytes of the password, which are the first ones of the buffer.
+    pub password_length: usize,
+}
+
 /// Why there is no reply to a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReplyError {
@@ -230,14 +325,56 @@ pub fn write_setup(writer: &mut impl Write, op_id: u64) -> io::Result<()> {
     write_frame(writer, SETUP.0, op_id, [].into_iter())
 }
 
-/// Reads the request to set up a vault, which has no field and has to have the id `op_id`.
+/// Writes the request to save a login. `op_id` is one more than that of the request before it. The
+/// password goes to `writer` straight from `password`, in a call of its own, and is copied nowhere here.
 ///
 /// # Errors
 ///
-/// The first rule that the frame breaks. The caller answers as after [`read_hello`].
-pub fn read_setup(reader: &mut impl Read, op_id: u64) -> Result<(), FrameError> {
-    let (_, fields) = Fields::open(reader, &[SETUP], op_id)?;
-    fields.finish()
+/// [`io::ErrorKind::InvalidInput`] with nothing written for a name, a username or a password with a length
+/// that [`read_request`] would refuse. Else the error of `writer`.
+pub fn write_create_secret(
+    writer: &mut impl Write,
+    op_id: u64,
+    name: &str,
+    username: &str,
+    password: &[u8],
+) -> io::Result<()> {
+    if !(NAME_LENGTHS.contains(&name.len())
+        && USERNAME_LENGTHS.contains(&username.len())
+        && (1..=LONGEST_PASSWORD).contains(&password.len()))
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let fields = [(NAME, name.as_bytes()), (USERNAME, username.as_bytes())].into_iter();
+    write_frame_with_secret(writer, CREATE_SECRET.0, op_id, fields, PASSWORD, password)
+}
+
+/// Reads a request after the hello, which has to have the id `op_id`: one to set up a vault, which has no
+/// field, or one to save a login. The password of a login is read straight into the start of `password`,
+/// and every length is checked before its value is read.
+///
+/// # Errors
+///
+/// The first rule that the frame breaks. The caller answers as after [`read_hello`]. The password, or a part
+/// of it, can be in `password` then too, so the caller has to lend memory that is wiped when it is dropped,
+/// and to drop it after an error.
+pub fn read_request(
+    reader: &mut impl Read,
+    op_id: u64,
+    password: &mut [u8; LONGEST_PASSWORD],
+) -> Result<Request, FrameError> {
+    let (number, mut fields) = Fields::open(reader, &[SETUP, CREATE_SECRET], op_id)?;
+    let request = if number == SETUP.0 {
+        Request::Setup
+    } else {
+        Request::CreateSecret(NewLogin {
+            name: fields.bytes(NAME, NAME_LENGTHS)?,
+            username: fields.bytes(USERNAME, USERNAME_LENGTHS)?,
+            password_length: fields.secret(PASSWORD, password)?,
+        })
+    };
+    fields.finish()?;
+    Ok(request)
 }
 
 /// Writes the reply to setup. `state` is the state of the vault after it: open after `Ok` and
@@ -279,6 +416,61 @@ pub fn read_setup_reply(
         .ok_or(fields.invalid(Rule::Value))?;
     fields.finish()?;
     Ok((outcome, state))
+}
+
+/// Writes the reply to the request to save a login. `answer` is the item id of the login that was saved,
+/// and `state` is the state of the vault after the call: open after `Ok`, [`CreateError::InvalidRequest`]
+/// and [`CreateError::LoginExists`], none or degraded with [`CreateError::VaultLocked`], and any with
+/// [`CreateError::StorageError`].
+///
+/// # Errors
+///
+/// [`io::ErrorKind::InvalidInput`] with nothing written for an `answer` with another state, which
+/// [`read_create_secret_reply`] would refuse. Else the error of `writer`.
+pub fn write_create_secret_reply(
+    writer: &mut impl Write,
+    op_id: u64,
+    state: VaultState,
+    answer: Result<[u8; 16], CreateError>,
+) -> io::Result<()> {
+    if !answer_fits(answer, state) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let code = answer.map_or_else(CreateError::number, |_| 0);
+    let id = answer.ok();
+    let own: Option<(u16, &[u8])> = id.as_ref().map(|id| (ITEM_ID, id.as_slice()));
+    write_reply(
+        writer,
+        CREATE_SECRET_REPLY.0,
+        op_id,
+        code,
+        state,
+        own.as_slice(),
+    )
+}
+
+/// Reads the reply to the request with the id `op_id` to save a login. Returns the item id of the login or
+/// the reason why there is none, with the state of the vault after the call.
+///
+/// # Errors
+///
+/// Those of [`read_hello_reply`]. An answer beside a state that [`write_create_secret_reply`] does not allow
+/// with it breaks [`Rule::Value`].
+pub fn read_create_secret_reply(
+    reader: &mut impl Read,
+    op_id: u64,
+) -> Result<(Result<[u8; 16], CreateError>, VaultState), ReplyError> {
+    let mut fields = open_reply(reader, CREATE_SECRET_REPLY, op_id)?;
+    let (outcome, state) = common_fields(&mut fields, CreateError::outcome)?;
+    let answer = match outcome {
+        Ok(()) => Ok(fields.field(ITEM_ID, Some)?),
+        Err(error) => Err(error),
+    };
+    let state = state
+        .filter(|state| answer_fits(answer, *state))
+        .ok_or(fields.invalid(Rule::Value))?;
+    fields.finish()?;
+    Ok((answer, state))
 }
 
 /// Writes a reply: the code, the eight fields of every reply, then `own`, the fields of its kind. It

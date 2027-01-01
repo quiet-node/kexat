@@ -319,7 +319,8 @@ fn every_seal_has_its_own_nonce() {
     }
 }
 
-/// A failed random source ends the seal before it touches the buffer.
+/// A failed random source ends the seal before the plaintext changes. The format byte is cleared
+/// earlier, and here it is zero from the start.
 #[test]
 fn nothing_is_sealed_without_random_bytes() {
     let (key, place) = own();
@@ -347,10 +348,37 @@ fn a_plaintext_never_stands_behind_a_format_byte() {
     plaintext_part(&mut lent).unwrap();
     assert_eq!(lent[0], 0, "lent for a new plaintext");
 
+    // A byte of no format, as in a buffer that the caller filled without `plaintext_part`.
+    let mut foreign = buffer_with(b"made up");
+    foreign[0] = 1;
     let no_random_bytes = |_: &mut [u8]| Err(RandomError::System);
-    let result = seal_with_nonce(&key, &place, &mut stored, no_random_bytes);
+    let result = seal_with_nonce(&key, &place, &mut foreign, no_random_bytes);
     assert_eq!(result, Err(SealError::Random));
-    assert_eq!(stored[0], 0, "not sealed again");
+    assert_eq!(foreign[0], 0, "not sealed");
+}
+
+/// A second seal would put a new nonce and tag over those that the value needs, and nobody could open
+/// it again. So it is refused, with the key and place of the first seal and with others, and the
+/// stored form stays as it was.
+#[test]
+fn a_sealed_buffer_is_not_sealed_again() {
+    let (key, own_place) = own();
+    let (_, other_place) = place([[1; 16], [4; 16], [5; 16]]).unwrap();
+    let mut stored = buffer_with(b"made up");
+    seal_value(&key, &own_place, &mut stored).unwrap();
+    let before = stored.clone();
+    for place in [&own_place, &other_place] {
+        let result = seal_value(&key, place, &mut stored);
+        assert_eq!(result, Err(SealError::AlreadySealed));
+        assert!(stored == before, "the stored form has changed");
+    }
+    let opened = open_value(&key, &own_place, &mut stored).unwrap();
+    assert!(opened.expose() == b"made up");
+
+    // The opened buffer holds a plaintext again, so it can be sealed for another place.
+    seal_value(&key, &other_place, &mut stored).unwrap();
+    let opened = open_value(&key, &other_place, &mut stored).unwrap();
+    assert!(opened.expose() == b"made up");
 }
 
 /// A stored form opens only unchanged, with its own key and in its own place.

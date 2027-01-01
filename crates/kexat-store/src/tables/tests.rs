@@ -257,11 +257,13 @@ fn a_new_database_holds_exactly_the_objects_of_the_schema() {
     let store = place.create();
     let all = "SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY rowid";
     let found: Vec<[Value; 4]> = store.database.read(|db| rows(db, all)).unwrap();
-    assert_eq!(found, [expected_schema()]);
-    let columns = store
-        .database
-        .read(|db| Ok(db.prepare("SELECT * FROM vault")?.column_count()));
-    assert!(columns.unwrap() <= 12);
+    assert_eq!(found, expected_schema());
+    for table in ["SELECT * FROM vault", "SELECT * FROM login"] {
+        let columns = store
+            .database
+            .read(|db| Ok(db.prepare(table)?.column_count()));
+        assert!(columns.unwrap() <= 12, "{table}");
+    }
 }
 
 /// Open the file so that SQL can write rows and a schema that Kexat never writes.
@@ -292,6 +294,13 @@ fn another_schema_is_damage() {
         "ALTER TABLE vault ADD COLUMN extra INTEGER",
         "DROP TABLE vault",
         "DROP TABLE vault; CREATE TABLE vault (schema_version); INSERT INTO vault VALUES (2)",
+        "CREATE VIEW extra AS SELECT sealed FROM login",
+        "CREATE INDEX extra ON login (version_id)",
+        "CREATE TRIGGER extra AFTER INSERT ON login BEGIN DELETE FROM login; END",
+        "ALTER TABLE login ADD COLUMN extra INTEGER",
+        "DROP TABLE login",
+        "DROP TABLE login; CREATE TABLE login (item_id, version_id, sealed)",
+        "ALTER TABLE login RENAME TO other",
     ] {
         let place = Place::new();
         let mut store = place.create();
@@ -327,13 +336,16 @@ fn each_column_of_the_schema_is_compared() {
         // A text that is not UTF-8.
         "sql = replace(sql, 'TABLE', 'TABLE /*' || CAST(x'ff' AS TEXT) || '*/')",
     ] {
-        let sql = format!("UPDATE sqlite_schema SET {change} WHERE name = 'vault'");
-        let refused = Store::open(open_changed(&sql).unwrap()).err();
-        assert_eq!(refused, Some(StoreError::Damaged), "{change}");
+        for table in ["vault", "login"] {
+            let change = change.replace("VAULT", &table.to_uppercase());
+            let sql = format!("UPDATE sqlite_schema SET {change} WHERE name = '{table}'");
+            let refused = Store::open(open_changed(&sql).unwrap()).err();
+            assert_eq!(refused, Some(StoreError::Damaged), "{table}, {change}");
+        }
     }
 }
 
-/// The file brings an index on `sqlite_schema` with exactly the expected row. A plain read of the
+/// The file brings an index on `sqlite_schema` with exactly the expected rows. A plain read of the
 /// four columns uses it and shows no sign of the view (ADR 0013, amendment of 2026-12-30, point 5).
 #[test]
 fn an_index_of_the_file_cannot_hide_an_object() {
@@ -350,7 +362,10 @@ fn an_index_of_the_file_cannot_hide_an_object() {
     .unwrap();
     let plain = format!("SELECT {columns} FROM main.sqlite_schema");
     let shown: Vec<[Value; 4]> = database.read(|db| rows(db, &plain)).unwrap();
-    assert_eq!(shown, [expected_schema()]);
+    // The index has the rows in the order of their names.
+    let mut expected = expected_schema();
+    expected.reverse();
+    assert_eq!(shown, expected);
     assert_eq!(Store::open(database).err(), Some(StoreError::Damaged));
 }
 

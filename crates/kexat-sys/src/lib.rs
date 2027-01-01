@@ -6,6 +6,7 @@
 
 mod clock;
 mod core_dump;
+mod hidden_input;
 #[cfg(feature = "sqlite-test-allocator")]
 pub mod kexat_sqlite_test_allocator;
 mod peer;
@@ -16,6 +17,7 @@ mod sqlite;
 
 pub use clock::monotonic_now;
 pub use core_dump::forbid_core_dumps;
+pub use hidden_input::{HiddenError, LONGEST_HIDDEN, read_hidden};
 pub use peer::{PeerRefused, check_peer};
 pub use private_file::{NotPrivate, PrivateKind, belongs_to_me, check_private, open_private};
 pub use secret::{SecretBuf, SecretBufError};

@@ -4,9 +4,11 @@
 
 mod database;
 mod folder;
+mod login;
 mod tables;
 
-pub use folder::{OpenVault, create, open};
+pub use folder::{DATABASE, KEY_FILE, OpenVault, create, open};
+pub use kexat_types::ItemId;
 pub use tables::{Store, VaultRow};
 
 /// Why the store refused. No variant holds a path, an SQL text or a byte of a file. The numbers of
@@ -15,6 +17,8 @@ pub use tables::{Store, VaultRow};
 pub enum StoreError {
     /// The name of the vault is taken, by a vault or by anything else.
     Exists,
+    /// A saved login has this name and this username, both byte for byte. Nothing was saved.
+    LoginExists,
     /// Nothing has the name of the vault.
     NotFound,
     /// The vault folder, the database or a file of SQLite beside it has another owner, kind, mode

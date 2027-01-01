@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. The fields of the fixed lines rest on the Proposed amendments pending PRD OQ-149, OQ-165 and OQ-169. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent (PRD OQ-175, open). Amended 2026-12-31 (see Amendment, sections 1 to 3 for Kexat 0.0.1; accepted by the CTO session, PRD PD-112, PD-186): these sections hold for 0.0.1 only, with new calls for the terminal; for 0.1 the ADR stays Proposed. Amended 2027-01-01 (see Amendment, the fuzz target of the decoder; accepted by the maintainers): the fuzz target may follow the code of the decoder, and is due before the first real secret. Amended 2027-01-01 (see Amendment, the code for a second setup; accepted by the CTO session, PRD PD-112, PD-144): in 0.0.1 setup answers code 2 when a vault is open. Amended 2027-01-01 (see Amendment, the first two programs; Proposed until the CTO session's approval comment, PRD PD-112): what state reason 4 and code 17 mean in 0.0.x, which state may stand beside which code, no reason leads to deleting a vault, and `stop` comes later.
+Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. The fields of the fixed lines rest on the Proposed amendments pending PRD OQ-149, OQ-165 and OQ-169. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent (PRD OQ-175, open). Amended 2026-12-31 (see Amendment, sections 1 to 3 for Kexat 0.0.1; accepted by the CTO session, PRD PD-112, PD-186): these sections hold for 0.0.1 only, with new calls for the terminal; for 0.1 the ADR stays Proposed. Amended 2027-01-01 (see Amendment, the fuzz target of the decoder; accepted by the maintainers): the fuzz target may follow the code of the decoder, and is due before the first real secret. Amended 2027-01-01 (see Amendment, the code for a second setup; accepted by the CTO session, PRD PD-112, PD-144): in 0.0.1 setup answers code 2 when a vault is open. Amended 2027-01-01 (see Amendment, the first two programs; Proposed until the CTO session's approval comment, PRD PD-112): what state reason 4 and code 17 mean in 0.0.x, which state may stand beside which code, no reason leads to deleting a vault, and `stop` comes later. Amended 2027-01-01 (see Amendment, the answers to `create_secret` in 0.0.x; Proposed until the CTO session's approval comment, PRD PD-112): code 29 for a login that exists already, code 28 not used in 0.0.x, which state may stand beside which code, and what `kexat` says when nobody knows whether the login was saved.
 
 ## Date
 
@@ -450,3 +450,52 @@ The decoder is on the test-first list of TESTING_STRATEGY section 1. Before the 
 **Evidence.** Read on 2027-01-01 in the source of macOS and not shown by a run: `accept` gives `ECONNABORTED` only for the state of the listening socket itself, never because a peer has gone (XNU, commit f6217f891ac0, `bsd/kern/uipc_syscalls.c`, `accept_nocancel`). So a second try would not help.
 
 **Revisit conditions.** `stop` is built.
+
+## Amendment (2027-01-01): the answers to `create_secret` in 0.0.x
+
+**Status of this amendment: Proposed** until the CTO session accepts it under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. It completes the amendments of 2026-12-31 and of 2027-01-01 on the first two programs, replaces one sentence of the former (point 6), and holds for 0.0.x only. It takes effect with the merge of the command `kexat add`.
+
+**Context.** `create_secret` (kind 0x0013) is the first call that carries a secret. The fields of its first step are settled since 2026-12-31. Open were the answer for a login that exists already, the states that may stand beside each answer, and what `kexat` may say when nobody can tell whether the login was saved.
+
+**Options considered.**
+
+- For a login that exists: `invalid_request` (2), or a code of its own. Chosen is the new code, because the owner can do something else about it than about a wrong entry, and because a command repeated with the same password then does no harm (point 5).
+- For missing random bytes: `random_error` (28), or `storage_error` (17), which setup uses for them already. Chosen is 17, because `kexat-store` reports both causes as one error, and because "not known" is never wrong there, only less exact.
+
+**Decision.**
+
+1. **Code 29, `login_exists`.** It is the next free number. A login with the same name and the same username is in the vault (ADR 0059, amendment of 2027-01-01 on saved logins, point 1). Nothing was saved, and the saved login was not changed. The code says nothing about the password: the saved one can be another than the one in the request.
+2. **No open vault.** `create_secret` answers `vault_locked` (3) in state 1 too, when no vault exists. By section 3 the request is decoded first and then refused with this code, so a name that `kexatd` would refuse gets code 3 as well while no vault is open.
+3. **Codes and states of the reply.** The reply carries the state after the call, and only these pairs exist. `kexatd` sends no other pair, and `kexat` refuses any other one as an invalid value (section 1, step 7).
+
+   | Code | State beside it |
+   |---|---|
+   | 0, saved | 6 |
+   | 2, `invalid_request`: `kexatd` refuses the name or the username | 6 |
+   | 3, `vault_locked` | 1 or 2 |
+   | 17, `storage_error` | 6, 2 or 1 |
+   | 29, `login_exists` | 6 |
+
+   An error that shows a damaged vault gets code 3 with state 2 and not code 17: that save did not take place.
+4. **Code 17.** Here it means that nobody knows whether the login was saved. `kexatd` answers it in two cases. In the first, the store reports a storage error, which can come from the commit itself. In the second, the vault is no longer in its place, because somebody has deleted, moved or replaced its folder, its key file or its database while it was open. SQLite goes on writing into the file that it has open, and the key is in memory, so a commit alone does not show that the next start finds the login and can open it. So `kexatd` notes the device and the number of all three before it opens the vault, and the time of the last write to the key file, because it does not keep that file open. It compares them before the save and again after it, and answers code 0 only when both looks find the same. When the first look finds something else, nothing is written. A link in the place of the folder or of a file counts as itself and not as what it leads to. Not noticed here is a database that somebody overwrites in place, under the same number; that shows only if SQLCipher finds a page that does not pass its check. `kexatd` does not look at the write-ahead log `vault.db-wal` either (see Consequences). In both cases it then opens the folder again, and the state beside the code is what it finds: 6, 2, or 1 when nothing has the name of the vault.
+5. **A lost answer.** When the request may have been sent and no valid answer comes back, `kexat` does not know more than with code 17 and says so. It makes no second try by itself. The owner can repeat the command without harm, but only with the same password: a login that was saved after all gives code 29, and nothing is written over. Somebody who makes a new password for each try, a script for example, can end with a wrong one. The first try was saved, the second gives code 29 and exit code 3, and the vault holds the first password, not the last one. This is more exact than `vault_unavailable` in "The client's side" of section 1, which says nothing about the save. A refusal frame means that nothing was saved, but `kexat` gives the same message for it: it only comes when one of the two programs breaks the format, and "not known" is then the careful answer.
+6. **Code 28 is not used.** The sentence of the amendment of 2026-12-31 by which `create_secret` answers `random_error` does not hold in 0.0.x. Missing random bytes give code 17, as in setup. For 0.1 the code stays as it is.
+7. **Exit codes of `kexat add`.**
+
+   | Exit code | Meaning |
+   |---|---|
+   | 0 | Saved |
+   | 1 | Nothing was saved, for a reason without a code of its own here |
+   | 2 | The command was wrong, it has to ask and there is no terminal, or `--password-stdin` was given and the standard input is a terminal, which would show the password; nothing was saved |
+   | 3 | The login exists already, perhaps with another password (point 5); nothing was saved |
+   | 4 | Not known whether the login was saved (points 4 and 5) |
+
+   `kexat setup` keeps its own. The exit codes of SA 4.12 belong to 0.1.
+
+**Security implications.** Code 29 tells whoever may connect that a login with this name and username is saved. In 0.0.x every program of the owner's account may connect, there are no guard levels and no record that has to stay unnoticed, and the vault holds made-up secrets only. 0.1 settles on its own what a create may reveal (PRD PD-10). No limit and no check is loosened, and no security claim is added.
+
+**Consequences.** After code 17 the owner may have to repeat a command that had already worked. When the vault is deleted right after the second look of point 4, the owner has been told that the login is saved, and it is gone with the vault.
+
+A login that was answered with code 0 can also be lost without the vault. Three things have to come together. First, somebody deletes `vault.db-wal` while the vault is open; SQLite goes on writing into the deleted file. Second, the emptying of the log right after the commit ends before all pages of the login are in the database file, because another process has been reading an older state of the database for longer than the 200 ms that SQLite waits, or because the disk is full or fails. The store ignores this error, since the login is normally still in the log. Third, no later save empties the log before `kexatd` ends or closes the vault, which moves nothing. The next open then does not find the login. When the emptying works, the deleted log does no harm, because SQLite still has it open and copies from it. This is a stated limit of 0.0.x, and no code deals with it.
+
+**Revisit conditions.** A list command can show what is saved; a second program than `kexat` sends the request; `kexat-store` reports missing random bytes as an error of their own.

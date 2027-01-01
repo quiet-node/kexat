@@ -50,15 +50,18 @@ const FIXED: [(&str, &str); 9] = [
     ("PRAGMA cipher_hmac_pgno", "le"),
 ];
 
-/// A copy of the file in a folder of its own, because an open turns the write-ahead log on.
+/// A copy of the file in a folder of its own, because two of the tests change a byte of it.
 fn copy(test: &str) -> Place {
     let place = Place::new(test);
     fs::write(place.file(), FILE).unwrap();
     place
 }
 
-fn open(place: &Place) -> Result<Database, StoreError> {
-    Database::open(&place.file(), &secret(&KEY))
+/// The other build left the file in rollback mode, for which [`Database::open`] refuses it whatever the
+/// key and the pages are. So this takes the step of that function that gives the key and reads the
+/// first page.
+fn connect(place: &Place, key: &[u8; KEY_LENGTH]) -> Result<Database, StoreError> {
+    Database::connect(&place.file(), &secret(key))
 }
 
 /// Reads the table and keeps each row in `seen` as it comes, so that a row before an error is noticed.
@@ -76,7 +79,7 @@ fn read_rows(database: &Database, seen: &mut Vec<(i64, String)>) -> Result<(), S
 #[test]
 fn a_file_of_another_build_is_read() {
     let place = copy("other-build");
-    let database = open(&place).unwrap();
+    let database = connect(&place, &KEY).unwrap();
     for (ask, answer) in FIXED {
         let holds = database.read(|db| answers(db, ask, answer));
         assert_eq!(holds, Ok(true), "{ask}");
@@ -91,8 +94,7 @@ fn a_file_of_another_build_is_refused_with_a_wrong_key() {
     let mut key = KEY;
     key[0] ^= 1;
     let place = copy("other-build-key");
-    let result = Database::open(&place.file(), &secret(&key));
-    assert_eq!(result.err(), Some(StoreError::Damaged));
+    assert_eq!(connect(&place, &key).err(), Some(StoreError::Damaged));
 }
 
 /// The root of the table is the second of two pages, so that page holds the whole table: it is a leaf and
@@ -102,8 +104,8 @@ fn a_changed_byte_in_a_page_with_rows_gives_no_row() {
     for (part, position) in [("row", ROW), ("vector", VECTOR), ("code", CODE)] {
         let place = copy(&format!("other-build-{part}"));
         place.change_byte(position);
-        // The open reads the first page only, and the read below is the first one of the second page.
-        let database = open(&place).unwrap();
+        // `connect` reads the first page only, and the read below is the first one of the second page.
+        let database = connect(&place, &KEY).unwrap();
         let root = database.read(|db| {
             answers(
                 db,
@@ -124,5 +126,5 @@ fn a_changed_byte_in_a_page_with_rows_gives_no_row() {
 fn a_changed_salt_is_refused() {
     let place = copy("other-build-salt");
     place.change_byte(0);
-    assert_eq!(open(&place).err(), Some(StoreError::Damaged));
+    assert_eq!(connect(&place, &KEY).err(), Some(StoreError::Damaged));
 }
