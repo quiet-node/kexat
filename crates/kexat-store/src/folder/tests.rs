@@ -579,7 +579,9 @@ fn a_missing_or_short_database_is_refused_and_keeps_its_log() {
     let pages = fs::read(&log).unwrap();
     assert!(
         pages[32..]
-            .chunks_exact(4120)
+            .as_chunks::<4120>()
+            .0
+            .iter()
             .any(|page| page[..4] == [0, 0, 0, 1])
     );
 
