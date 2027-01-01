@@ -169,6 +169,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kexat-sys"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "zeroize",
+]
+
+[[package]]
 name = "kexat-types"
 version = "0.1.0"
 
