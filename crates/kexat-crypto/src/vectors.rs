@@ -192,8 +192,7 @@ fn buffer_with(plaintext: &[u8]) -> Vec<u8> {
     buffer
 }
 
-/// Seals with the inputs of a case, compares the stored form with the sealed bytes and opens it. The
-/// opened buffer is no stored form any more.
+/// Seals with the inputs of a case, compares the stored form with the sealed bytes and opens it.
 fn check_seal(case: &str, key: &str, nonce: &str, associated_data: &str, plaintext: &[u8]) {
     let (bytes, (vault_id, place)) = (&array(key), place_in(&unhex(associated_data)));
     let key = ValueKey { vault_id, bytes };
@@ -210,7 +209,6 @@ fn check_seal(case: &str, key: &str, nonce: &str, associated_data: &str, plainte
     assert!(same, "{case}");
     let opened = open_value(&key, &place, &mut stored).unwrap();
     assert!(opened.expose() == plaintext, "{case}");
-    assert_eq!(stored[0], 0, "{case}");
 }
 
 /// Every line of the file is compared.
@@ -330,6 +328,29 @@ fn nothing_is_sealed_without_random_bytes() {
     let result = seal_with_nonce(&key, &place, &mut buffer, no_random_bytes);
     assert_eq!(result, Err(SealError::Random));
     assert!(buffer == buffer_with(b"made up"), "the buffer has changed");
+}
+
+/// A buffer that held a stored form loses its format byte as soon as a plaintext can stand in it, so
+/// a caller that stores it by mistake stores nothing that passes for sealed.
+#[test]
+fn a_plaintext_never_stands_behind_a_format_byte() {
+    let (key, place) = own();
+    let mut stored = buffer_with(b"made up");
+    seal_value(&key, &place, &mut stored).unwrap();
+    assert_eq!(stored[0], 2);
+
+    let mut opened = stored.clone();
+    open_value(&key, &place, &mut opened).unwrap();
+    assert_eq!(opened[0], 0, "opened");
+
+    let mut lent = stored.clone();
+    plaintext_part(&mut lent).unwrap();
+    assert_eq!(lent[0], 0, "lent for a new plaintext");
+
+    let no_random_bytes = |_: &mut [u8]| Err(RandomError::System);
+    let result = seal_with_nonce(&key, &place, &mut stored, no_random_bytes);
+    assert_eq!(result, Err(SealError::Random));
+    assert_eq!(stored[0], 0, "not sealed again");
 }
 
 /// A stored form opens only unchanged, with its own key and in its own place.
