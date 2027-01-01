@@ -327,7 +327,7 @@ class Allowlist(unittest.TestCase):
         kinds = ("dependencies", "dev-dependencies", "build-dependencies", "target.x.dev_dependencies", "target.x.build_dependencies", "target.'cfg(unix)'.dependencies")
         for kind in kinds:
             named = kind.split(".")[-1].replace("_", "-")
-            for entry in (f"kexat-sys = {{ {on} }}", f's = {{ package = "kexat-sys", {on} }}', 'kexat-sys = { workspace = true, features = ["sqlite"] }', 's = { workspace = true, features = ["rusqlite"] }'):
+            for entry in (f"kexat-sys = {{ {on} }}", f's = {{ package = "kexat-sys", {on} }}', 'kexat-sys = { workspace = true, features = ["sqlite"] }', 's = { workspace = true, features = ["sqlite"] }'):
                 # The fixture has an empty table of dependencies at its end, so each entry goes into one for another target.
                 table = "target.y.dependencies" if kind == "dependencies" else kind
                 with self.subTest(table=table, entry=entry):
@@ -341,10 +341,25 @@ class Allowlist(unittest.TestCase):
         for key in ("kexat-sys = {", 's = { package = "kexat-sys",'):
             text = f'[workspace.dependencies]\n{key} path = "crates/kexat-sys", features = ["sqlite"] }}\n'
             self.red(f"{top}: it may turn on no feature of kexat-sys under workspace.dependencies", self.with_members(sys_crate | {top: text}))
+        # What reaches a release of the core brings SQLCipher and nothing else of `kexat-sys`. Its tests may turn on more.
+        for kind in kinds:
+            for feature in ("sqlite-start-seam", "other", "rusqlite"):
+                for entry in (f'kexat-sys = {{ path = "../kexat-sys", features = ["sqlite", "{feature}"] }}', f's = {{ package = "kexat-sys", path = "../kexat-sys", features = ["{feature}"] }}', f'kexat-sys = {{ workspace = true, features = ["{feature}"] }}', f's = {{ workspace = true, features = ["{feature}"] }}'):
+                    with self.subTest(kind=kind, entry=entry):
+                        table, text = kind.split(".")[-1].replace("_", "-"), f"[{kind}]\n{entry}\n"
+                        changes = self.with_members(sys_crate | {top: shared, store: text})
+                        if table == "dev-dependencies":
+                            self.assertEqual(self.problems(changes), [])
+                        else:
+                            self.red(f"{store}: it may turn on only the feature sqlite of kexat-sys under {table}", changes)
+        for items in ('"dep:rusqlite", "sqlite-start-seam"', '"sqlite-start-seam"', '"dep:rusqlite", "dep:libc"'):
+            with self.subTest(items=items):
+                text = f'[dependencies]\nrusqlite = {{ version = "=0.44.0", optional = true }}\n[features]\nsqlite-start-seam = []\nsqlite = [{items}]\n'
+                self.red("crates/kexat-sys/Cargo.toml: its feature sqlite may turn on only dep:rusqlite", self.with_members({"crates/kexat-sys/Cargo.toml": text}))
         plain = "[target.y.dependencies]\nkexat-sys = { path = '../kexat-sys', optional = true }\ns.workspace = true\n[features]\n"
-        for name in (store, other):
+        for name in (store, other):  # A feature of its own passes none on.
             self.assertEqual(self.problems(self.with_members(sys_crate | {top: shared, name: plain + 'a = ["dep:kexat-sys"]\n'})), [])
-            for item in ("kexat-sys/sqlite", "kexat-sys?/sqlite", "s/sqlite", "s?/rusqlite"):
+            for item in ("kexat-sys/sqlite", "kexat-sys?/sqlite", "s/sqlite", "s?/rusqlite", "kexat-sys/sqlite-start-seam", "s?/sqlite-start-seam"):
                 for feature in ("default", "a"):
                     with self.subTest(name=name, item=item, feature=feature):
                         self.red(f"{name}: its feature {feature} may turn on no feature of kexat-sys", self.with_members(sys_crate | {top: shared, name: f'{plain}{feature} = ["{item}"]\n'}))

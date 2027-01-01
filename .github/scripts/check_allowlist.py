@@ -201,21 +201,26 @@ def package_named(key, value, shared, name):
 
 
 def check_sqlcipher(root, name):
-    """Yield a line for each thing in a manifest that could bring SQLCipher into another program than the core (ADR 0013, amendment "a failed first start of SQLCipher is final", point 4). `kexat-sys` holds `rusqlite` as an optional dependency and has no default feature, and only the dependency entries of `kexat-store` turn on a feature of `kexat-sys`. The rules take every feature of `kexat-sys` alike, so none has to follow how one feature turns on another."""
+    """Yield a line for each way in which a manifest brings in the SQLCipher of `kexat-sys` outside `kexat-store`, or a test feature of `kexat-sys` into a release (ADR 0013, amendment "a failed first start of SQLCipher is final", points 4 and 5). `kexat-sys` holds `rusqlite` as an optional dependency, has no default feature, and its feature `sqlite` turns on that dependency alone. Only the dependency entries of `kexat-store` turn on a feature of `kexat-sys`: `sqlite`, and any other for its tests only. No feature of another package passes one on. Not checked here: which program depends on `kexat-store` and so holds SQLCipher. That needs the dependency graph of each program and comes with the programs."""
     manifest, folder = toml(root, name), os.path.dirname(name)
     top = "fuzz/Cargo.toml" if folder == "fuzz" else "Cargo.toml"
     shared = part(part(toml(root, top), "workspace", dict, top), "dependencies", dict, top)
     features, keys = part(manifest, "features", dict, name), set()
     if folder == "crates/kexat-sys" and part(features, "default", list, name):
         yield f"{name}: it may have no default feature"
+    if folder == "crates/kexat-sys" and part(features, "sqlite", list, name) not in ([], ["dep:rusqlite"]):
+        yield f"{name}: its feature sqlite may turn on only dep:rusqlite"
     for kind, key, value in (*dependencies(manifest, name), *(("workspace.dependencies", *entry) for entry in shared.items() if name == top)):
         package, entry = package_named(key, value, shared, name), value if isinstance(value, dict) else {}
         if folder == "crates/kexat-sys" and package == "rusqlite" and entry.get("optional") is not True:
             yield f"{name}: rusqlite under {kind} must be optional"
         if package == "kexat-sys":
             keys.add(key)
-            if folder != "crates/kexat-store" and part(entry, "features", list, name):
+            turned_on = part(entry, "features", list, name, str)
+            if folder != "crates/kexat-store" and turned_on:
                 yield f"{name}: it may turn on no feature of kexat-sys under {kind}"
+            elif kind != "dev-dependencies" and set(turned_on) - {"sqlite"}:
+                yield f"{name}: it may turn on only the feature sqlite of kexat-sys under {kind}"
     for feature in features:
         for item in part(features, feature, list, name, str):
             if "/" in item and item.split("/")[0].removesuffix("?") in keys:
