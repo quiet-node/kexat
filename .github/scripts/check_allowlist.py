@@ -62,6 +62,13 @@ MAY_NAME = {
     "crates/kexat-sys": {"dependencies": {"libc", "rusqlite", "zeroize"}},
     "fuzz": {"dependencies": {"libfuzzer-sys"}},
 }
+# The features of `kexat-sys` that a manifest may turn on, by its folder and the table of dependencies; None stands for every one. What is not here turns on none (ADR 0013, amendment "a failed first start of SQLCipher is final", points 4 and 5).
+SYS_FEATURES = {
+    ("crates/kexat-store", "dependencies"): {"sqlite"},
+    ("crates/kexat-store", "build-dependencies"): {"sqlite"},
+    ("crates/kexat-store", "dev-dependencies"): None,
+    ("crates/kexat-core", "dev-dependencies"): {"sqlite-start-seam"},
+}
 OWN_NAME = re.compile(r"kexatd?|kexat-[a-z0-9-]+")
 TREE_LINE = re.compile(r"([A-Za-z0-9_-]+) v([0-9][0-9A-Za-z.+-]*)(?: \(.*\))* \[([A-Za-z0-9_.+,-]*)\](?: \(\*\))?")
 
@@ -201,7 +208,7 @@ def package_named(key, value, shared, name):
 
 
 def check_sqlcipher(root, name):
-    """Yield a line for each way in which a manifest brings in the SQLCipher of `kexat-sys` outside `kexat-store`, or a test feature of `kexat-sys` into a release (ADR 0013, amendment "a failed first start of SQLCipher is final", points 4 and 5). `kexat-sys` holds `rusqlite` as an optional dependency, has no default feature, and its feature `sqlite` turns on that dependency alone. Only the dependency entries of `kexat-store` turn on a feature of `kexat-sys`: `sqlite`, and any other for its tests only. No feature of another package passes one on. Not checked here: which program depends on `kexat-store` and so holds SQLCipher. That needs the dependency graph of each program and comes with the programs."""
+    """Yield a line for each way in which a manifest brings in the SQLCipher of `kexat-sys` outside `kexat-store`, or a test feature of `kexat-sys` into a release (ADR 0013, amendment "a failed first start of SQLCipher is final", points 4 and 5). `kexat-sys` holds `rusqlite` as an optional dependency, has no default feature, and its feature `sqlite` turns on that dependency alone. Only `kexat-store` and the tests of `kexat-core` turn on a feature of `kexat-sys`, as SYS_FEATURES says, and no feature of a package passes one on. This check does not see one thing: a package that depends on `kexat-store` holds SQLCipher too, and is not refused. That needs the dependency graph of each program and comes with the programs."""
     manifest, folder = toml(root, name), os.path.dirname(name)
     top = "fuzz/Cargo.toml" if folder == "fuzz" else "Cargo.toml"
     shared = part(part(toml(root, top), "workspace", dict, top), "dependencies", dict, top)
@@ -217,10 +224,9 @@ def check_sqlcipher(root, name):
         if package == "kexat-sys":
             keys.add(key)
             turned_on = part(entry, "features", list, name, str)
-            if folder != "crates/kexat-store" and turned_on:
-                yield f"{name}: it may turn on no feature of kexat-sys under {kind}"
-            elif kind != "dev-dependencies" and set(turned_on) - {"sqlite"}:
-                yield f"{name}: it may turn on only the feature sqlite of kexat-sys under {kind}"
+            allowed = SYS_FEATURES.get((folder, kind), set())
+            if allowed is not None and set(turned_on) - allowed:
+                yield f"{name}: it may turn on {' '.join(('only the feature', *allowed)) if allowed else 'no feature'} of kexat-sys under {kind}"
     for feature in features:
         for item in part(features, feature, list, name, str):
             if "/" in item and item.split("/")[0].removesuffix("?") in keys:

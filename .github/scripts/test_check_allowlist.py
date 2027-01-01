@@ -244,10 +244,10 @@ class Allowlist(unittest.TestCase):
         self.red("fuzz/Cargo.toml: it may not name hmac under dependencies", {"fuzz/Cargo.toml": GOOD["fuzz/Cargo.toml"].replace("[workspace]\n", "[workspace.dependencies]\nz = { package = 'hmac' }\n") + "z.workspace = true\n"})
 
     def with_members(self, changes):
-        """Return the changes, with the packages that hold SQLCipher as members of the workspace."""
-        top, lock = GOOD["Cargo.toml"].replace("]\nexclude", ', "crates/kexat-store", "crates/kexat-sys"]\nexclude'), GOOD["Cargo.lock"]
+        """Return the changes, with the packages that hold SQLCipher or test its start as members of the workspace."""
+        top, lock = GOOD["Cargo.toml"].replace("]\nexclude", ', "crates/kexat-core", "crates/kexat-store", "crates/kexat-sys"]\nexclude'), GOOD["Cargo.lock"]
         files = {"Cargo.toml": top + changes.get("Cargo.toml", "")}
-        for name in ("kexat-store", "kexat-sys"):
+        for name in ("kexat-core", "kexat-store", "kexat-sys"):
             lock += f'[[package]]\nname = "{name}"\nversion = "0.1.0"\n'
             files[f"crates/{name}/Cargo.toml"] = f'[package]\nname = "{name}"\n' + changes.get(f"crates/{name}/Cargo.toml", "")
         return files | {"Cargo.lock": lock} | {name: GOOD[name] + text for name, text in changes.items() if name not in files}
@@ -318,8 +318,29 @@ class Allowlist(unittest.TestCase):
             with self.subTest(features=features):
                 self.red(f"{crate}: it may have no default feature", self.with_members({crate: f"{entry}[features]\n{features}\n"}))
 
+    def test_the_tests_of_kexat_core_turn_on_the_seam_alone(self):
+        core = "crates/kexat-core/Cargo.toml"
+        shared = '[workspace.dependencies]\nkexat-sys = { path = "crates/kexat-sys" }\ns = { package = "kexat-sys", path = "crates/kexat-sys" }\n'
+        for entry in ('kexat-sys = { path = "../kexat-sys",', 's = { package = "kexat-sys", path = "../kexat-sys",', "kexat-sys = { workspace = true,", "s = { workspace = true,"):
+            def problems(kind, features, file=core, entry=entry):
+                entry = entry.replace("../", "../crates/") if file == "fuzz/Cargo.toml" else entry
+                return self.problems(self.with_members({"Cargo.toml": shared, file: f"[{kind}]\n{entry} features = {features} }}\n"}))
+
+            for kind in ("dev-dependencies", "target.'cfg(unix)'.dev-dependencies", "target.x.dev_dependencies"):
+                with self.subTest(entry=entry, kind=kind):
+                    self.assertEqual(problems(kind, '["sqlite-start-seam"]'), [])
+                    for features in ('["sqlite"]', '["other"]', '["sqlite-start-seam", "sqlite"]', '["sqlite-start-seam", "other"]'):
+                        self.assertEqual(problems(kind, features), [f"{core}: it may turn on only the feature sqlite-start-seam of kexat-sys under dev-dependencies"])
+                    others = ["crates/kexat-types/Cargo.toml", "crates/kexat-sys/Cargo.toml", *(["fuzz/Cargo.toml"] if "workspace" not in entry else [])]
+                    for file in others:
+                        self.assertEqual(problems(kind, '["sqlite-start-seam"]', file), [f"{file}: it may turn on no feature of kexat-sys under dev-dependencies"])
+            for kind in ("dependencies", "build-dependencies", "target.x.dependencies", "target.x.build_dependencies"):
+                for features in ('["sqlite-start-seam"]', '["sqlite"]'):
+                    with self.subTest(entry=entry, kind=kind, features=features):
+                        self.assertEqual(problems(kind, features), [f"{core}: it may turn on no feature of kexat-sys under {kind.split('.')[-1].replace('_', '-')}"])
+
     def test_only_kexat_store_turns_on_a_feature_of_kexat_sys(self):
-        """Each way in which a manifest turns on a feature of a dependency is refused everywhere else, and so is a feature of its own that passes one on, in `kexat-store` too."""
+        """Each way in which a manifest turns on a feature of a dependency is refused elsewhere, apart from the seam for the tests of `kexat-core`, and a feature of its own that passes one on is refused everywhere."""
         store, other, fuzz, top = "crates/kexat-store/Cargo.toml", "crates/kexat-types/Cargo.toml", "fuzz/Cargo.toml", "Cargo.toml"
         sys_crate = {"crates/kexat-sys/Cargo.toml": '[dependencies]\nrusqlite = { version = "=0.44.0", optional = true }\n[features]\nsqlite = ["dep:rusqlite"]\n'}
         shared = '[workspace.dependencies]\nkexat-sys = { path = "crates/kexat-sys" }\ns = { package = "kexat-sys", path = "crates/kexat-sys" }\n'
@@ -357,7 +378,7 @@ class Allowlist(unittest.TestCase):
                 text = f'[dependencies]\nrusqlite = {{ version = "=0.44.0", optional = true }}\n[features]\nsqlite-start-seam = []\nsqlite = [{items}]\n'
                 self.red("crates/kexat-sys/Cargo.toml: its feature sqlite may turn on only dep:rusqlite", self.with_members({"crates/kexat-sys/Cargo.toml": text}))
         plain = "[target.y.dependencies]\nkexat-sys = { path = '../kexat-sys', optional = true }\ns.workspace = true\n[features]\n"
-        for name in (store, other):  # A feature of its own passes none on.
+        for name in (store, other, "crates/kexat-core/Cargo.toml"):  # A feature of its own passes none on.
             self.assertEqual(self.problems(self.with_members(sys_crate | {top: shared, name: plain + 'a = ["dep:kexat-sys"]\n'})), [])
             for item in ("kexat-sys/sqlite", "kexat-sys?/sqlite", "s/sqlite", "s?/rusqlite", "kexat-sys/sqlite-start-seam", "s?/sqlite-start-seam"):
                 for feature in ("default", "a"):

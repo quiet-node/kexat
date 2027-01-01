@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-# Only `kexat-store` turns on `sqlite`, and only its tests turn on `sqlite-start-seam`: no other program may hold SQLCipher, and no release the seam (ADR 0013, amendment of 2026-12-26 on a failed first start, points 4 and 5).
+# Only `kexat-store` turns on `sqlite`, and only its tests and those of `kexat-core` turn on `sqlite-start-seam`: no other program may hold SQLCipher, and no release the seam (ADR 0013, amendment of 2026-12-26 on a failed first start, points 4 and 5).
 [features]
 sqlite = ["dep:rusqlite"]
 sqlite-start-seam = ["sqlite"]
