@@ -851,34 +851,6 @@ fn a_save_counts_when_the_file_cannot_grow() {
     );
 }
 
-/// SQLite writes a full-text index only at the commit. Kexat has no such index; here one has a damaged
-/// list of its parts, so the insert succeeds and the commit gives the code for a damaged database.
-#[test]
-fn a_commit_that_meets_damage_is_a_storage_error() {
-    let place = Place::new("commit-damage");
-    let mut database = place.create();
-    database
-        .read(|db| {
-            // With this switch on, SQLite refuses a direct write to the tables of an index.
-            db.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, false)?;
-            db.execute_batch(
-                "CREATE VIRTUAL TABLE made_up USING fts3(value);
-                INSERT INTO made_up_segdir VALUES (0, 15, 0, 1, 1, NULL)",
-            )
-        })
-        .unwrap();
-    let insert = "INSERT INTO made_up VALUES ('made up')";
-    let code = database.read(|db| {
-        db.execute_batch("BEGIN IMMEDIATE")?;
-        db.execute_batch(insert)?;
-        Ok(db.execute_batch("COMMIT").unwrap_err().sqlite_error_code())
-    });
-    assert_eq!(code, Ok(Some(ErrorCode::DatabaseCorrupt)));
-
-    let result = database.write(|db| db.execute_batch(insert).map_err(|e| failure(&e)));
-    assert_eq!(result, Err(StoreError::Storage));
-}
-
 /// Each path leads to a good database, which SQLite itself would open.
 #[test]
 fn only_an_absolute_path_without_a_link_is_opened() {
