@@ -38,7 +38,7 @@ jobs:
       - name: Check the fetched packages
         run: |
           python3 -I .github/scripts/check_fetched.py "$RUNNER_TEMP"/cargo-home/registry/src/*
-          bash .github/scripts/start_cargo.sh cargo metadata --locked --all-features --format-version 1 | python3 -I .github/scripts/check_fetched.py graph
+          bash .github/scripts/start_cargo.sh cargo metadata --locked --all-features --format-version 1 | python3 -I .github/scripts/check_fetched.py graph "$RUNNER_TEMP"/cargo-home/registry/src/*
           bash .github/scripts/start_cargo.sh cargo tree --workspace --locked --prefix none --format "{p} [{f}]" > "$RUNNER_TEMP/tree"
           cat "$RUNNER_TEMP/tree"
           # The one line that the check on main has to learn here: the version of this package has a part after the plus sign.
