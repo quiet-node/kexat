@@ -33,15 +33,15 @@ use kexat_ipc::stream::HELLO_TIME;
 
 const READY: &str = "Your vault is ready. Save made-up secrets only.";
 const VAULT_EXISTS: &str = "You have a vault already, so nothing was changed.";
-const OTHERS_HOME: &str = "The home folder in use belongs to another user of this Mac, so nothing was done: run kexat setup again without sudo.";
+const OTHERS_HOME: &str = "The home folder in use belongs to another user of this Mac, so nothing was done: run the command again without sudo.";
 const NO_PROGRAM: &str =
     "The program kexatd, which Kexat needs, was not found: install Kexat again.";
-const NOT_STARTED: &str = "The program kexatd did not start or ended too early: free some space on the disk, restart your Mac and run kexat setup again, and if this comes back, install Kexat again.";
-const NO_PLACE: &str = "Kexat has no place for its folder ~/Library/Application Support/kexat, so nothing was done: make sure that the folder Application Support is there and that you can open it, and run kexat setup again.";
+const NOT_STARTED: &str = "The program kexatd did not start or ended too early: free some space on the disk, restart your Mac and run the command again, and if this comes back, install Kexat again.";
+const NO_PLACE: &str = "Kexat has no place for its folder ~/Library/Application Support/kexat, so nothing was done: make sure that the folder Application Support is there and that you can open it, and run the command again.";
 const LONG_PATH: &str = "The full path of the folder ~/Library/Application Support/kexat is too long for Kexat, so nothing was done.";
 const WRONG_FOLDER: &str = "Kexat cannot use the folder ~/Library/Application Support/kexat: do not delete it, because a vault may be in it, but rename it to kexat-old, keep it, and run kexat setup again to start with an empty vault.";
-const OTHER_BUILD: &str = "The programs kexat and kexatd are not of the same version: restart your Mac and run kexat setup again, and if this comes back, install Kexat again.";
-const DAMAGED: &str = "Kexat cannot open the vault in ~/Library/Application Support/kexat: restart your Mac and run kexat setup again, and only if this comes back, rename the folder vault in there to vault-old, keep it, restart your Mac and run kexat setup to start with an empty vault.";
+const OTHER_BUILD: &str = "The programs kexat and kexatd are not of the same version: restart your Mac and run the command again, and if this comes back, install Kexat again.";
+const DAMAGED: &str = "Kexat cannot open the vault in ~/Library/Application Support/kexat: restart your Mac and run the command again, and only if this comes back, rename the folder vault in there to vault-old, keep it, restart your Mac and run kexat setup to start with an empty vault.";
 const NOT_SAVED: &str = "No vault was made: free some space on the disk, close other programs and run kexat setup again, and if this comes back, move vault.new out of ~/Library/Application Support/kexat, if it is there, and run kexat setup once more.";
 const ANSWER_LOST: &str = "The answer to this setup was lost, but there is a vault and you can use it, for made-up secrets only, so nothing is left to do.";
 const NOT_READY: &str = "The setup did not finish and there is no vault yet: run kexat setup again, and if this comes back, restart your Mac.";

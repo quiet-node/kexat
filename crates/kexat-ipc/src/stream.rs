@@ -224,10 +224,27 @@ mod tests {
         assert_eq!(read_hello_reply(&mut client), Ok(state));
         for op_id in [2, 3, 0x0102_0304_0506_0708, u64::MAX] {
             write_setup(&mut client, op_id).unwrap();
-            assert_eq!(read_setup(&mut server, op_id), Ok(()));
+            let mut password = [0; LONGEST_PASSWORD];
+            let request = read_request(&mut server, op_id, &mut password);
+            assert_eq!(request, Ok(Request::Setup));
             let outcome = Err(SetupError::VaultLocked);
             write_setup_reply(&mut server, op_id, state, outcome).unwrap();
             assert_eq!(read_setup_reply(&mut client, op_id), Ok((outcome, state)));
+            // The password is made up.
+            write_create_secret(&mut client, op_id, "name", "", b"made up").unwrap();
+            let request = read_request(&mut server, op_id, &mut password);
+            let (name, username, password_length) = (b"name".to_vec(), Vec::new(), 7);
+            let login = NewLogin {
+                name,
+                username,
+                password_length,
+            };
+            assert_eq!(request, Ok(Request::CreateSecret(login)));
+            assert_eq!(password[..8], *b"made up\0");
+            let (answer, state) = (Ok([7; 16]), VaultState::Unlocked);
+            write_create_secret_reply(&mut server, op_id, state, answer).unwrap();
+            let reply = read_create_secret_reply(&mut client, op_id);
+            assert_eq!(reply, Ok((answer, state)));
         }
     }
 

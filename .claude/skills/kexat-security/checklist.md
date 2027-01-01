@@ -9,7 +9,7 @@ Walk this list before a commit and in a review. It passes only when each questio
 - Is `RLIMIT_CORE` zero in the core, the helper, the courier and the bridge host, with hardened runtime on and no `get-task-allow` in a release entitlement?
 - Is there no `println!`, `eprintln!`, `print!` or `dbg!` anywhere in the core, and no `{:?}` or other string formatting of a secret-bearing value, with no secret value formatted into a log field?
 - Does no secret reach a log row, audit entry, diagnostic export, error message, popup text, file name, notification, pasteboard (except an owner-requested copy with a timed clear) or crash annotation?
-- Are secrets and MACs compared with `subtle` (`ConstantTimeEq`), never `==`?
+- Are secrets and MACs compared with `subtle` (`ConstantTimeEq`), never `==`, except for the two typed entries of a password in `kexat add` (ADR 0045)?
 - Are test values generated throwaways, marked as such, with no real credential in a test, fixture, commit or chat?
 
 ## Cryptography (section 3 rule 1)

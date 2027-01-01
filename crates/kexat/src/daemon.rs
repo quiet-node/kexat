@@ -80,8 +80,9 @@ fn beside(own: &Path) -> io::Result<PathBuf> {
 /// Starts `program`, an absolute path, with `HOME` as its whole environment and with no input or output.
 /// A process group of its own keeps Ctrl-C in the terminal away from it.
 ///
-/// For these settings the standard library of Rust 1.100.1 uses `posix_spawnp` on macOS and never forks,
-/// and this program holds no secret buffer (ADR 0045, amendment of 2026-12-31, point 1).
+/// For these settings the standard library of Rust 1.100.1 uses `posix_spawnp` on macOS and never forks.
+/// Every command calls [`reach`] before it reads a secret, so there is none that the new program could
+/// inherit (ADR 0045, amendments of 2026-12-31, point 1, and of 2027-01-01, point 2).
 fn spawn(program: &Path, home: &Path) -> Result<Child, Problem> {
     Command::new(program)
         .env_clear()

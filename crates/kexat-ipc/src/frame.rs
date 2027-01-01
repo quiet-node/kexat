@@ -7,8 +7,10 @@ use kexat_wire::{EncodeError, Writer};
 
 /// The one protocol version of 0.0.1.
 const PROTO: u16 = 1;
-/// The length of the longest frame that is written, the reply to the hello.
-const LONGEST_FRAME: usize = 96;
+/// The most bytes of a frame in front of its secret, or of a whole frame that has none. The longest is a
+/// request to save a login: the header, a name and a username of 256 bytes each, and the head of the
+/// password. The password itself is written on its own after that and can be longer.
+const LONGEST_START: usize = 546;
 /// The number of bytes in front of the value of a field: the tag and the length.
 const FIELD_HEAD: u8 = 6;
 /// The tag of the code, in a refusal frame and in every reply.
@@ -46,7 +48,7 @@ pub enum Rule {
     OperationId,
     /// The next field has the next tag of the kind, and the payload does not end before it.
     Tag,
-    /// The length of the field is that of its type and within the payload.
+    /// The length of the field is one that the field can have, and within the payload.
     FieldLength,
     /// The value is one that the field can have, alone and beside the other fields.
     Value,
@@ -54,8 +56,8 @@ pub enum Rule {
     TrailingBytes,
 }
 
-/// Reads the fields of one frame in the order in which the caller names their tags. Every field of the
-/// hello and setup is required, so an unknown, second or misplaced tag is never the next one.
+/// Reads the fields of one frame in the order in which the caller names their tags. No field of this
+/// crate is optional, so an unknown, second or misplaced tag is never the next one.
 pub(crate) struct Fields<'r, R> {
     reader: &'r mut R,
     /// The bytes of the payload that are not accounted for yet.
@@ -109,25 +111,59 @@ impl<'r, R: Read> Fields<'r, R> {
         Ok(())
     }
 
-    /// Reads the next field and gives its value to `decode`, which returns `None` for a value that the
-    /// field cannot have. Another tag than `tag` and another length than `N` are refused before any
-    /// byte of the value is read (ADR 0060 section 1, step 6).
-    pub(crate) fn field<const N: usize, T>(
-        &mut self,
-        tag: u16,
-        decode: impl FnOnce([u8; N]) -> Option<T>,
-    ) -> Result<T, FrameError> {
+    /// Reads the tag and the length of the next field and returns the length. Another tag than `tag`, a
+    /// length outside `lengths` and one that goes past the payload are refused here, before the caller
+    /// makes room for the value or reads a byte of it (ADR 0060 section 1, step 6).
+    fn head(&mut self, tag: u16, lengths: RangeInclusive<usize>) -> Result<usize, FrameError> {
         self.take(FIELD_HEAD.into(), Rule::Tag)?;
         let found = u16::from_be_bytes(array(self.reader)?);
         let length = u32::from_be_bytes(array(self.reader)?);
         if found != tag {
             return Err(self.invalid(Rule::Tag));
         }
-        if usize::try_from(length).ok() != Some(N) {
-            return Err(self.invalid(Rule::FieldLength));
-        }
         self.take(length, Rule::FieldLength)?;
+        let length = usize::try_from(length).ok();
+        length
+            .filter(|length| lengths.contains(length))
+            .ok_or(self.invalid(Rule::FieldLength))
+    }
+
+    /// Reads the next field, which has `N` bytes, and gives its value to `decode`, which returns `None`
+    /// for a value that the field cannot have. It fails as [`Fields::head`] does, and with
+    /// [`Rule::Value`].
+    pub(crate) fn field<const N: usize, T>(
+        &mut self,
+        tag: u16,
+        decode: impl FnOnce([u8; N]) -> Option<T>,
+    ) -> Result<T, FrameError> {
+        self.head(tag, N..=N)?;
         decode(array(self.reader)?).ok_or(self.invalid(Rule::Value))
+    }
+
+    /// Reads the next field, whose length is one of `lengths`, without a look at its content. It fails as
+    /// [`Fields::head`] does. Not for a secret: nothing wipes this memory.
+    pub(crate) fn bytes(
+        &mut self,
+        tag: u16,
+        lengths: RangeInclusive<usize>,
+    ) -> Result<Vec<u8>, FrameError> {
+        let mut value = vec![0; self.head(tag, lengths)?];
+        fill(self.reader, &mut value)?;
+        Ok(value)
+    }
+
+    /// Reads the next field, a secret of 1 to `N` bytes, straight into the start of `buffer` and returns
+    /// its length. It fails as [`Fields::head`] does. After an error of the stream a part of the secret
+    /// can be in `buffer`.
+    pub(crate) fn secret<const N: usize>(
+        &mut self,
+        tag: u16,
+        buffer: &mut [u8; N],
+    ) -> Result<usize, FrameError> {
+        let length = self.head(tag, 1..=N)?;
+        let value = buffer.get_mut(..length);
+        fill(self.reader, value.ok_or(self.invalid(Rule::FieldLength))?)?;
+        Ok(length)
     }
 
     /// Ends the reading after the last field, or fails if the payload goes on.
@@ -139,13 +175,18 @@ impl<'r, R: Read> Fields<'r, R> {
     }
 }
 
-/// Reads exactly `N` bytes, or fails with the kind of the error of the stream, without its text.
+/// Reads exactly as many bytes as `buffer` has, or fails with the kind of the error of the stream,
+/// without its text.
+fn fill(reader: &mut impl Read, buffer: &mut [u8]) -> Result<(), FrameError> {
+    let read = reader.read_exact(buffer);
+    read.map_err(|error| FrameError::Stream(error.kind()))
+}
+
+/// Reads exactly `N` bytes, or fails as [`fill`] does.
 fn array<const N: usize>(reader: &mut impl Read) -> Result<[u8; N], FrameError> {
     let mut bytes = [0; N];
-    match reader.read_exact(&mut bytes) {
-        Ok(()) => Ok(bytes),
-        Err(error) => Err(FrameError::Stream(error.kind())),
-    }
+    fill(reader, &mut bytes)?;
+    Ok(bytes)
 }
 
 /// Writes one frame with one call of `writer`. The caller gives the fields in the order of their tags.
@@ -157,31 +198,63 @@ pub(crate) fn write_frame<'a>(
     op_id: u64,
     fields: impl Iterator<Item = (u16, &'a [u8])> + Clone,
 ) -> io::Result<()> {
-    let mut buffer = [0; LONGEST_FRAME];
-    let frame = encode(&mut buffer, kind, op_id, fields);
-    writer.write_all(frame.map_err(|_| io::ErrorKind::InvalidInput)?)
+    write_start(writer, kind, op_id, fields, None)
 }
 
-/// Puts the frame into `buffer`, or fails as [`Writer`] does if it does not fit.
+/// Writes one frame like [`write_frame`], with the field `tag` behind `fields`. Its value is a secret: it
+/// goes to `writer` in a second call, straight from the memory of the caller, and is copied nowhere here.
+pub(crate) fn write_frame_with_secret<'a>(
+    writer: &mut impl Write,
+    kind: u16,
+    op_id: u64,
+    fields: impl Iterator<Item = (u16, &'a [u8])> + Clone,
+    tag: u16,
+    secret: &[u8],
+) -> io::Result<()> {
+    write_start(writer, kind, op_id, fields, Some((tag, secret.len())))?;
+    writer.write_all(secret)
+}
+
+/// Writes a frame up to the value of its secret, or all of it if it has none. `secret` is the tag and the
+/// length of that field. The errors are those of [`write_frame`].
+fn write_start<'a>(
+    writer: &mut impl Write,
+    kind: u16,
+    op_id: u64,
+    fields: impl Iterator<Item = (u16, &'a [u8])> + Clone,
+    secret: Option<(u16, usize)>,
+) -> io::Result<()> {
+    let mut buffer = [0; LONGEST_START];
+    let start = encode(&mut buffer, kind, op_id, fields, secret);
+    writer.write_all(start.map_err(|_| io::ErrorKind::InvalidInput)?)
+}
+
+/// Puts what [`write_start`] writes into `buffer`, or fails as [`Writer`] does if it does not fit.
 fn encode<'a, 'b>(
     buffer: &'b mut [u8],
     kind: u16,
     op_id: u64,
     fields: impl Iterator<Item = (u16, &'a [u8])> + Clone,
+    secret: Option<(u16, usize)>,
 ) -> Result<&'b [u8], EncodeError> {
+    let number = |length| u32::try_from(length).map_err(|_| EncodeError::LengthOutOfBounds);
     let lengths = fields.clone().map(|(_, value)| value.len());
+    let lengths = lengths.chain(secret.map(|(_, length)| length));
     let length = lengths.fold(0, |sum: usize, length| {
         sum.saturating_add(length).saturating_add(FIELD_HEAD.into())
     });
-    let length = u32::try_from(length).map_err(|_| EncodeError::LengthOutOfBounds)?;
     let mut frame = Writer::new(buffer);
-    frame.array(&length.to_be_bytes())?;
+    frame.array(&number(length)?.to_be_bytes())?;
     frame.array(&PROTO.to_be_bytes())?;
     frame.array(&kind.to_be_bytes())?;
     frame.u64(op_id)?;
     for (tag, value) in fields {
         frame.array(&tag.to_be_bytes())?;
-        frame.bytes(value, 1..=4)?;
+        frame.bytes(value, 0..=u32::MAX)?;
+    }
+    if let Some((tag, length)) = secret {
+        frame.array(&tag.to_be_bytes())?;
+        frame.array(&number(length)?.to_be_bytes())?;
     }
     frame.finish()
 }

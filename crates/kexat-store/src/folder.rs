@@ -21,8 +21,10 @@ use crate::{
     tables::{Store, VaultRow},
 };
 
-const KEY_FILE: &str = "vault.key";
-const DATABASE: &str = "vault.db";
+/// The name of the key file in the folder of a vault.
+pub const KEY_FILE: &str = "vault.key";
+/// The name of the database file in the folder of a vault.
+pub const DATABASE: &str = "vault.db";
 /// The rollback journal of SQLite. It is there only while a setup makes the database.
 const JOURNAL: &str = "vault.db-journal";
 /// The write-ahead log of SQLite, which holds a change until it is in the database file.
@@ -93,9 +95,7 @@ fn create_as(folder: &Path, build: &database::Build) -> Result<(), StoreError> {
     remove_leftover(&setup)?;
     new_folder(&setup)?;
 
-    let mut id = [0; 16];
-    fill_random(&mut id).map_err(|_| StoreError::Storage)?;
-    let vault_id = VaultId::from_bytes(id).map_err(|_| StoreError::Storage)?;
+    let vault_id = VaultId::from_bytes(random_id()?).map_err(|_| StoreError::Storage)?;
     let mut master_key = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
     fill_random(master_key.expose_mut()).map_err(|_| StoreError::Storage)?;
     let key_path = setup.join(KEY_FILE);
@@ -140,11 +140,10 @@ fn create_as(folder: &Path, build: &database::Build) -> Result<(), StoreError> {
     parent.sync_all().map_err(storage)
 }
 
-/// Opens the vault in `folder`, an absolute path as in [`create`]. It repairs, replaces and deletes
-/// nothing. Only after every check does the change that a killed process left in the write-ahead
-/// log go into the database file. One write can come earlier: a database that is refused for its
-/// tables or its vault id can have the write-ahead log turned on by then (ADR 0013, amendment of
-/// 2027-01-01, item 5).
+/// Opens the vault in `folder`, an absolute path as in [`create`]. It never makes a missing or
+/// damaged file good. The changes that a killed process left in the write-ahead log stay there until the
+/// next save or [`Store::close`], and a vault that is refused keeps its log and its database as they
+/// are.
 ///
 /// A process opens a vault once at a time: SQLite loses its locks on a file when another handle to
 /// that file closes, and every open makes such a handle for its checks.
@@ -199,10 +198,8 @@ fn open_files(folder: &Path) -> Result<OpenVault, StoreError> {
     if store.vault()?.vault_id != vault_id {
         return Err(StoreError::DataMissing(12));
     }
-    // The last step, because a refused vault keeps its log and, except for the mode that `open`
-    // names, its database as they are. It also removes what SQLite did not read behind a damaged
-    // page of the log.
-    store.empty_log();
+    // The last step, because it reads the whole database.
+    store.database.check_file()?;
     Ok(OpenVault { store, master_key })
 }
 
@@ -251,6 +248,17 @@ fn is_free(folder: &Path) -> Result<(), StoreError> {
     }
 }
 
+/// The bytes of a new id. The type of the id still has to refuse 16 zero bytes.
+///
+/// # Errors
+///
+/// [`StoreError::Storage`] when the system gives no random bytes.
+pub(crate) fn random_id() -> Result<[u8; 16], StoreError> {
+    let mut id = [0; 16];
+    fill_random(&mut id).map_err(|_| StoreError::Storage)?;
+    Ok(id)
+}
+
 /// Derives the key of the database, in a buffer that is wiped.
 ///
 /// # Errors
@@ -290,14 +298,14 @@ fn encode_key_file(vault_id: VaultId, master_key: &SecretBuf) -> Result<SecretBu
 /// # Errors
 ///
 /// [`StoreError::Storage`] when the buffer does not have 32 bytes.
-fn borrowed(master_key: &SecretBuf) -> Result<MasterKey<'_>, StoreError> {
+pub(crate) fn borrowed(master_key: &SecretBuf) -> Result<MasterKey<'_>, StoreError> {
     <&[u8; KEY_LENGTH]>::try_from(master_key.expose())
         .map(MasterKey::new)
         .map_err(|_| StoreError::Storage)
 }
 
-/// Reads the vault id and the master key from a key file. The bytes are only ever in buffers that
-/// are wiped.
+/// Reads the vault id and the master key from a key file. This function puts the master key only into
+/// buffers that are wiped.
 ///
 /// # Errors
 ///
@@ -333,8 +341,8 @@ fn read_key_file(path: &Path) -> Result<(VaultId, SecretBuf), StoreError> {
     Ok((key_file.vault_id, master_key))
 }
 
-/// Reads until the file ends or the buffer is full, straight into the buffer, so that no copy of a
-/// key stays elsewhere. Gives back the part of the buffer that was filled.
+/// Reads until the file ends or the buffer is full, straight into the buffer, without another one in
+/// between. Gives back the part of the buffer that was filled.
 ///
 /// # Errors
 ///
@@ -494,11 +502,12 @@ fn storage(_: io::Error) -> StoreError {
     StoreError::Storage
 }
 
-/// Marks the end of a step of [`create`], where a test can end it. Outside the tests it is empty.
-fn step() {
+/// Marks the end of a step of [`create`] or of [`OpenVault::add_login`], where a test can end it.
+/// Outside the tests it is empty.
+pub(crate) fn step() {
     #[cfg(test)]
     tests::step();
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

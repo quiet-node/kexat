@@ -1,12 +1,14 @@
 #![forbid(unsafe_code)]
-//! `kexat` of version 0.0.1 and its one command, `kexat setup` (ADR 0059, amendment of 2026-12-31). It
-//! never opens the vault: it starts `kexatd` and asks it over the socket in the folder of Kexat.
+//! `kexat` of version 0.0.1 and its two commands, `kexat setup` and `kexat add` (ADR 0059, amendment of
+//! 2026-12-31). It never opens the vault: it starts `kexatd` and asks it over the socket in the folder of
+//! Kexat.
 
+mod add;
 mod client;
 mod daemon;
 mod problem;
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -20,22 +22,30 @@ use kexat_sys::belongs_to_me;
 // Kexat has to pass (ADR 0045, amendment of 2026-12-27, item 7, rule 1).
 use kexat_types as _;
 
+use crate::add::Add;
 use crate::problem::Problem;
 
 /// What a person reads after a setup that is done.
 const READY: &str = "Your vault is ready. Save made-up secrets only.";
 
-/// Runs the command, and turns a problem into its sentence and its exit code.
+/// What a person reads after a login that is saved.
+const SAVED: &str = "The login is saved.";
+
+/// What the words after `kexat` ask for.
+#[derive(Debug, Eq, PartialEq)]
+enum Command {
+    /// Make the vault.
+    Setup,
+    /// Save a login.
+    Add(Add),
+}
+
+/// Runs the command, and turns its result into a sentence and an exit code.
 fn main() -> ExitCode {
-    let result = if is_setup(env::args_os().skip(1)) {
-        setup()
-    } else {
-        Err(Problem::Usage)
-    };
-    match result {
-        Ok(()) => {
-            // The vault is there also when nobody can read this, so the exit code stays 0.
-            let _ = writeln!(io::stdout(), "{READY}");
+    match run(env::args_os().skip(1)) {
+        Ok(done) => {
+            // What was asked for is done also when nobody can read this, so the exit code stays 0.
+            let _ = writeln!(io::stdout(), "{done}");
             ExitCode::SUCCESS
         }
         Err(problem) => {
@@ -46,18 +56,34 @@ fn main() -> ExitCode {
     }
 }
 
-/// Whether the words after `kexat` are the one command, with nothing after it.
-fn is_setup(words: impl Iterator<Item = OsString>) -> bool {
-    words.eq(["setup"])
+/// Does what the words after `kexat` ask for, and returns the sentence for it.
+///
+/// # Errors
+///
+/// The problem of the words or of the command.
+fn run(words: impl Iterator<Item = OsString>) -> Result<&'static str, Problem> {
+    match command(words)? {
+        Command::Setup => setup().map(|()| READY),
+        Command::Add(what) => add::add(what).map(|()| SAVED),
+    }
+}
+
+/// Reads the words after `kexat`.
+///
+/// # Errors
+///
+/// [`Problem::Usage`] for words that are no command.
+fn command(mut words: impl Iterator<Item = OsString>) -> Result<Command, Problem> {
+    match words.next().as_deref().and_then(OsStr::to_str) {
+        Some("setup") if words.next().is_none() => Ok(Command::Setup),
+        Some("add") => add::options(words).map(Command::Add),
+        _ => Err(Problem::Usage),
+    }
 }
 
 /// Makes the vault.
 fn setup() -> Result<(), Problem> {
-    let home = home(env::var_os("HOME"))?;
-    let socket = socket_path(&home).map_err(|error| match error {
-        NoSocketPath::NoFolder => Problem::NoPlace,
-        NoSocketPath::TooLong => Problem::LongPath,
-    })?;
+    let (home, socket) = place()?;
     let (stream, _) = daemon::reach(&home, &socket)?;
     match client::setup(stream, FRAME_TIME) {
         Err(Problem::NoAnswer) => {
@@ -66,6 +92,20 @@ fn setup() -> Result<(), Problem> {
         }
         result => result,
     }
+}
+
+/// The home folder and the path of the socket.
+///
+/// # Errors
+///
+/// Those of [`home`]. [`Problem::NoPlace`] and [`Problem::LongPath`] if there can be no socket.
+fn place() -> Result<(PathBuf, PathBuf), Problem> {
+    let home = home(env::var_os("HOME"))?;
+    let socket = socket_path(&home).map_err(|error| match error {
+        NoSocketPath::NoFolder => Problem::NoPlace,
+        NoSocketPath::TooLong => Problem::LongPath,
+    })?;
+    Ok((home, socket))
 }
 
 /// The home folder. A link in its path stays here: `kexatd` gets the same path, and both follow the links
@@ -106,15 +146,16 @@ mod tests {
 
     use super::*;
 
-    /// Whether these words are the command.
-    fn read(words: &[&str]) -> bool {
-        is_setup(words.iter().map(OsString::from))
+    /// The command of these words.
+    fn read(words: &[&str]) -> Result<Command, Problem> {
+        command(words.iter().map(OsString::from))
     }
 
     #[test]
-    fn only_the_one_word_is_the_command() {
-        assert!(read(&["setup"]));
-        let others: [&[&str]; 8] = [
+    fn only_the_two_words_are_commands() {
+        assert_eq!(read(&["setup"]), Ok(Command::Setup));
+        assert!(matches!(read(&["add"]), Ok(Command::Add(_))));
+        let others: [&[&str]; 10] = [
             &[],
             &[""],
             &["Setup"],
@@ -123,9 +164,11 @@ mod tests {
             &["setup", ""],
             &["setup", "setup"],
             &["start"],
+            &["add", "setup"],
+            &["setup", "add"],
         ];
         for words in others {
-            assert!(!read(words), "{words:?}");
+            assert_eq!(read(words), Err(Problem::Usage), "{words:?}");
         }
     }
 

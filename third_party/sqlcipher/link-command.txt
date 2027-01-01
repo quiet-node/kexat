@@ -33,6 +33,7 @@ cc
 {target}/release/build/block-buffer/{hash}/out/libblock_buffer-{hash}.rlib
 {target}/release/build/hybrid-array/{hash}/out/libhybrid_array-{hash}.rlib
 {target}/release/build/typenum/{hash}/out/libtypenum-{hash}.rlib
+{target}/release/build/subtle/{hash}/out/libsubtle-{hash}.rlib
 {target}/release/build/kexat-types/{hash}/out/libkexat_types-{hash}.rlib
 {target}/release/build/kexat-sys/{hash}/out/libkexat_sys-{hash}.rlib
 {target}/release/build/rusqlite/{hash}/out/librusqlite-{hash}.rlib

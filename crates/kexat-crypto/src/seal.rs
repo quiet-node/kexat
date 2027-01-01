@@ -51,14 +51,17 @@ pub(crate) fn join_associated_data(vault_id: VaultId, place: &ValuePlace) -> Vec
     .concat()
 }
 
-/// The reason why no value was sealed. The buffer is then no stored form, and the plaintext can still
-/// stand in it: the caller stores none of it and wipes it.
+/// The reason why no value was sealed. Except after [`SealError::AlreadySealed`], the buffer is then
+/// no stored form, and the plaintext can still stand in it: the caller stores none of it and wipes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SealError {
     /// The buffer is shorter than [`SEAL_OVERHEAD`].
     BufferLength,
     /// The plaintext is longer than [`MAX_PLAINTEXT_LENGTH`].
     PlaintextCap,
+    /// The first byte of the buffer is that of a seal, so the value in it is sealed already. The
+    /// buffer is as it was.
+    AlreadySealed,
     /// The system gave no random bytes for the nonce.
     Random,
     /// The package refused to seal. It does so only for lengths that this crate never passes.
@@ -124,9 +127,14 @@ pub fn plaintext_part(buffer: &mut [u8]) -> Result<&mut [u8], SealError> {
 ///
 /// Until then the buffer holds a secret, also after an error, so the caller locks and wipes it.
 ///
+/// A sealed buffer is refused, because a second seal would write over the nonce and the tag without
+/// which the value never opens again. To seal a new plaintext in the same buffer, the caller takes the
+/// [`plaintext_part`] first, which clears the byte of the earlier seal.
+///
 /// # Errors
 ///
-/// [`SealError`] when the buffer has a wrong length or the system gives no random bytes.
+/// [`SealError`] when the buffer has a wrong length or is sealed already, or the system gives no
+/// random bytes.
 pub fn seal_value(key: &ValueKey, place: &ValuePlace, buffer: &mut [u8]) -> Result<(), SealError> {
     seal_with_nonce(key, place, buffer, fill_random)
 }
@@ -139,7 +147,12 @@ pub(crate) fn seal_with_nonce(
     fill_nonce: impl FnOnce(&mut [u8]) -> Result<(), RandomError>,
 ) -> Result<(), SealError> {
     let form = StoredForm::split(buffer)?;
-    // First, so that no error leaves the byte of an earlier seal before a plaintext.
+    // Behind this byte stands a stored form and no plaintext: `plaintext_part` and `open_value` clear
+    // it before they lend one.
+    if *form.format == FORMAT {
+        return Err(SealError::AlreadySealed);
+    }
+    // Before every other step, so that no error leaves a byte of another number before a plaintext.
     *form.format = NOT_SEALED;
     fill_nonce(form.nonce).map_err(|_| SealError::Random)?;
     let associated_data = join_associated_data(key.vault_id, place);
