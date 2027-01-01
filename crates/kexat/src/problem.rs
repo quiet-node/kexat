@@ -12,8 +12,10 @@ pub(crate) enum Problem {
     NoHome,
     /// The home folder is not that of the user who runs this program, as with `sudo` on macOS.
     OthersHome,
-    /// The path of the socket in the home folder is longer than macOS allows.
-    LongHome,
+    /// What is around the folder of Kexat is missing, is no folder or cannot be searched.
+    NoPlace,
+    /// The path of the socket, with its links followed, is longer than macOS allows.
+    LongPath,
     /// There is no `kexatd` beside this program.
     NoProgram,
     /// `kexatd` could not be started, or it ended before it answered.
@@ -78,8 +80,11 @@ impl Problem {
             Self::OthersHome => {
                 "The home folder in use belongs to another user of this Mac, so nothing was done: run kexat setup again without sudo."
             }
-            Self::LongHome => {
-                "The path of your home folder is too long for Kexat, so nothing was done."
+            Self::NoPlace => {
+                "Kexat has no place for its folder ~/Library/Application Support/kexat, so nothing was done: make sure that the folder Application Support is there and that you can open it, and run kexat setup again."
+            }
+            Self::LongPath => {
+                "The full path of the folder ~/Library/Application Support/kexat is too long for Kexat, so nothing was done."
             }
             Self::NoProgram => {
                 "The program kexatd, which Kexat needs, was not found: install Kexat again."

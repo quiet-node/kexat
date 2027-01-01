@@ -13,7 +13,7 @@ use std::process::ExitCode;
 use std::{env, fs};
 
 use kexat_ipc::message::VaultState;
-use kexat_ipc::place::{PathTooLong, socket_path};
+use kexat_ipc::place::{NoSocketPath, socket_path};
 use kexat_ipc::stream::FRAME_TIME;
 use kexat_sys::belongs_to_me;
 // Nothing of this crate is used here. It is linked for its check at compile time, which every program of
@@ -54,7 +54,10 @@ fn is_setup(words: impl Iterator<Item = OsString>) -> bool {
 /// Makes the vault.
 fn setup() -> Result<(), Problem> {
     let home = home(env::var_os("HOME"))?;
-    let socket = socket_path(&home).map_err(|PathTooLong| Problem::LongHome)?;
+    let socket = socket_path(&home).map_err(|error| match error {
+        NoSocketPath::NoFolder => Problem::NoPlace,
+        NoSocketPath::TooLong => Problem::LongPath,
+    })?;
     let (stream, _) = daemon::reach(&home, &socket)?;
     match client::setup(stream, FRAME_TIME) {
         Err(Problem::NoAnswer) => {
@@ -65,8 +68,8 @@ fn setup() -> Result<(), Problem> {
     }
 }
 
-/// The home folder without a link in its path. `kexatd` resolves links in the same way, so both name the
-/// same socket.
+/// The home folder. A link in its path stays here: `kexatd` gets the same path, and both follow the links
+/// with `kexat_ipc::place::folder`.
 ///
 /// # Errors
 ///
@@ -74,11 +77,10 @@ fn setup() -> Result<(), Problem> {
 /// the folder belongs to another user: `sudo` of macOS keeps `HOME`, and the vault in the folder of a
 /// person would then belong to root.
 fn home(variable: Option<OsString>) -> Result<PathBuf, Problem> {
-    let path = variable
+    let home = variable
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .ok_or(Problem::NoHome)?;
-    let home = fs::canonicalize(path).map_err(|_| Problem::NoHome)?;
     let found = fs::metadata(&home).map_err(|_| Problem::NoHome)?;
     if belongs_to_me(&found) {
         Ok(home)

@@ -12,10 +12,10 @@
 #![cfg(test)]
 
 use std::collections::BTreeMap;
-use std::fs::{self, DirBuilder, File};
+use std::fs::{self, DirBuilder, File, Permissions};
 use std::io::{Read, Write};
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, symlink};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{self, ChildStdin, Command, Output, Stdio};
@@ -37,6 +37,8 @@ const OTHERS_HOME: &str = "The home folder in use belongs to another user of thi
 const NO_PROGRAM: &str =
     "The program kexatd, which Kexat needs, was not found: install Kexat again.";
 const NOT_STARTED: &str = "The program kexatd did not start or ended too early: free some space on the disk, restart your Mac and run kexat setup again, and if this comes back, install Kexat again.";
+const NO_PLACE: &str = "Kexat has no place for its folder ~/Library/Application Support/kexat, so nothing was done: make sure that the folder Application Support is there and that you can open it, and run kexat setup again.";
+const LONG_PATH: &str = "The full path of the folder ~/Library/Application Support/kexat is too long for Kexat, so nothing was done.";
 const WRONG_FOLDER: &str = "Kexat cannot use the folder ~/Library/Application Support/kexat: do not delete it, because a vault may be in it, but rename it to kexat-old, keep it, and run kexat setup again to start with an empty vault.";
 const OTHER_BUILD: &str = "The programs kexat and kexatd are not of the same version: restart your Mac and run kexat setup again, and if this comes back, install Kexat again.";
 const DAMAGED: &str = "Kexat cannot open the vault in ~/Library/Application Support/kexat: restart your Mac and run kexat setup again, and only if this comes back, rename the folder vault in there to vault-old, keep it, restart your Mac and run kexat setup to start with an empty vault.";
@@ -384,6 +386,40 @@ fn the_home_folder_of_another_user_is_refused() {
     command.arg("setup").env("HOME", "/");
     assert_eq!(Running::start(&mut command).end(), problem(OTHERS_HOME));
     assert_eq!(is_there(), before);
+}
+
+#[test]
+fn without_a_folder_around_that_of_kexat_nothing_is_done() {
+    let home = Home::new("place");
+    fs::set_permissions(home.around(), Permissions::from_mode(0)).unwrap();
+    let closed = home.setup();
+    fs::set_permissions(home.around(), Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(closed, problem(NO_PLACE));
+    // This also shows that the folder is empty.
+    fs::remove_dir(home.around()).unwrap();
+    assert_eq!(home.setup(), problem(NO_PLACE));
+    fs::write(home.around(), "made up").unwrap();
+    assert_eq!(home.setup(), problem(NO_PLACE));
+}
+
+/// Both programs have to follow a link in the place of `Application Support`, and then find each other.
+#[test]
+fn a_link_around_the_folder_of_kexat_is_followed() {
+    let home = Home::new("around");
+    fs::remove_dir(home.around()).unwrap();
+    let long = home.path.join("a".repeat(100));
+    fs::create_dir(&long).unwrap();
+    symlink(&long, home.around()).unwrap();
+    assert_eq!(home.setup(), problem(LONG_PATH));
+    assert_eq!(fs::read_dir(&long).unwrap().count(), 0);
+
+    let short = home.path.join("short");
+    fs::create_dir(&short).unwrap();
+    fs::remove_file(home.around()).unwrap();
+    symlink(&short, home.around()).unwrap();
+    assert_eq!(home.setup(), done());
+    assert!(short.join("kexat/vault").exists());
+    assert_eq!(home.setup(), problem(VAULT_EXISTS));
 }
 
 #[test]

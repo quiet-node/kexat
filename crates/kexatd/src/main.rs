@@ -23,7 +23,7 @@ use std::process::ExitCode;
 use std::sync::mpsc::sync_channel;
 use std::{env, fs, process, thread};
 
-use kexat_ipc::place::{EXIT_ACCEPT, EXIT_FOLDER, FOLDER};
+use kexat_ipc::place::{self, EXIT_ACCEPT, EXIT_FOLDER};
 use kexat_sys::belongs_to_me;
 
 use crate::connection::{MOST_JOBS, accept_all};
@@ -72,8 +72,8 @@ fn abort_on_panic() {
 ///
 /// [`EXIT_FOLDER`] when the home folder belongs to another user: `sudo` keeps `HOME`, and root would
 /// leave a vault there that the person cannot open. [`EXIT_OTHER`] when `HOME` is missing or not
-/// absolute, because it would then depend on where the process was started, and when the home folder or
-/// the folder around that of Kexat is not there.
+/// absolute, because it would then depend on where the process was started, when the home folder is not
+/// there, and when [`place::folder`] fails.
 fn folder(home: Option<OsString>) -> Result<PathBuf, u8> {
     let home = home
         .map(PathBuf::from)
@@ -82,12 +82,7 @@ fn folder(home: Option<OsString>) -> Result<PathBuf, u8> {
     if !belongs_to_me(&fs::metadata(&home).map_err(|_| EXIT_OTHER)?) {
         return Err(EXIT_FOLDER);
     }
-    let folder = home.join(FOLDER);
-    let (Some(around), Some(name)) = (folder.parent(), folder.file_name()) else {
-        return Err(EXIT_OTHER);
-    };
-    let around = fs::canonicalize(around).map_err(|_| EXIT_OTHER)?;
-    Ok(around.join(name))
+    place::folder(&home).map_err(|_| EXIT_OTHER)
 }
 
 #[cfg(test)]
