@@ -1,5 +1,7 @@
-//! Saves a login as one row of the table `login`. The row holds two ids and the sealed bytes, in which
-//! the name, the username and the password stand together (ADR 0013, ADR 0051).
+//! Saves a login as one row of the table `login`, and lists the saved logins. A row holds two ids and the
+//! sealed bytes, in which the name, the username and the password stand together (ADR 0013, ADR 0051).
+
+use std::ops::ControlFlow;
 
 use kexat_crypto::{
     SEAL_OVERHEAD, ValueKey, ValuePlace, derive_value_key, equal_bytes, open_value, plaintext_part,
@@ -15,6 +17,17 @@ use crate::{
     database::failure,
     folder::{borrowed, random_id, step},
 };
+
+/// What the list shows of a saved login. It has no password.
+#[derive(Debug, PartialEq, Eq)]
+pub struct LoginEntry {
+    /// The id of the login.
+    pub item_id: ItemId,
+    /// The name.
+    pub name: String,
+    /// The username, which is empty for a login without one.
+    pub username: String,
+}
 
 impl OpenVault {
     /// Saves a new login with a random id, which it gives back. `Ok` means that the login is saved.
@@ -52,15 +65,8 @@ impl OpenVault {
             item_id: ItemId::from_bytes(random_id()?).map_err(|_| StoreError::Storage)?,
             version_id: VersionId::from_bytes(random_id()?).map_err(|_| StoreError::Storage)?,
         };
-        let vault_id = self.store.vault()?.vault_id;
         let mut key_buffer = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
-        let output = <&mut [u8; KEY_LENGTH]>::try_from(key_buffer.expose_mut());
-        let key = derive_value_key(
-            &borrowed(&self.master_key)?,
-            vault_id,
-            output.map_err(|_| StoreError::Storage)?,
-        )
-        .map_err(|_| StoreError::Storage)?;
+        let key = self.value_key(&mut key_buffer)?;
         let sealed = seal(&key, &place, &login)?;
 
         // Both results of the search leave `write` only after its check of the pages: for a damaged
@@ -84,6 +90,60 @@ impl OpenVault {
         })?;
         step();
         Ok(place.item_id)
+    }
+
+    /// The next saved logins, at most `most`, in the order of their ids: those after the id `after`, or the
+    /// first ones. The second value says whether more logins follow. No login has to have the id `after`.
+    ///
+    /// It opens one login after the other, and the one that follows the last, which shows that there is
+    /// more. Only the ids, the names and the usernames leave it, after the check of the pages.
+    ///
+    /// # Errors
+    ///
+    /// After either error the caller drops the vault, and no login of this call is given.
+    ///
+    /// - [`StoreError::Damaged`] when a page of the database or one of these logins does not pass its
+    ///   check.
+    /// - [`StoreError::Storage`] when the system or the database refuses a step.
+    pub fn list_logins(
+        &self,
+        after: Option<[u8; 16]>,
+        most: usize,
+    ) -> Result<(Vec<LoginEntry>, bool), StoreError> {
+        let mut key_buffer = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
+        let key = self.value_key(&mut key_buffer)?;
+        let mut entries = Vec::new();
+        // The error of a login goes through `read` as a value, so that the one of a page comes first.
+        let next = self.store.database.read(|db| {
+            Ok(find_login(db, &key, after, |item_id, login| {
+                if entries.len() == most {
+                    return ControlFlow::Break(());
+                }
+                entries.push(LoginEntry {
+                    item_id,
+                    name: login.name.to_owned(),
+                    username: login.username.unwrap_or_default().to_owned(),
+                });
+                ControlFlow::Continue(())
+            }))
+        })??;
+        Ok((entries, next.is_some()))
+    }
+
+    /// Derives the key that seals the logins of this vault into `buffer`, which has [`KEY_LENGTH`] bytes.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`crate::Store::vault`], and [`StoreError::Storage`] when a key has no valid form.
+    fn value_key<'a>(&self, buffer: &'a mut SecretBuf) -> Result<ValueKey<'a>, StoreError> {
+        let vault_id = self.store.vault()?.vault_id;
+        let output = <&mut [u8; KEY_LENGTH]>::try_from(buffer.expose_mut());
+        derive_value_key(
+            &borrowed(&self.master_key)?,
+            vault_id,
+            output.map_err(|_| StoreError::Storage)?,
+        )
+        .map_err(|_| StoreError::Storage)
     }
 }
 
@@ -116,19 +176,46 @@ fn seal(
 /// Whether a saved login has this name and this username. Without a username it is the empty text,
 /// which counts as equal to an absent one.
 ///
-/// It goes from id to id and holds one login at a time, in a buffer that is wiped before the next one.
-/// A row that does not open ends the search, because it can be the equal one.
-///
 /// # Errors
 ///
-/// [`StoreError::Damaged`] when a row has no valid ids, does not open in its place or holds no login,
-/// [`StoreError::Storage`] when there is no buffer, else the sorted error of the query ([`failure`]).
+/// Those of [`find_login`]. A row that does not open ends the search, because it can be the equal one.
 fn is_saved(
     db: &Connection,
     key: &ValueKey<'_>,
     name: &str,
     username: &str,
 ) -> Result<bool, StoreError> {
+    let found = find_login(db, key, None, |_, saved| {
+        // `&` and not `&&`, so the username is compared whatever the name gave. Only the lengths can
+        // end one of the two comparisons early.
+        let saved_username = saved.username.unwrap_or_default();
+        if equal_bytes(saved.name.as_bytes(), name.as_bytes())
+            & equal_bytes(saved_username.as_bytes(), username.as_bytes())
+        {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    })?;
+    Ok(found.is_some())
+}
+
+/// Opens the saved logins after the id `after`, or all of them, and gives each to `visit` until that
+/// breaks. Returns the value of the break, or `None` after the last login.
+///
+/// It goes from id to id and holds one login at a time, in a buffer that is wiped before the next one.
+/// What `visit` takes from it counts only after the check of the pages by the caller.
+///
+/// # Errors
+///
+/// [`StoreError::Damaged`] when a row has no valid ids, does not open in its place or holds no login,
+/// [`StoreError::Storage`] when there is no buffer, else the sorted error of the query ([`failure`]).
+fn find_login<T>(
+    db: &Connection,
+    key: &ValueKey<'_>,
+    after: Option<[u8; 16]>,
+    mut visit: impl FnMut(ItemId, &LoginPayload<'_>) -> ControlFlow<T>,
+) -> Result<Option<T>, StoreError> {
     let mut next = db
         .prepare(
             "SELECT item_id, version_id, sealed FROM login
@@ -136,11 +223,11 @@ fn is_saved(
         )
         .map_err(|e| failure(&e))?;
     // SQLite sorts a text before every blob, so the search starts before any id, a damaged one too.
-    let mut last = Value::Text(String::new());
+    let mut last = after.map_or_else(|| Value::Text(String::new()), |id| Value::Blob(id.to_vec()));
     loop {
         let mut rows = next.query([&last]).map_err(|e| failure(&e))?;
         let Some(row) = rows.next().map_err(|e| failure(&e))? else {
-            return Ok(false);
+            return Ok(None);
         };
         let item_id = row.get(0).ok().and_then(|id| ItemId::from_bytes(id).ok());
         let version_id = row
@@ -162,13 +249,8 @@ fn is_saved(
             open_value(key, &place, buffer.expose_mut()).map_err(|_| StoreError::Damaged)?;
         let saved =
             LoginPayload::decode(RecordKind::Login, &opened).map_err(|_| StoreError::Damaged)?;
-        // `&` and not `&&`, so the username is compared whatever the name gave. Only the lengths can
-        // end one of the two comparisons early.
-        let saved_username = saved.username.unwrap_or_default();
-        if equal_bytes(saved.name.as_bytes(), name.as_bytes())
-            & equal_bytes(saved_username.as_bytes(), username.as_bytes())
-        {
-            return Ok(true);
+        if let ControlFlow::Break(value) = visit(place.item_id, &saved) {
+            return Ok(Some(value));
         }
         last = Value::Blob(place.item_id.as_bytes().to_vec());
     }

@@ -9,13 +9,13 @@ use std::thread;
 
 use kexat_ipc::frame::{FrameError, write_refusal};
 use kexat_ipc::message::{
-    LONGEST_PASSWORD, Request, read_hello, read_request, write_create_secret_reply,
-    write_hello_reply, write_setup_reply,
+    LONGEST_PASSWORD, ListError, Request, read_hello, read_request, write_create_secret_reply,
+    write_hello_reply, write_list_reply, write_setup_reply,
 };
 use kexat_ipc::stream::{FRAME_TIME, HELLO_TIME, TimedStream};
 use kexat_sys::{SecretBuf, check_peer, monotonic_now};
 
-use crate::vault::Job;
+use crate::vault::{Job, Opening};
 
 /// The most connections at one time (SA 3.2). One more is closed at once.
 const MOST_CONNECTIONS: usize = 32;
@@ -99,6 +99,8 @@ fn requests(
     read_hello(&mut hello)?;
     let state = ask(jobs, Job::State)?;
     write_hello_reply(&mut limited(stream)?, state).map_err(ended)?;
+    // The open of the vault that gave the first part of the list that this connection reads.
+    let mut listed: Option<Opening> = None;
     // The hello has the operation id 1.
     for op_id in 2..=u64::MAX {
         let (request, _held, password) = next_request(stream, op_id)?;
@@ -110,6 +112,25 @@ fn requests(
             Request::CreateSecret(login) => {
                 let (outcome, state) = ask(jobs, |answer| Job::Save(login, password, answer))?;
                 write_create_secret_reply(&mut limited(stream)?, op_id, state, outcome)
+            }
+            Request::List(after) => {
+                let (outcome, state) = ask(jobs, |answer| Job::List(after, answer))?;
+                // All parts of a list are from one open. In between, somebody can have put another vault in
+                // the place, and a list of both would be true for none (ADR 0060, amendment of 2027-01-01 on
+                // the list, point 2).
+                if after.is_none() {
+                    listed = None;
+                }
+                let outcome = outcome.and_then(|(part, opening)| {
+                    let first = listed.get_or_insert_with(|| Opening::clone(&opening));
+                    if Arc::ptr_eq(first, &opening) {
+                        Ok(part)
+                    } else {
+                        Err(ListError::StorageError)
+                    }
+                });
+                let outcome = outcome.as_ref().map_err(|error| *error);
+                write_list_reply(&mut limited(stream)?, op_id, state, outcome)
             }
         }
         .map_err(ended)?;
@@ -184,8 +205,9 @@ mod tests {
     use std::{env, fs};
 
     use kexat_ipc::message::{
-        CreateError, ReplyError, SetupError, VaultState, read_create_secret_reply,
-        read_hello_reply, read_setup_reply, write_create_secret, write_hello, write_setup,
+        CreateError, ListPart, ListedLogin, ReplyError, SetupError, VaultState,
+        read_create_secret_reply, read_hello_reply, read_list_reply, read_setup_reply,
+        write_create_secret, write_hello, write_list, write_setup,
     };
 
     use super::*;
@@ -215,6 +237,10 @@ mod tests {
                 Job::Save(_, _, answer) => {
                     requests = requests.saturating_add(1);
                     answer.send((Err(CreateError::VaultLocked), state)).unwrap();
+                }
+                Job::List(_, answer) => {
+                    requests = requests.saturating_add(1);
+                    answer.send((Err(ListError::VaultLocked), state)).unwrap();
                 }
                 Job::End => break,
             }
@@ -399,6 +425,84 @@ mod tests {
             let invalid = (Err(CreateError::InvalidRequest), VaultState::Unlocked);
             assert_eq!(save(&second, 4, "made\nup"), invalid);
             assert!(save(&second, 5, "made up last").0.is_ok());
+        });
+    }
+
+    /// A made-up password that no name has.
+    const CANARY: &[u8] = b"made-up canary password;";
+
+    /// Asks for a part of the list. No byte of the reply is from [`CANARY`].
+    fn list(
+        mut stream: &UnixStream,
+        op_id: u64,
+        after: Option<[u8; 16]>,
+    ) -> (Result<ListPart, ListError>, VaultState) {
+        write_list(&mut stream, op_id, after).unwrap();
+        let mut frame = vec![0; 16];
+        stream.read_exact(&mut frame).unwrap();
+        let length = u32::from_be_bytes(frame[..4].try_into().unwrap());
+        let mut payload = vec![0; usize::try_from(length).unwrap()];
+        stream.read_exact(&mut payload).unwrap();
+        assert!(!payload.windows(CANARY.len()).any(|part| part == CANARY));
+        frame.extend(payload);
+        read_list_reply(&mut &frame[..], op_id, after).unwrap()
+    }
+
+    /// Every login has the longest name and the longest username, so each full part is the largest one.
+    #[test]
+    fn a_long_list_comes_in_parts_and_has_each_login_once() {
+        beside_a_vault("list-parts", vault::run, |_, connect| {
+            let locked = (Err(ListError::VaultLocked), VaultState::Uninitialized);
+            assert_eq!(list(&connect(), 2, None), locked);
+            set_up(&connect());
+            let (stream, username) = (connect(), "u".repeat(256));
+            let names: Vec<String> = (0..201).map(|number| format!("{number:0>256}")).collect();
+            for (name, op_id) in names.iter().zip(2..) {
+                write_create_secret(&mut &stream, op_id, name, &username, CANARY).unwrap();
+                let (saved, _) = read_create_secret_reply(&mut &stream, op_id).unwrap();
+                assert!(saved.is_ok());
+            }
+            let (stream, mut logins) = (connect(), Vec::new());
+            for (op_id, count, more) in [(2, 100, true), (3, 100, true), (4, 1, false)] {
+                let after = logins.last().map(|login: &ListedLogin| login.id);
+                let (part, state) = list(&stream, op_id, after);
+                let part = part.unwrap();
+                let found = (part.logins.len(), part.more, state);
+                assert_eq!(found, (count, more, VaultState::Unlocked));
+                logins.extend(part.logins);
+            }
+            assert!(logins.iter().all(|login| login.username == username));
+            let mut listed: Vec<String> = logins.into_iter().map(|login| login.name).collect();
+            listed.sort_unstable();
+            assert!(listed == names);
+        });
+    }
+
+    /// Between two parts somebody deletes the vault and sets up a new one. The rest of the list is refused, and
+    /// a new list is the one of the new vault.
+    #[test]
+    fn the_parts_of_a_list_are_from_one_open_of_the_vault() {
+        beside_a_vault("list-two-vaults", vault::run, |folder, connect| {
+            set_up(&connect());
+            let stream = connect();
+            for op_id in 2..103 {
+                assert!(save(&stream, op_id, &format!("made up {op_id}")).0.is_ok());
+            }
+            let (part, _) = list(&stream, 103, None);
+            let part = part.unwrap();
+            assert!(part.more);
+            fs::remove_dir_all(folder).unwrap();
+            set_up(&connect());
+            let last = part.logins.last().map(|login| login.id);
+            let refused = (Err(ListError::StorageError), VaultState::Unlocked);
+            for op_id in [104, 105] {
+                assert_eq!(list(&stream, op_id, last), refused);
+            }
+            let empty = ListPart {
+                logins: vec![],
+                more: false,
+            };
+            assert_eq!(list(&stream, 106, None), (Ok(empty), VaultState::Unlocked));
         });
     }
 

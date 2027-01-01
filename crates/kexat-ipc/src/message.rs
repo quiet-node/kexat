@@ -1,7 +1,8 @@
-//! The hello, setup and the saving of a login, each with its reply (ADR 0060 sections 2 and 3, and its
+//! The hello, setup, the saving of a login and the list of the logins, each with its reply (ADR 0060 sections 2 and 3, and its
 //! amendments for 0.0.1). Any other kind of message is refused like an unknown one.
 
 use std::io::{self, Read, Write};
+use std::iter;
 use std::ops::RangeInclusive;
 
 use crate::BUILD;
@@ -16,6 +17,8 @@ const SETUP: Kind = Kind(0x0060, 0..=0);
 const SETUP_REPLY: Kind = Kind(0x8060, 0..=4_096);
 const CREATE_SECRET: Kind = Kind(0x0013, 0..=262_144);
 const CREATE_SECRET_REPLY: Kind = Kind(0x8013, 0..=131_072);
+const LIST: Kind = Kind(0x0061, 0..=4_096);
+const LIST_REPLY: Kind = Kind(0x8061, 0..=131_072);
 
 /// The operation id of the hello, the first frame of a connection. Each later one is one higher.
 const HELLO_OP_ID: u64 = 1;
@@ -40,14 +43,21 @@ const CLIENT_KIND: u16 = 0x0011;
 const NAME: u16 = 0x0010;
 const USERNAME: u16 = 0x0011;
 const PASSWORD: u16 = 0x0015;
-/// The tag of the one own field of its reply.
+/// The tag of the one own field of its reply, of the one field of the request for the list, and of the
+/// first repeated field of a part of the list.
 const ITEM_ID: u16 = 0x0010;
+/// The tags of the other fields of a part of the list. The nth id, name and username belong together.
+const LISTED_NAME: u16 = 0x0011;
+const LISTED_USERNAME: u16 = 0x0012;
+const MORE: u16 = 0x0013;
 
 /// The number of bytes that a name and a username can have (the same point).
 const NAME_LENGTHS: RangeInclusive<usize> = 1..=256;
 const USERNAME_LENGTHS: RangeInclusive<usize> = 0..=256;
 /// The number of bytes of the longest password (the same point). The shortest has one.
 pub const LONGEST_PASSWORD: usize = 1_024;
+/// The most logins in one part of the list (the same point).
+pub const MOST_LISTED: usize = 100;
 
 /// The states of the vault that 0.0.1 has (ADR 0060, amendment of 2026-12-31, point 4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,6 +221,89 @@ const fn answer_fits(answer: Result<[u8; 16], CreateError>, state: VaultState) -
     )
 }
 
+/// Why `kexatd` gives no part of the list. The connection stays open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ListError {
+    /// No vault is open. The state beside this error says whether there is one.
+    VaultLocked,
+    /// The system refused a step, or the vault is no longer in its place.
+    StorageError,
+}
+
+impl ListError {
+    /// The number of the code (ADR 0060 section 2).
+    const fn number(self) -> u16 {
+        match self {
+            Self::VaultLocked => 3,
+            Self::StorageError => 17,
+        }
+    }
+
+    /// The outcome with this code, or `None` for a code that this call does not give.
+    const fn outcome(code: u16) -> Option<Result<(), Self>> {
+        match code {
+            0 => Some(Ok(())),
+            3 => Some(Err(Self::VaultLocked)),
+            17 => Some(Err(Self::StorageError)),
+            _ => None,
+        }
+    }
+}
+
+/// Whether the reply to the request for the list can have `outcome` beside `state`, the state after the
+/// call (ADR 0060, amendment of 2027-01-01 on the list, point 1).
+const fn list_fits(outcome: Result<(), ListError>, state: VaultState) -> bool {
+    matches!(
+        (outcome, state),
+        (Ok(()), VaultState::Unlocked)
+            | (
+                Err(ListError::VaultLocked),
+                VaultState::Uninitialized | VaultState::Degraded(_)
+            )
+            | (Err(ListError::StorageError), _)
+    )
+}
+
+/// A saved login as the list shows it. It has no password.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListedLogin {
+    /// The item id.
+    pub id: [u8; 16],
+    /// The name, 1 to 256 bytes.
+    pub name: String,
+    /// The username, up to 256 bytes. It is empty for a login without one.
+    pub username: String,
+}
+
+/// A part of the list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListPart {
+    /// The logins, at most [`MOST_LISTED`], with rising ids.
+    pub logins: Vec<ListedLogin>,
+    /// Whether the list goes on after the last login of this part.
+    pub more: bool,
+}
+
+impl ListPart {
+    /// Whether this part can follow the login with the id `after`, or start the list. Each id is higher
+    /// than the one before, so no login comes twice, and a list that goes on has a login to go on from. So
+    /// a client that asks for one part after the other comes to an end.
+    fn follows(&self, after: Option<[u8; 16]>) -> bool {
+        let ids = self.logins.iter().map(|login| Some(login.id));
+        let before = iter::once(after).chain(ids.clone());
+        before.zip(ids).all(|(before, id)| before < id) && !(self.more && self.logins.is_empty())
+    }
+
+    /// Whether a reply can carry this part after some login.
+    fn can_be_sent(&self) -> bool {
+        let in_bounds = |login: &ListedLogin| {
+            NAME_LENGTHS.contains(&login.name.len())
+                && USERNAME_LENGTHS.contains(&login.username.len())
+        };
+        self.logins.len() <= MOST_LISTED && self.logins.iter().all(in_bounds) && self.follows(None)
+    }
+}
+
 /// A request that follows the hello.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Request {
@@ -218,6 +311,8 @@ pub enum Request {
     Setup,
     /// To save a login.
     CreateSecret(NewLogin),
+    /// To list the logins after the one with this item id, or from the start.
+    List(Option<[u8; 16]>),
 }
 
 /// The login of a request to save one. Its password is in the buffer that the caller of [`read_request`]
@@ -349,8 +444,19 @@ pub fn write_create_secret(
     write_frame_with_secret(writer, CREATE_SECRET.0, op_id, fields, PASSWORD, password)
 }
 
+/// Writes the request for a part of the list: the logins after the one with the item id `after`, or from the
+/// start. `op_id` is one more than that of the request before it.
+///
+/// # Errors
+///
+/// The error of `writer`.
+pub fn write_list(writer: &mut impl Write, op_id: u64, after: Option<[u8; 16]>) -> io::Result<()> {
+    let after = after.as_ref().map(|id| (ITEM_ID, id.as_slice()));
+    write_frame(writer, LIST.0, op_id, after.into_iter())
+}
+
 /// Reads a request after the hello, which has to have the id `op_id`: one to set up a vault, which has no
-/// field, or one to save a login. The password of a login is read straight into the start of `password`,
+/// field, one to save a login, or one for a part of the list. The password of a login is read straight into the start of `password`,
 /// and every length is checked before its value is read.
 ///
 /// # Errors
@@ -363,9 +469,15 @@ pub fn read_request(
     op_id: u64,
     password: &mut [u8; LONGEST_PASSWORD],
 ) -> Result<Request, FrameError> {
-    let (number, mut fields) = Fields::open(reader, &[SETUP, CREATE_SECRET], op_id)?;
+    let (number, mut fields) = Fields::open(reader, &[SETUP, CREATE_SECRET, LIST], op_id)?;
     let request = if number == SETUP.0 {
         Request::Setup
+    } else if number == LIST.0 {
+        Request::List(if fields.has(ITEM_ID)? {
+            Some(fields.field(ITEM_ID, Some)?)
+        } else {
+            None
+        })
     } else {
         Request::CreateSecret(NewLogin {
             name: fields.bytes(NAME, NAME_LENGTHS)?,
@@ -471,6 +583,103 @@ pub fn read_create_secret_reply(
         .ok_or(fields.invalid(Rule::Value))?;
     fields.finish()?;
     Ok((answer, state))
+}
+
+/// Writes the reply to the request for a part of the list. `state` is the state of the vault after the call:
+/// open after `Ok`, none or degraded with [`ListError::VaultLocked`], and any with
+/// [`ListError::StorageError`].
+///
+/// # Errors
+///
+/// [`io::ErrorKind::InvalidInput`] with nothing written for an `answer` with another state, and for a part
+/// that [`read_list_reply`] would refuse. Else the error of `writer`.
+pub fn write_list_reply(
+    writer: &mut impl Write,
+    op_id: u64,
+    state: VaultState,
+    answer: Result<&ListPart, ListError>,
+) -> io::Result<()> {
+    if !list_fits(answer.map(|_| ()), state) || answer.is_ok_and(|part| !part.can_be_sent()) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let code = answer.map_or_else(ListError::number, |_| 0);
+    let more = [u8::from(answer.is_ok_and(|part| part.more))];
+    let mut own: Vec<(u16, &[u8])> = Vec::new();
+    if let Ok(ListPart { logins, .. }) = answer {
+        own.extend(logins.iter().map(|login| (ITEM_ID, login.id.as_slice())));
+        own.extend(
+            logins
+                .iter()
+                .map(|login| (LISTED_NAME, login.name.as_bytes())),
+        );
+        let usernames = logins.iter().map(|login| login.username.as_bytes());
+        own.extend(usernames.map(|username| (LISTED_USERNAME, username)));
+        own.push((MORE, &more));
+    }
+    write_reply(writer, LIST_REPLY.0, op_id, code, state, &own)
+}
+
+/// Reads the reply to the request with the id `op_id` for the logins after `after`. Returns that part of the
+/// list or the reason why there is none, with the state of the vault after the call. A name can hold any
+/// character, so the caller makes those visible that a terminal would obey or hide.
+///
+/// # Errors
+///
+/// Those of [`read_hello_reply`]. An answer beside a state that [`write_list_reply`] does not allow with it, a
+/// text that is not UTF-8, an id that is not higher than the one before, `after` included, and an empty
+/// part of a list that goes on break [`Rule::Value`].
+pub fn read_list_reply(
+    reader: &mut impl Read,
+    op_id: u64,
+    after: Option<[u8; 16]>,
+) -> Result<(Result<ListPart, ListError>, VaultState), ReplyError> {
+    let mut fields = open_reply(reader, LIST_REPLY, op_id)?;
+    let (outcome, state) = common_fields(&mut fields, ListError::outcome)?;
+    let answer = match outcome {
+        Ok(()) => Ok(list_part(&mut fields)?),
+        Err(error) => Err(error),
+    };
+    let follows = answer.as_ref().map_or(true, |part| part.follows(after));
+    let state = state
+        .filter(|state| follows && list_fits(outcome, *state))
+        .ok_or(fields.invalid(Rule::Value))?;
+    fields.finish()?;
+    Ok((answer, state))
+}
+
+/// Reads the own fields of a part of the list: at most [`MOST_LISTED`] ids, then as many names, then as many
+/// usernames, then whether the list goes on. It fails with the first rule that one of them breaks.
+fn list_part<R: Read>(fields: &mut Fields<'_, R>) -> Result<ListPart, FrameError> {
+    let mut ids: Vec<[u8; 16]> = Vec::new();
+    while ids.len() < MOST_LISTED && fields.has(ITEM_ID)? {
+        ids.push(fields.field(ITEM_ID, Some)?);
+    }
+    let names: Vec<String> = ids
+        .iter()
+        .map(|_| text(fields, LISTED_NAME, NAME_LENGTHS))
+        .collect::<Result<_, _>>()?;
+    let mut logins = Vec::new();
+    for (id, name) in ids.into_iter().zip(names) {
+        let username = text(fields, LISTED_USERNAME, USERNAME_LENGTHS)?;
+        logins.push(ListedLogin { id, name, username });
+    }
+    let more = fields.field(MORE, |[more]| match more {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    })?;
+    Ok(ListPart { logins, more })
+}
+
+/// Reads the next field as a text. It fails as [`Fields::bytes`] does, and with [`Rule::Value`] if the text is
+/// not UTF-8.
+fn text<R: Read>(
+    fields: &mut Fields<'_, R>,
+    tag: u16,
+    lengths: RangeInclusive<usize>,
+) -> Result<String, FrameError> {
+    let bytes = fields.bytes(tag, lengths)?;
+    String::from_utf8(bytes).map_err(|_| fields.invalid(Rule::Value))
 }
 
 /// Writes a reply: the code, the eight fields of every reply, then `own`, the fields of its kind. It

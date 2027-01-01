@@ -9,6 +9,7 @@ mod tables;
 
 pub use folder::{DATABASE, KEY_FILE, OpenVault, create, open};
 pub use kexat_types::ItemId;
+pub use login::LoginEntry;
 pub use tables::{Store, VaultRow};
 
 /// Why the store refused. No variant holds a path, an SQL text or a byte of a file. The numbers of

@@ -242,6 +242,9 @@ fn a_changed_row_ends_every_save() {
         let refused = vault.add_login("other name", "", b"made up");
         assert_eq!(refused, Err(StoreError::Damaged), "{change}");
         assert_eq!(count(&vault), before, "{change}");
+        // The list does not leave it out either.
+        let listed = vault.list_logins(None, 100);
+        assert_eq!(listed, Err(StoreError::Damaged), "{change}");
     }
 }
 
@@ -332,6 +335,143 @@ fn a_damaged_page_of_a_login_ends_the_save() {
             assert!(fs::read(&file).unwrap() == bytes, "{case}");
         }
     }
+}
+
+#[test]
+fn a_damaged_page_of_a_login_ends_the_list() {
+    let place = Place::with_vault("login-list-page");
+    let whole = save_long(&place);
+    let file = place.vault().join(DATABASE);
+    for (case, bytes) in damaged(&whole) {
+        fs::write(&file, &whole).unwrap();
+        let vault = opened(&place);
+        // Both as in the test before.
+        run(&vault, "PRAGMA shrink_memory");
+        fs::write(&file, &bytes).unwrap();
+        let listed = vault.list_logins(None, 100);
+        assert_eq!(listed, Err(StoreError::Damaged), "{case}");
+        assert_eq!(count(&vault), Err(StoreError::Damaged), "{case}");
+    }
+}
+
+/// The names and the usernames of a part of the list, and whether more follows.
+fn texts(part: &(Vec<LoginEntry>, bool)) -> (Vec<(&str, &str)>, bool) {
+    let entries = part.0.iter();
+    let texts = entries.map(|entry| (entry.name.as_str(), entry.username.as_str()));
+    (texts.collect(), part.1)
+}
+
+#[test]
+fn the_list_gives_each_login_once_in_parts_of_any_size() {
+    let place = Place::with_vault("login-list");
+    let mut vault = opened(&place);
+    assert_eq!(vault.list_logins(None, 100), Ok((vec![], false)));
+    let long = "x".repeat(256);
+    let mut expected = [
+        ("one name", "first"),
+        ("one name", "second"),
+        ("one name", ""),
+        (&*long, &*long),
+        ("sign \u{202e}", "\u{200b}"),
+        ("last", "first"),
+        ("made-up canary name;", "made-up canary username;"),
+    ];
+    for (name, username) in expected {
+        vault.add_login(name, username, PASSWORD).unwrap();
+    }
+    expected.sort_unstable();
+    for most in 1..=8 {
+        let (mut after, mut all) = (None, Vec::new());
+        loop {
+            let (entries, more) = vault.list_logins(after, most).unwrap();
+            assert!(
+                entries
+                    .iter()
+                    .all(|entry| after < Some(*entry.item_id.as_bytes()))
+            );
+            all.extend(entries);
+            after = all.last().map(|entry| *entry.item_id.as_bytes());
+            // A part that is not the last one is full.
+            assert_eq!(more, all.len() < expected.len());
+            if !more {
+                break;
+            }
+            assert!(all.len().is_multiple_of(most));
+        }
+        assert!(all.is_sorted_by(|one, next| one.item_id.as_bytes() < next.item_id.as_bytes()));
+        let all = (all, false);
+        let (mut all, _) = texts(&all);
+        all.sort_unstable();
+        assert_eq!(all, expected);
+    }
+    // The id to go on from can be any 16 bytes.
+    assert_eq!(
+        vault.list_logins(Some([0xFF; 16]), 100),
+        Ok((vec![], false))
+    );
+    assert_eq!(vault.list_logins(Some([0; 16]), 100).unwrap().0.len(), 7);
+    drop(vault);
+    assert_no_canary(&place);
+}
+
+/// The layout also has an empty username, and a login without a password.
+#[test]
+fn the_list_shows_an_absent_username_as_an_empty_one() {
+    for username in [None, Some("")] {
+        let place = Place::with_vault("login-list-username");
+        let vault = opened(&place);
+        let payload = LoginPayload {
+            name: "made-up name",
+            password: None,
+            username,
+        };
+        insert_sealed(&vault, &payload);
+        let listed = vault.list_logins(None, 100).unwrap();
+        assert_eq!(texts(&listed), (vec![("made-up name", "")], false));
+    }
+}
+
+/// Prints how long the whole list takes with 1,000 logins, in parts of 100, and sets no limit.
+#[test]
+fn the_time_of_a_list_with_many_logins_is_printed() {
+    let place = Place::with_vault("login-list-many");
+    let mut vault = opened(&place);
+    let mut buffer = SecretBuf::new(KEY_LENGTH).unwrap();
+    let key = vault.value_key(&mut buffer).unwrap();
+    let insert = |db: &rusqlite::Transaction<'_>| -> Result<(), StoreError> {
+        for number in 0..1_000 {
+            let place = ValuePlace {
+                item_id: ItemId::from_bytes(random_id()?).unwrap(),
+                version_id: VersionId::from_bytes(random_id()?).unwrap(),
+            };
+            let name = format!("{NAME}{number:04}");
+            let payload = LoginPayload {
+                name: &name,
+                password: Some(BorrowedSecret::new(PASSWORD)),
+                username: Some(USERNAME),
+            };
+            let sealed = seal(&key, &place, &payload)?;
+            let ids = (place.item_id.as_bytes(), place.version_id.as_bytes());
+            let row = (ids.0, ids.1, sealed.expose());
+            db.execute("INSERT INTO login VALUES (?1, ?2, ?3)", row)
+                .unwrap();
+        }
+        Ok(())
+    };
+    vault.store.database.write(insert).unwrap();
+
+    let start = monotonic_now().unwrap();
+    let (mut after, mut listed, mut more) = (None, Vec::new(), true);
+    while more {
+        let (entries, goes_on) = vault.list_logins(after, 100).unwrap();
+        after = entries.last().map(|entry| *entry.item_id.as_bytes());
+        listed.extend(entries);
+        more = goes_on;
+    }
+    let time = monotonic_now().unwrap().saturating_sub(start);
+    assert_eq!(listed.len(), 1_000);
+    let line = format!("\nlist of 1,000 logins: {time:?}\n");
+    io::stdout().lock().write_all(line.as_bytes()).unwrap();
 }
 
 /// A process can be killed while a save goes from the log into the file. A page in the file is then half

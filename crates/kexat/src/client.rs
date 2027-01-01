@@ -1,4 +1,4 @@
-//! The connection to `kexatd`: the hello and the one request after it.
+//! The connection to `kexatd`: the hello and what is asked after it.
 
 use std::io;
 use std::os::unix::net::UnixStream;
@@ -6,8 +6,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use kexat_ipc::message::{
-    CreateError, ReplyError, SetupError, VaultState, read_create_secret_reply, read_hello_reply,
-    read_setup_reply, write_create_secret, write_hello, write_setup,
+    CreateError, ListError, ListedLogin, ReplyError, SetupError, VaultState,
+    read_create_secret_reply, read_hello_reply, read_list_reply, read_setup_reply,
+    write_create_secret, write_hello, write_list, write_setup,
 };
 use kexat_ipc::stream::TimedStream;
 use kexat_sys::{PeerRefused, check_peer, monotonic_now};
@@ -15,8 +16,12 @@ use kexat_sys::{PeerRefused, check_peer, monotonic_now};
 use crate::add::Login;
 use crate::problem::Problem;
 
-/// The operation id of the request, the second frame of its connection.
+/// The operation id of the first request, the second frame of its connection.
 const REQUEST_OP_ID: u64 = 2;
+
+/// The most parts of a list that are asked for, which is 100,000 logins. So a `kexatd` that never ends its
+/// list cannot fill the memory (ADR 0060, amendment of 2027-01-01 on the list, point 2).
+const MOST_PARTS: usize = 1_000;
 
 /// Connects to `kexatd` and exchanges the hello. Returns the connection with the state of the vault, or
 /// `None` if nobody listens. Every error of the connect counts as that: `kexatd` judges the folder of
@@ -109,6 +114,41 @@ pub(crate) fn save(
     }
 }
 
+/// Asks for the whole list, part after part, on a connection after its hello. The connection ends with this
+/// call. The logins come in the order of their ids. One that is saved while this runs can be missing.
+///
+/// # Errors
+///
+/// The problem that `kexatd` names, and [`Problem::NoList`] for `storage_error`, for every missing or invalid
+/// answer, and for a list with more than [`MOST_PARTS`] parts. No part of the list is given then.
+pub(crate) fn list(stream: UnixStream, limit: Duration) -> Result<Vec<ListedLogin>, Problem> {
+    let mut logins: Vec<ListedLogin> = Vec::new();
+    for op_id in (REQUEST_OP_ID..).take(MOST_PARTS) {
+        let after = logins.last().map(|login| login.id);
+        let write = |stream: &mut TimedStream<'_>| write_list(stream, op_id, after);
+        let read = |stream: &mut TimedStream<'_>| read_list_reply(stream, op_id, after);
+        match exchange(&stream, limit, write, read).map_err(|_| Problem::NoList)? {
+            (Ok(part), VaultState::Unlocked) => {
+                logins.extend(part.logins);
+                if !part.more {
+                    return Ok(logins);
+                }
+            }
+            (Err(ListError::VaultLocked), VaultState::Uninitialized) => {
+                return Err(Problem::NoVault);
+            }
+            (Err(ListError::VaultLocked), VaultState::Degraded(fault)) => {
+                return Err(Problem::of(fault));
+            }
+            // `read_list_reply` refuses the two pairs that are here beside `storage_error`.
+            (Ok(_) | Err(ListError::VaultLocked | ListError::StorageError), _) => {
+                return Err(Problem::NoList);
+            }
+        }
+    }
+    Err(Problem::NoList)
+}
+
 /// Sends one request and reads its reply, both within `limit`.
 fn exchange<'a, T>(
     stream: &'a UnixStream,
@@ -135,8 +175,8 @@ mod tests {
 
     use kexat_ipc::frame::{FrameError, Rule, write_refusal};
     use kexat_ipc::message::{
-        Fault, LONGEST_PASSWORD, Request, read_hello, read_request, write_create_secret_reply,
-        write_hello_reply, write_setup_reply,
+        Fault, LONGEST_PASSWORD, ListPart, Request, read_hello, read_request,
+        write_create_secret_reply, write_hello_reply, write_list_reply, write_setup_reply,
     };
 
     use super::*;
@@ -303,5 +343,111 @@ mod tests {
             let refuse = move |theirs: &mut UnixStream| write_refusal(theirs, &error).unwrap();
             assert_eq!(save_against(LONG, refuse), unknown);
         }
+    }
+    /// A part of a made-up list with the logins of these numbers.
+    fn part(numbers: impl Iterator<Item = u8>, more: bool) -> ListPart {
+        let login = |number| ListedLogin {
+            id: [number; 16],
+            name: format!("made-up site {number}"),
+            username: String::new(),
+        };
+        let logins = numbers.map(login).collect();
+        ListPart { logins, more }
+    }
+
+    /// The list from a `kexatd` that gives these replies one after the other. Each request goes on from the
+    /// login that is named beside the reply.
+    fn list_from(
+        replies: Vec<(Option<u8>, VaultState, Result<ListPart, ListError>)>,
+        then: impl FnOnce(&mut UnixStream) + Send + 'static,
+    ) -> Result<Vec<ListedLogin>, Problem> {
+        let act = move |theirs: &mut UnixStream| {
+            for (op_id, (after, state, answer)) in (2..).zip(replies) {
+                let request = read_request(theirs, op_id, &mut [0; LONGEST_PASSWORD]).unwrap();
+                let Request::List(asked) = request else {
+                    panic!("another request");
+                };
+                assert_eq!(asked, after.map(|number| [number; 16]));
+                let answer = answer.as_ref().map_err(|error| *error);
+                write_list_reply(theirs, op_id, state, answer).unwrap();
+            }
+            then(theirs);
+        };
+        against(act, |ours| list(ours, LONG))
+    }
+
+    #[test]
+    fn a_list_comes_whole_from_all_its_parts() {
+        let open = VaultState::Unlocked;
+        let nothing = list_from(vec![(None, open, Ok(part(0..0, false)))], |_| {});
+        assert_eq!(nothing, Ok(vec![]));
+        let replies = vec![
+            (None, open, Ok(part(1..101, true))),
+            (Some(100), open, Ok(part(101..102, true))),
+            (Some(101), open, Ok(part(102..202, false))),
+        ];
+        assert_eq!(list_from(replies, |_| {}), Ok(part(1..202, false).logins));
+        // The logins after the first part are gone.
+        let replies = vec![
+            (None, open, Ok(part(1..3, true))),
+            (Some(2), open, Ok(part(0..0, false))),
+        ];
+        assert_eq!(list_from(replies, |_| {}), Ok(part(1..3, false).logins));
+    }
+
+    #[test]
+    fn a_list_that_does_not_come_whole_is_a_problem() {
+        let (none, open) = (VaultState::Uninitialized, VaultState::Unlocked);
+        let damaged = VaultState::Degraded(Fault::new(5, 0).unwrap());
+        let locked = ListError::VaultLocked;
+        let storage = ListError::StorageError;
+        for (error, state, problem) in [
+            (locked, none, Problem::NoVault),
+            (locked, damaged, Problem::Damaged),
+            (storage, none, Problem::NoList),
+            (storage, open, Problem::NoList),
+            (storage, damaged, Problem::NoList),
+        ] {
+            let first = || (None, open, Ok(part(1..2, true)));
+            let replies = vec![(None, state, Err(error))];
+            assert_eq!(list_from(replies, |_| {}), Err(problem));
+            let replies = vec![first(), (Some(1), state, Err(error))];
+            assert_eq!(list_from(replies, |_| {}), Err(problem));
+        }
+        let closed = |theirs: &mut UnixStream| theirs.shutdown(Shutdown::Both).unwrap();
+        let first = || vec![(None, open, Ok(part(1..3, true)))];
+        assert_eq!(list_from(vec![], closed), Err(Problem::NoList));
+        assert_eq!(list_from(first(), closed), Err(Problem::NoList));
+        // The second part starts with the last login of the first one. Who takes it gets a good end after it.
+        let again = move |theirs: &mut UnixStream| {
+            let (part, last) = (part(2..4, true), part(4..5, false));
+            let mut password = [0; LONGEST_PASSWORD];
+            for (op_id, part) in [(3, part), (4, last)] {
+                if read_request(theirs, op_id, &mut password).is_ok() {
+                    write_list_reply(theirs, op_id, open, Ok(&part)).unwrap();
+                }
+            }
+        };
+        assert_eq!(list_from(first(), again), Err(Problem::NoList));
+    }
+
+    /// Each part is valid and has a higher id than the one before.
+    #[test]
+    fn a_list_without_an_end_is_a_problem() {
+        let endless = |theirs: &mut UnixStream| {
+            let mut password = [0; LONGEST_PASSWORD];
+            for op_id in 2_u64.. {
+                let Ok(Request::List(_)) = read_request(theirs, op_id, &mut password) else {
+                    return;
+                };
+                let mut part = part(0..1, true);
+                part.logins[0].id[..8].copy_from_slice(&op_id.to_be_bytes());
+                write_list_reply(theirs, op_id, VaultState::Unlocked, Ok(&part)).unwrap();
+            }
+        };
+        assert_eq!(
+            against(endless, |ours| list(ours, LONG)),
+            Err(Problem::NoList)
+        );
     }
 }
