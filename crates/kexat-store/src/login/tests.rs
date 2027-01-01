@@ -601,46 +601,62 @@ fn child_saves_until_it_is_killed() {
     }
 }
 
-/// `kill -9` at 15 points, spread over the time of one save and a little past its end. Nobody can say
-/// which step each one meets. Every login that was confirmed is there, and at most the one after it,
-/// whole. This is one cell of SA/S-23; it also searches the files as the test above does.
+/// One `kill -9` of a child, at the time of this many saves after one that it confirmed. Every login
+/// that was confirmed is there, and at most the one after it, whole.
+fn kill_while_saving(place: &Place, saves: f64) {
+    let mut child = saving_child("login::tests::child_saves_until_it_is_killed", place)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut confirmed = lines.filter_map(|line| {
+        let line = line.unwrap();
+        line.strip_prefix("saved ")?.parse::<usize>().ok()
+    });
+    // A save takes longer on one machine than on another, so each kill measures it: the mean of the
+    // four saves after the first confirmed one.
+    confirmed.next().unwrap();
+    let start = monotonic_now().unwrap();
+    let known = confirmed.nth(3).unwrap();
+    let four_saves = monotonic_now().unwrap().saturating_sub(start);
+    thread::sleep(four_saves.mul_f64(saves / 4.0));
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let last = confirmed.last().unwrap_or(known);
+
+    assert_no_canary(place);
+    let vault = opened(place);
+    let check = vault
+        .store
+        .database
+        .read(|db| db.query_one("PRAGMA integrity_check", (), |row| row.get::<_, String>(0)));
+    assert_eq!(check, Ok("ok".to_owned()));
+    let found = saved(&vault);
+    // The numbers start at 0.
+    let certain = last.saturating_add(1);
+    assert!(
+        (certain..=certain.saturating_add(1)).contains(&found.len()),
+        "{} saved, {certain} confirmed, killed after {saves} saves",
+        found.len()
+    );
+    assert!(found == numbered(found.len()));
+}
+
+/// 15 kills for each vault, spread over the time of one save and a little past its end: 1,050 kills on
+/// Linux, where one takes the least time, and 15 on a Mac. Each waits for another part of a save, but
+/// nobody can say which step it meets. A killed process is no loss of power: what it has written stays
+/// with the system. This is one cell of SA/S-23; it also searches the files as the test above does.
 #[test]
 fn a_kill_at_any_point_loses_no_confirmed_login() {
-    let place = Place::with_vault("login-kill");
-    for round in 0_u32..15 {
-        let mut child = saving_child("login::tests::child_saves_until_it_is_killed", &place)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let lines = BufReader::new(child.stdout.take().unwrap()).lines();
-        let mut confirmed = lines.filter_map(|line| {
-            let line = line.unwrap();
-            line.strip_prefix("saved ")?.parse::<usize>().ok()
-        });
-        // A save takes longer on one machine than on another, so each round measures it: the mean of
-        // the four saves after the first confirmed one.
-        confirmed.next().unwrap();
-        let start = monotonic_now().unwrap();
-        let known = confirmed.nth(3).unwrap();
-        let four_saves = monotonic_now().unwrap().saturating_sub(start);
-        // Round 12 waits for one whole save.
-        thread::sleep(four_saves.mul_f64(f64::from(round) / 48.0));
-        child.kill().unwrap();
-        child.wait().unwrap();
-        let last = confirmed.last().unwrap_or(known);
-
-        assert_no_canary(&place);
-        let vault = opened(&place);
-        let check = vault
-            .store
-            .database
-            .read(|db| db.query_one("PRAGMA integrity_check", (), |row| row.get::<_, String>(0)));
-        assert_eq!(check, Ok("ok".to_owned()));
-        let found = saved(&vault);
-        // The numbers start at 0.
-        let certain = last.saturating_add(1);
-        assert!((certain..=certain.saturating_add(1)).contains(&found.len()));
-        assert!(found == numbered(found.len()));
+    const VAULTS: u32 = if cfg!(target_os = "linux") { 70 } else { 1 };
+    for vault in 0..VAULTS {
+        // A save opens every saved login, so a new vault keeps it short.
+        let place = Place::with_vault("login-kill");
+        // The kills of this vault fall between those of the vault before.
+        let shift = f64::from(vault) / f64::from(VAULTS);
+        for kill in 0_u32..15 {
+            kill_while_saving(&place, (f64::from(kill) + shift) / 12.0);
+        }
     }
 }
