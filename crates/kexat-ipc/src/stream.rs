@@ -234,8 +234,33 @@ mod tests {
     #[test]
     fn a_peer_that_does_nothing_cannot_hold_a_reader_or_a_writer() {
         let (ours, _theirs) = UnixStream::pair().unwrap();
-        is_late(&ours, SHORT, |stream| stream.read_exact(&mut [0]));
+        let read = |stream: &mut TimedStream<'_>| stream.read_exact(&mut [0]);
+        is_late(&ours, SHORT, read);
         is_late(&ours, SHORT, |stream| stream.write_all(&more_than_fits()));
+        // A read still waits after a write that failed, and after one that did not.
+        is_late(&ours, SHORT, read);
+        let (ours, _theirs) = UnixStream::pair().unwrap();
+        is_late(&ours, SHORT, |stream| {
+            stream.write_all(b"x")?;
+            read(stream)
+        });
+    }
+
+    #[test]
+    fn a_timer_that_ends_early_is_the_end_of_the_time_too() {
+        let (ours, _theirs) = UnixStream::pair().unwrap();
+        ours.set_nonblocking(true).unwrap();
+        script(&[Some(1); 3]);
+        let mut stream = TimedStream::new(&ours, scripted, LONG).unwrap();
+        fails(stream.read(&mut [0]), ErrorKind::TimedOut);
+    }
+
+    #[test]
+    fn only_the_error_of_a_closed_connection_is_passed_over() {
+        assert!(unless_closed(Ok(())).is_ok());
+        assert!(unless_closed(Err(ErrorKind::InvalidInput.into())).is_ok());
+        let other = unless_closed(Err(ErrorKind::PermissionDenied.into()));
+        fails(other, ErrorKind::PermissionDenied);
     }
 
     #[test]
