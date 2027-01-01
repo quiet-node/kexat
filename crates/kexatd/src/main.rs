@@ -15,7 +15,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::mpsc::sync_channel;
-use std::{env, fs, panic, process, thread};
+use std::{env, fs, process, thread};
 
 use kexat_ipc::place::{EXIT_FOLDER, FOLDER};
 
@@ -57,7 +57,7 @@ fn start() -> Result<(), u8> {
 /// Ends the whole process at a panic in any thread (ADR 0055, item 9), in every build and without a word:
 /// the text of a panic can hold what must not be printed.
 fn abort_on_panic() {
-    panic::set_hook(Box::new(|_| process::abort()));
+    std::panic::set_hook(Box::new(|_| process::abort()));
 }
 
 /// The home folder without a link in its path. The links are followed once, so that the lock, the socket

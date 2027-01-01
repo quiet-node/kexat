@@ -124,16 +124,19 @@ impl SetupError {
 }
 
 /// Whether the reply to setup can have `outcome` beside `state`, the state after the call (ADR 0060
-/// section 1, step 7). A failed write goes with every state, because it can come before the vault has
-/// its name or after: the last flush can fail for a vault that then opens, or does not. Random bytes are
-/// needed only before, so without them there is no vault.
+/// section 1, step 7). After a failed write there is no vault, or one that does not open: for a vault
+/// that opens, `kexatd` has repeated the last flush, and setup is done. Random bytes are needed only
+/// before the vault gets its name, so without them there is no vault.
 const fn go_together(outcome: Result<(), SetupError>, state: VaultState) -> bool {
     matches!(
         (outcome, state),
         (Ok(()) | Err(SetupError::VaultExists), VaultState::Unlocked)
             | (Err(SetupError::VaultLocked), VaultState::Degraded(_))
             | (Err(SetupError::RandomError), VaultState::Uninitialized)
-            | (Err(SetupError::StorageError), _)
+            | (
+                Err(SetupError::StorageError),
+                VaultState::Uninitialized | VaultState::Degraded(_)
+            )
     )
 }
 
@@ -238,7 +241,7 @@ pub fn read_setup(reader: &mut impl Read, op_id: u64) -> Result<(), FrameError> 
 
 /// Writes the reply to setup. `state` is the state of the vault after it: open after `Ok` and
 /// [`SetupError::VaultExists`], degraded with [`SetupError::VaultLocked`], none with
-/// [`SetupError::RandomError`], and any with [`SetupError::StorageError`].
+/// [`SetupError::RandomError`], and none or degraded with [`SetupError::StorageError`].
 ///
 /// # Errors
 ///

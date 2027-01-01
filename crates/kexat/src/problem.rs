@@ -38,8 +38,6 @@ pub(crate) enum Problem {
     NotOpened,
     /// The vault could not be written.
     Storage,
-    /// A write failed at the end of setup, and yet the vault is open.
-    NotFlushed,
     /// The system gave no random bytes.
     NoRandom,
     /// The answer to setup was lost, and there is a vault now.
@@ -105,9 +103,6 @@ impl Problem {
             Self::Storage => {
                 "The vault could not be saved: free some space on the disk, or, if the folder of Kexat has an entry vault.new that Kexat did not make, move it away, and then run kexat setup again."
             }
-            Self::NotFlushed => {
-                "There is a vault now, but something went wrong while it was saved, so it may be gone after a restart of your Mac."
-            }
             Self::NoRandom => {
                 "Your Mac gave no random numbers, so no vault was made: please run kexat setup again."
             }
@@ -126,7 +121,7 @@ impl Problem {
 mod tests {
     use super::*;
 
-    const ALL: [Problem; 18] = [
+    const ALL: [Problem; 17] = [
         Problem::Usage,
         Problem::NoHome,
         Problem::LongHome,
@@ -140,7 +135,6 @@ mod tests {
         Problem::Damaged,
         Problem::NotOpened,
         Problem::Storage,
-        Problem::NotFlushed,
         Problem::NoRandom,
         Problem::AnswerLost,
         Problem::NotReady,

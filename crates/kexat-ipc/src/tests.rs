@@ -177,7 +177,7 @@ const RESULTS: [(Result<(), SetupError>, u32, &[u32]); 5] = [
     (Ok(()), 0, &[6]),
     (Err(SetupError::VaultExists), 2, &[6]),
     (Err(SetupError::VaultLocked), 3, &[2]),
-    (Err(SetupError::StorageError), 17, &[1, 2, 6]),
+    (Err(SetupError::StorageError), 17, &[1, 2]),
     (Err(SetupError::RandomError), 28, &[1]),
 ];
 

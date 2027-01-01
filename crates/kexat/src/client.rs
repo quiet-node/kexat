@@ -59,15 +59,15 @@ pub(crate) fn setup(stream: UnixStream, limit: Duration) -> Result<(), Problem> 
     match exchange(&stream, limit, write, read)? {
         (Ok(()), VaultState::Unlocked) => Ok(()),
         (Err(SetupError::VaultExists), _) => Err(Problem::VaultExists),
-        // The last flush can fail for a vault that has its name already, and that then opens or not.
-        (Err(SetupError::StorageError), VaultState::Unlocked) => Err(Problem::NotFlushed),
         (Err(SetupError::StorageError), VaultState::Uninitialized) => Err(Problem::Storage),
         (Err(SetupError::VaultLocked | SetupError::StorageError), VaultState::Degraded(fault)) => {
             Err(Problem::of(fault))
         }
         (Err(SetupError::RandomError), _) => Err(Problem::NoRandom),
         // `read_setup_reply` refuses these.
-        (Ok(()) | Err(SetupError::VaultLocked), _) => Err(Problem::NoAnswer),
+        (Ok(()) | Err(SetupError::VaultLocked | SetupError::StorageError), _) => {
+            Err(Problem::NoAnswer)
+        }
     }
 }
 
@@ -230,7 +230,6 @@ mod tests {
                 Problem::NotOpened,
             ),
             (Err(SetupError::StorageError), none, Problem::Storage),
-            (Err(SetupError::StorageError), open, Problem::NotFlushed),
             (Err(SetupError::StorageError), degraded(5), Problem::Damaged),
             (Err(SetupError::RandomError), none, Problem::NoRandom),
         ] {

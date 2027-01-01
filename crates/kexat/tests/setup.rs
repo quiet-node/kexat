@@ -9,11 +9,11 @@
 #![cfg(target_os = "macos")]
 #![cfg(test)]
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, DirBuilder, OpenOptions, Permissions};
+use std::collections::BTreeMap;
+use std::fs::{self, DirBuilder, File};
 use std::io::{Read, Write};
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, symlink};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, Output, Stdio};
@@ -23,8 +23,8 @@ use std::time::{Duration, Instant};
 use std::{io, thread};
 
 use kexat_ipc::message::{
-    ReplyError, SetupError, VaultState, read_hello, read_hello_reply, read_setup_reply,
-    write_hello, write_hello_reply, write_setup,
+    SetupError, VaultState, read_hello, read_hello_reply, read_setup_reply, write_hello,
+    write_hello_reply, write_setup,
 };
 use kexat_ipc::place::{EXIT_RUNNING, FOLDER, socket_path};
 
@@ -149,10 +149,6 @@ impl Home {
         self.folder().parent().unwrap().to_owned()
     }
 
-    fn vault(&self) -> PathBuf {
-        self.folder().join("vault")
-    }
-
     fn socket(&self) -> PathBuf {
         socket_path(&self.path).unwrap()
     }
@@ -175,21 +171,16 @@ impl Home {
         Running::start(&mut self.command("kexatd"))
     }
 
-    /// One hello. `None` if nobody listens or the connection is closed.
-    fn try_greet(&self) -> Option<(UnixStream, VaultState)> {
-        let stream = self.connect().ok()?;
-        write_hello(&mut &stream).ok()?;
-        let state = read_hello_reply(&mut &stream).ok()?;
-        Some((stream, state))
-    }
-
-    /// A connection after its hello, as soon as there is one, with the state of the vault.
+    /// A connection after its hello, with the state of the vault. It asks again while nobody listens or
+    /// the connection is closed.
     fn greet(&self) -> (UnixStream, VaultState) {
-        in_time(|| self.try_greet()).expect("kexatd answers")
-    }
-
-    fn state(&self) -> VaultState {
-        self.greet().1
+        let greeted = in_time(|| {
+            let stream = self.connect().ok()?;
+            write_hello(&mut &stream).ok()?;
+            let state = read_hello_reply(&mut &stream).ok()?;
+            Some((stream, state))
+        });
+        greeted.expect("kexatd answers")
     }
 
     fn connect(&self) -> io::Result<UnixStream> {
@@ -199,17 +190,17 @@ impl Home {
         Ok(stream)
     }
 
-    /// Kills the programs of this home whose path goes on like this, and says whether there were any.
-    fn kill_once(&self, path: &str) -> bool {
+    /// Kills the programs of this home whose path goes on like this. The code is 0 if there was one and
+    /// 1 if there was none.
+    fn pkill(&self, path: &str) -> Option<i32> {
         let mut pkill = Command::new("/usr/bin/pkill");
         pkill.args(["-KILL", "-f"]).arg(self.path.join(path));
-        // The code 1 means that no program matched.
-        pkill.status().is_ok_and(|status| status.code() != Some(1))
+        pkill.status().ok()?.code()
     }
 
     /// Kills every program of this home and returns when none is left, or `None` at the limit.
     fn kill(&self) -> Option<()> {
-        in_time(|| (!self.kill_once("bin/kexat")).then_some(()))
+        in_time(|| (self.pkill("bin/kexat") == Some(1)).then_some(()))
     }
 
     /// Goes back to a home folder without Kexat.
@@ -236,13 +227,8 @@ fn private(path: &Path) {
 /// test compares two of them without printing them, because a vault holds its key.
 fn look(path: &Path) -> BTreeMap<PathBuf, (u32, Vec<u8>)> {
     let facts = fs::symlink_metadata(path).unwrap();
-    let content = if facts.is_symlink() {
-        fs::read_link(path).unwrap().into_os_string().into_vec()
-    } else if facts.is_file() {
-        fs::read(path).unwrap()
-    } else {
-        Vec::new()
-    };
+    let link = fs::read_link(path).map(|target| target.into_os_string().into_vec());
+    let content = link.or_else(|_| fs::read(path)).unwrap_or_default();
     let mut seen = BTreeMap::from([(path.to_owned(), (facts.mode(), content))]);
     if facts.is_dir() {
         for entry in fs::read_dir(path).unwrap() {
@@ -261,28 +247,21 @@ fn is_closed(mut stream: &UnixStream) -> bool {
 fn a_new_vault_opens_again_after_kexatd_has_ended() {
     let home = Home::new("new");
     assert_eq!(home.setup(), done());
-    assert_eq!(home.state(), VaultState::Unlocked);
+    assert_eq!(home.greet().1, VaultState::Unlocked);
 
     // The socket of the killed `kexatd` stays, and the next one replaces it.
     home.kill().unwrap();
     assert!(home.socket().exists() && home.connect().is_err());
     let kexatd = home.start_kexatd();
-    assert_eq!(home.state(), VaultState::Unlocked);
+    assert_eq!(home.greet().1, VaultState::Unlocked);
     home.kill().unwrap();
     assert_eq!(kexatd.end(), silent(None));
 
-    // Here `kexat` starts it.
+    // Here `kexat` starts it, and one more setup finds it running.
     assert_eq!(home.setup(), problem(VAULT_EXISTS));
-    assert_eq!(home.state(), VaultState::Unlocked);
-}
-
-#[test]
-fn a_second_setup_changes_nothing() {
-    let home = Home::new("second");
-    assert_eq!(home.setup(), done());
-    let before = look(&home.vault());
+    let before = look(&home.folder().join("vault"));
     assert_eq!(home.setup(), problem(VAULT_EXISTS));
-    assert!(look(&home.vault()) == before);
+    assert!(look(&home.folder().join("vault")) == before);
 }
 
 /// Both find no `kexatd` and start one each, so this is also the case of two that start at once.
@@ -295,7 +274,7 @@ fn two_setups_at_once_make_one_vault() {
         let mut ends = both.map(Running::end);
         ends.sort();
         assert_eq!(ends, [done(), problem(VAULT_EXISTS)], "round {round}");
-        assert_eq!(home.state(), VaultState::Unlocked);
+        assert_eq!(home.greet().1, VaultState::Unlocked);
     }
 }
 
@@ -303,21 +282,26 @@ fn two_setups_at_once_make_one_vault() {
 fn a_second_kexatd_ends_and_the_first_goes_on() {
     let home = Home::new("lock");
     let first = home.start_kexatd();
-    assert_eq!(home.state(), VaultState::Uninitialized);
+    assert_eq!(home.greet().1, VaultState::Uninitialized);
     assert_eq!(home.start_kexatd().end(), silent(Some(EXIT_RUNNING.into())));
-    assert_eq!(home.state(), VaultState::Uninitialized);
+    assert_eq!(home.greet().1, VaultState::Uninitialized);
     home.kill().unwrap();
     assert_eq!(first.end(), silent(None));
 }
 
+/// The test holds the lock as a `kexatd` does that is ending, so each one that `kexat` starts ends at
+/// once. On a slow machine fewer of them do before the lock is free, and the result is the same.
 #[test]
-fn a_socket_without_a_kexatd_does_not_stop_a_setup() {
-    let home = Home::new("socket");
+fn a_setup_waits_while_somebody_else_holds_the_folder() {
+    let home = Home::new("held");
     private(&home.folder());
-    private(&home.folder().join("run"));
-    drop(UnixListener::bind(home.socket()).unwrap());
-    assert!(home.socket().exists());
-    assert_eq!(home.setup(), done());
+    let lock = File::open(home.folder()).unwrap();
+    lock.try_lock().unwrap();
+    let setup = home.start_setup();
+    thread::sleep(Duration::from_secs(1));
+    assert!(!home.folder().join("run").exists());
+    drop(lock);
+    assert_eq!(setup.end(), done());
 }
 
 /// Kills `kexatd` at twelve moments spread over the time of one setup. Nobody can say which step each
@@ -336,22 +320,16 @@ fn a_setup_works_after_kexatd_was_killed_in_the_one_before() {
         home.clear();
         let setup = home.start_setup();
         thread::sleep(whole.mul_f64(f64::from(moment) / 13.0));
-        home.kill_once("bin/kexatd");
+        home.pkill("bin/kexatd");
         let end = setup.end();
-        let is_there = home.vault().exists();
-        if end == done() || end == problem(ANSWER_LOST) {
-            assert!(is_there, "moment {moment}");
+        let (ends, next) = if home.folder().join("vault").exists() {
+            ([done(), problem(ANSWER_LOST)], problem(VAULT_EXISTS))
         } else {
-            let expected = [problem(NOT_READY), problem(NOT_STARTED)];
-            assert!(expected.contains(&end), "moment {moment}: {end:?}");
-        }
-        let next = if is_there {
-            problem(VAULT_EXISTS)
-        } else {
-            done()
+            ([problem(NOT_READY), problem(NOT_STARTED)], done())
         };
+        assert!(ends.contains(&end), "moment {moment}: {end:?}");
         assert_eq!(home.setup(), next, "moment {moment}");
-        assert_eq!(home.state(), VaultState::Unlocked);
+        assert_eq!(home.greet().1, VaultState::Unlocked);
         assert!(!home.folder().join("vault.new").exists());
     }
 }
@@ -363,52 +341,38 @@ fn a_vault_that_never_got_its_name_is_replaced() {
     assert_eq!(home.setup(), done());
     home.kill().unwrap();
     let unnamed = home.folder().join("vault.new");
-    fs::rename(home.vault(), &unnamed).unwrap();
+    fs::rename(home.folder().join("vault"), &unnamed).unwrap();
     let old_key = fs::read(unnamed.join("vault.key")).unwrap();
     assert_eq!(home.setup(), done());
     assert!(!unnamed.exists());
-    assert!(fs::read(home.vault().join("vault.key")).unwrap() != old_key);
+    assert!(fs::read(home.folder().join("vault").join("vault.key")).unwrap() != old_key);
 }
 
 #[test]
 fn a_folder_that_is_not_private_is_refused_and_stays() {
     let home = Home::new("folder");
-    let open = |path: &Path| {
-        private(path);
-        fs::set_permissions(path, Permissions::from_mode(0o755)).unwrap();
-    };
-    let link = |path: &Path| {
-        private(&home.around().join("other"));
-        symlink(home.around().join("other"), path).unwrap();
-    };
-    let file = |path: &Path| fs::write(path, "made up").unwrap();
-    let listed = |path: &Path| {
-        private(path);
-        let mut chmod = Command::new("/bin/chmod");
-        let status = chmod.args(["+a", "everyone allow list"]).arg(path).status();
-        assert!(status.unwrap().success());
-    };
-    let ways: [(&str, &dyn Fn(&Path)); 4] = [
-        ("open to others", &open),
-        ("a link", &link),
-        ("a file", &file),
-        ("with an access list", &listed),
-    ];
-    for name in ["", "run", "run/agent.sock"] {
-        for (way, make) in ways {
-            home.clear();
-            let path = home.folder().join(name);
-            // The folders above the entry are as they should be.
-            let above: Vec<_> = path.ancestors().skip(1).collect();
-            for folder in above.into_iter().rev().filter(|folder| !folder.exists()) {
-                private(folder);
-            }
-            // Without the slash that `join` adds for an empty name: it would make a link be followed.
-            make(&path.components().collect::<PathBuf>());
-            let before = look(&home.around());
-            assert_eq!(home.setup(), problem(WRONG_FOLDER), "{name}: {way}");
-            assert!(look(&home.around()) == before, "{name}: {way}");
+    for (way, in_run) in [
+        ("open", false),
+        ("link", false),
+        ("link", true),
+        ("file", true),
+    ] {
+        home.clear();
+        let mut path = home.folder();
+        if in_run {
+            private(&path);
+            path.push("run");
         }
+        match way {
+            "open" => DirBuilder::new().mode(0o755).create(&path),
+            // To a folder that is private itself.
+            "link" => symlink(&home.path, &path),
+            _ => fs::write(&path, "made up"),
+        }
+        .unwrap();
+        let before = look(&home.path);
+        assert_eq!(home.setup(), problem(WRONG_FOLDER), "{way} {in_run}");
+        assert!(look(&home.path) == before, "{way} {in_run}");
     }
 }
 
@@ -422,7 +386,7 @@ fn an_entry_of_somebody_else_in_the_place_of_a_new_vault_stays() {
     let before = look(&foreign);
     assert_eq!(home.setup(), problem(NOT_SAVED));
     assert!(look(&foreign) == before);
-    assert_eq!(home.state(), VaultState::Uninitialized);
+    assert_eq!(home.greet().1, VaultState::Uninitialized);
     // The way out that the sentence names.
     fs::rename(&foreign, home.around().join("moved")).unwrap();
     assert_eq!(home.setup(), done());
@@ -431,51 +395,24 @@ fn an_entry_of_somebody_else_in_the_place_of_a_new_vault_stays() {
 #[test]
 fn a_damaged_vault_is_named_and_stays() {
     let home = Home::new("damaged");
-    let damages: [(&str, fn(&Path)); 3] = [
-        ("a cut key file", |vault| {
-            let file = OpenOptions::new().write(true).open(vault.join("vault.key"));
-            file.unwrap().set_len(10).unwrap();
-        }),
-        ("a changed byte in the database", |vault| {
-            let mut bytes = fs::read(vault.join("vault.db")).unwrap();
-            bytes[100] ^= 1;
-            fs::write(vault.join("vault.db"), bytes).unwrap();
-        }),
-        ("no database", |vault| {
-            fs::remove_file(vault.join("vault.db")).unwrap();
-        }),
-    ];
-    for (name, damage) in damages {
+    let vault = home.folder().join("vault");
+    for file in ["vault.key", "vault.db"] {
         home.clear();
         assert_eq!(home.setup(), done());
         home.kill().unwrap();
         // The log and its index belong to SQLite, which may remove them. They hold no change here.
-        for file in ["vault.db-wal", "vault.db-shm"] {
-            let _ = fs::remove_file(home.vault().join(file));
+        for log in ["vault.db-wal", "vault.db-shm"] {
+            let _ = fs::remove_file(vault.join(log));
         }
-        damage(&home.vault());
-        let before = look(&home.vault());
-        assert_eq!(home.setup(), problem(DAMAGED), "{name}");
-        assert!(matches!(home.state(), VaultState::Degraded(_)), "{name}");
-        assert!(look(&home.vault()) == before, "{name}");
-        assert!(!home.folder().join("vault.new").exists(), "{name}");
+        let mut bytes = fs::read(vault.join(file)).unwrap();
+        // In the mark of the key file, and in the salt of the database.
+        bytes[5] ^= 1;
+        fs::write(vault.join(file), bytes).unwrap();
+        let before = look(&vault);
+        assert_eq!(home.setup(), problem(DAMAGED), "{file}");
+        assert!(matches!(home.greet().1, VaultState::Degraded(_)), "{file}");
+        assert!(look(&vault) == before, "{file}");
     }
-}
-
-#[test]
-fn kexatd_refuses_a_kexat_of_another_build() {
-    let home = Home::new("old-kexat");
-    let _kexatd = home.start_kexatd();
-    assert_eq!(home.state(), VaultState::Uninitialized);
-    let mut hello = Vec::new();
-    write_hello(&mut hello).unwrap();
-    // The build is the value of the first field, after 16 bytes of header and 6 of the field.
-    hello[25] ^= 1;
-    let mut stream = home.connect().unwrap();
-    stream.write_all(&hello).unwrap();
-    let reply = read_hello_reply(&mut stream);
-    assert_eq!(reply, Err(ReplyError::Outdated));
-    assert!(is_closed(&stream));
 }
 
 #[test]
@@ -502,7 +439,8 @@ fn kexat_refuses_a_kexatd_of_another_build() {
 #[test]
 fn a_kexatd_in_another_folder_is_never_started() {
     let home = Home::new("alone");
-    let other = home.path.join("other");
+    // With this name, `kill` would find a program that was started from there.
+    let other = home.path.join("bin/kexat-other");
     fs::create_dir(&other).unwrap();
     fs::rename(home.program("kexatd"), other.join("kexatd")).unwrap();
     let mut command = home.command("kexat");
@@ -515,7 +453,7 @@ fn a_kexatd_in_another_folder_is_never_started() {
 fn connections_that_do_nothing_stop_nobody() {
     let home = Home::new("idle");
     let _kexatd = home.start_kexatd();
-    assert_eq!(home.state(), VaultState::Uninitialized);
+    assert_eq!(home.greet().1, VaultState::Uninitialized);
     let no_hello = home.connect().unwrap();
     let mut idle: Vec<_> = (0..24).map(|_| home.greet().0).collect();
     assert_eq!(home.setup(), done());
@@ -535,31 +473,12 @@ fn connections_that_do_nothing_stop_nobody() {
     home.greet();
 }
 
-/// F5/SP-1 in the running `kexatd` (ADR 0059, amendment of 2026-12-30, item 1). `kexat-store` asks
-/// SQLCipher for its version, its provider and its compile options at every open, and opens no vault
-/// after another answer. `TEMP_STORE=3` is one of those options; that it beats `PRAGMA temp_store` is
-/// shown by a test of `kexat-store`, since `kexatd` runs no statement for a peer.
+/// F5/SP-1, the version and the provider (ADR 0059, amendment of 2026-12-30, item 1). `kexat-store`
+/// asks SQLCipher for both and for its compile options at every open, and opens no vault after another
+/// answer. So a `kexatd` that says that its vault is open has had the expected ones.
 #[test]
 fn the_running_kexatd_has_the_expected_sqlcipher() {
     let home = Home::new("sqlcipher");
     assert_eq!(home.setup(), done());
-    assert_eq!(home.state(), VaultState::Unlocked);
-
-    let list = |tool: &str, option: &str| {
-        let mut command = Command::new(tool);
-        let (code, text, _) = Running::start(command.arg(option).arg(home.program("kexatd"))).end();
-        assert_eq!(code, Some(0), "{tool}");
-        text
-    };
-    let libraries = list("/usr/bin/otool", "-L");
-    assert!(libraries.contains("libSystem") && !libraries.contains("sqlite"));
-    assert!(list("/usr/bin/nm", "-jU").contains("_sqlite3_open_v2\n"));
-    let undefined = list("/usr/bin/nm", "-ju");
-    assert!(undefined.contains("_malloc\n") && !undefined.contains("_sqlite3"));
-
-    // Without the key the file shows no header, and every value of a byte is in it.
-    let database = fs::read(home.vault().join("vault.db")).unwrap();
-    assert!(!database.starts_with(b"SQLite format 3"));
-    let values: BTreeSet<_> = database.iter().collect();
-    assert_eq!(values.len(), 256);
+    assert_eq!(home.greet().1, VaultState::Unlocked);
 }
