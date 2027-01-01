@@ -268,12 +268,12 @@ class Allowlist(unittest.TestCase):
                     self.red(f"fuzz/Cargo.toml: it may not name {package_name} under dependencies", files)
 
     def test_the_rows_are_those_of_the_records(self):
-        """The rows of ADR 0045 that are accepted: the amendment on admission in groups, items 5 and 8, and for `libc` the amendment on the calls of the secret buffer. `kexat-store` has its row from IMPLEMENTATION_PLAN section 3.6, the fuzz package has its row from ADR 0054."""
+        """The rows of ADR 0045 that are accepted: the amendment on admission in groups, items 5 and 8, and for `libc` the amendment on the calls of the secret buffer. `kexat-store` has its row from IMPLEMENTATION_PLAN section 3.6, `kexat-sys` has `rusqlite` from ADR 0013 (amendment "a failed first start of SQLCipher is final", point 4), the fuzz package has its row from ADR 0054."""
         packages = {"chacha20poly1305", "cipher", "getrandom", "hkdf", "hmac", "poly1305", "sha2", "subtle", "zeroize"}
         self.assertEqual(ca.MAY_NAME, {
             "crates/kexat-crypto": {"dependencies": packages},
             "crates/kexat-store": {"dependencies": {"rusqlite"}},
-            "crates/kexat-sys": {"dependencies": {"libc", "zeroize"}},
+            "crates/kexat-sys": {"dependencies": {"libc", "rusqlite", "zeroize"}},
             "fuzz": {"dependencies": {"libfuzzer-sys"}},
         })
 
