@@ -142,9 +142,7 @@ fn create_as(folder: &Path, build: &database::Build) -> Result<(), StoreError> {
 
 /// Opens the vault in `folder`, an absolute path as in [`create`]. It never makes a missing or
 /// damaged file good. The changes that a killed process left in the write-ahead log stay there until the
-/// next save, and a vault that is refused keeps its log and its database as they are. One write can
-/// come before a refusal: a database without a write-ahead log can have it turned on by then
-/// (ADR 0013, amendment of 2027-01-01, item 5).
+/// next save, and a vault that is refused keeps its log and its database as they are.
 ///
 /// A process opens a vault once at a time: SQLite loses its locks on a file when another handle to
 /// that file closes, and every open makes such a handle for its checks.

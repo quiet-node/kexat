@@ -647,6 +647,28 @@ fn a_database_with_two_swapped_pages_is_refused() {
     place.refuses(StoreError::Damaged, "two swapped pages");
 }
 
+/// The key, the tables and the vault id are right. The setup alone turns the log on, so an open that
+/// finds another mode refuses the file and does not repair it.
+#[test]
+fn a_database_in_another_journal_mode_is_refused_and_stays() {
+    let place = Place::with_vault("journal-mode");
+    let opened = open(&place.vault()).unwrap();
+    let database = &opened.store.database;
+    database
+        .read(|db| db.execute_batch("PRAGMA journal_mode = DELETE"))
+        .unwrap();
+    let mode: Result<String, _> =
+        database.read(|db| db.query_one("PRAGMA journal_mode", (), |row| row.get(0)));
+    assert_eq!(mode, Ok("delete".to_owned()));
+    assert!(opened.store.vault().is_ok());
+    opened.store.close().unwrap();
+    // A journal or a log would be another reason to refuse it.
+    for name in [JOURNAL, LOG] {
+        assert!(!place.vault().join(name).exists(), "{name}");
+    }
+    place.refuses(StoreError::Damaged, "another journal mode");
+}
+
 /// SQLite would write a journal back into the database, or delete it, before any check.
 #[test]
 fn a_vault_with_a_journal_is_refused() {

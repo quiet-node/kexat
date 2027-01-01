@@ -61,7 +61,7 @@ const WAIT_FOR_OTHERS: Duration = Duration::from_millis(200);
 /// The settings of every connection, each with the answer that proves it. The first one caps the
 /// memory of SQLite, so that a file with a huge value ends in an error; no value of a vault comes
 /// near it. It stands before `synchronous`, the first that reads the file. None of them writes the
-/// file; `journal_mode`, which can, is set in [`Database::connect`].
+/// file; `journal_mode`, which can, is set in [`Database::create`] alone.
 const SETTINGS: [(&str, &str, &str); 5] = [
     (
         "PRAGMA hard_heap_limit = 67108864",
@@ -98,10 +98,18 @@ impl Database {
         // `create_new` never opens a file that is there. SQLite then finds an empty file, which it
         // takes for a new database.
         crate::folder::new_file(path)?;
-        Self::connect(path, key)
+        let database = Self::connect(path, key)?;
+        // The file keeps this mode, so no open has to set it.
+        database.read(|db| db.execute_batch("PRAGMA journal_mode = WAL"))?;
+        if database.has_log()? {
+            Ok(database)
+        } else {
+            Err(StoreError::Storage)
+        }
     }
 
-    /// Open the database at an absolute path.
+    /// Open the database at an absolute path. It writes nothing into the file. One without the
+    /// write-ahead log is refused, because [`Database::create`] turns that on.
     ///
     /// # Errors
     /// [`StoreError::NotStarted`] when SQLCipher did not start, [`StoreError::Guard`] when it is not
@@ -117,18 +125,28 @@ impl Database {
         if length < PAGE_LENGTH {
             return Err(StoreError::Damaged);
         }
-        Self::connect(path, key)
+        let database = Self::connect(path, key)?;
+        if database.has_log()? {
+            Ok(database)
+        } else {
+            Err(StoreError::Damaged)
+        }
     }
 
-    /// Open the file at an absolute path, check the build, give the key, read the first page and
-    /// turn the write-ahead log on.
+    /// Whether the write-ahead log is on. This only asks.
+    ///
+    /// # Errors
+    /// As [`Database::read`].
+    fn has_log(&self) -> Result<bool, StoreError> {
+        self.read(|db| answers(db, "PRAGMA journal_mode", "wal"))
+    }
+
+    /// Open the file at an absolute path, check the build, give the key and read the first page.
     ///
     /// Kexat creates no database in another encoding than UTF-8, so such a file is refused before a
     /// text of it is read. It also creates none with `auto_vacuum`, where SQLCipher takes a page of
     /// zero bytes for a good one (ADR 0013, amendment "a read counts only after the page checks of
-    /// SQLCipher have passed", point 3). The log comes last, because turning it on can write the
-    /// file: a file that is refused before that stays as it is, and one that is refused later, for
-    /// its tables or its vault id, can have the log turned on (amendment of 2027-01-01, item 5).
+    /// SQLCipher have passed", point 3).
     ///
     /// # Errors
     /// As [`Database::open`].
@@ -163,17 +181,10 @@ impl Database {
             db.query_one("SELECT count(*) FROM sqlite_schema", (), |_| Ok(()))?;
             Ok(answers(db, "PRAGMA encoding", "UTF-8")? && answers(db, "PRAGMA auto_vacuum", "0")?)
         })?;
-        if !is_expected {
-            return Err(StoreError::Damaged);
-        }
-        let has_log = database.read(|db| {
-            db.execute_batch("PRAGMA journal_mode = WAL")?;
-            answers(db, "PRAGMA journal_mode", "wal")
-        })?;
-        if has_log {
+        if is_expected {
             Ok(database)
         } else {
-            Err(StoreError::Storage)
+            Err(StoreError::Damaged)
         }
     }
 

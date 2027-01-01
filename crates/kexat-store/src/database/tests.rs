@@ -403,8 +403,7 @@ fn no_memory_for_the_check_says_nothing_about_the_build() {
     );
 }
 
-/// The one setting that the file was made with is refused. Its journal mode is not the one of Kexat,
-/// and only an open that is not refused changes that.
+/// The one setting that the file was made with is refused, and no open changes the file.
 #[test]
 fn a_database_of_another_encoding_or_with_auto_vacuum_is_damage() {
     start().unwrap();
@@ -419,16 +418,17 @@ fn a_database_of_another_encoding_or_with_auto_vacuum_is_damage() {
         let db = Connection::open(place.file()).unwrap();
         give_key(&db, &secret(&KEY), &BUILD).unwrap();
         db.execute_batch(&format!(
-            "PRAGMA {setting}; CREATE TABLE made_up (value TEXT) STRICT"
+            "PRAGMA {setting}; CREATE TABLE made_up (value TEXT) STRICT;
+            PRAGMA journal_mode = WAL"
         ))
         .unwrap();
         db.close().unwrap();
-        let before = place.content();
+        let before = fs::read(place.file()).unwrap();
         let wrong_key = Database::open(&place.file(), &secret(&[7; KEY_LENGTH]));
         assert_eq!(wrong_key.err(), Some(StoreError::Damaged), "{setting}");
-        assert!(place.content() == before, "{setting}");
         assert_eq!(place.open().err(), refused, "{setting}");
-        assert_eq!(place.content() == before, refused.is_some(), "{setting}");
+        assert!(fs::read(place.file()).unwrap() == before, "{setting}");
+        assert_eq!(log_length(&place), 0, "{setting}");
     }
 }
 
