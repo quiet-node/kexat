@@ -1125,6 +1125,7 @@ For the pages at an open:
 5. **The log after each save.** A save also moves the log into the file and empties it. This stays, because of the first limit of point 4: with a log that grows, one damaged byte in it, or its deletion, would take every save since the last emptying away without a notice. Damage in the file is refused instead. If the emptying fails, the save still counts: it is in the log.
 6. **The price of point 4.**
    - The open takes longer as the database and its log grow. The time of this check is not measured yet. A test of `kexat-store` prints the time of an open with 5,000 logins, and that of the check beside the one of option 2.
+   - An open no longer empties the log. What a killed `kexatd` has left in it stays there through every further open until a save empties it, because only the setup closes a database in the way that does so too. For that time the first limit of point 4 applies to these saves, while with option 2 it would end at the next open.
 
 **The decoder of the login payload (SA/S-26).** The decoder in `kexat-files` has no fuzz target yet. `kexat add` is the first command that runs it on bytes from a file: `kexatd` opens the seal of each saved login that it compares with the new one, and then decodes the payload. The target may follow this code. Before the first real secret it has to exist, and its runs have to pass. This joins the list in item 9 of the ADR 0059 amendment of 2026-12-31.
 
