@@ -7,9 +7,12 @@ use std::sync::mpsc::{SyncSender, sync_channel};
 use std::thread;
 
 use kexat_ipc::frame::{FrameError, write_refusal};
-use kexat_ipc::message::{read_hello, read_setup, write_hello_reply, write_setup_reply};
+use kexat_ipc::message::{
+    LONGEST_PASSWORD, Request, read_hello, read_request, write_create_secret_reply,
+    write_hello_reply, write_setup_reply,
+};
 use kexat_ipc::stream::{FRAME_TIME, HELLO_TIME, TimedStream};
-use kexat_sys::{check_peer, monotonic_now};
+use kexat_sys::{SecretBuf, check_peer, monotonic_now};
 
 use crate::vault::Job;
 
@@ -29,8 +32,9 @@ pub(crate) const MOST_JOBS: usize = MOST_CONNECTIONS + 1;
 /// connection whose peer is gone like any other, and gives that error again and again for a listener
 /// that takes no more.
 ///
-/// The end of the process is safe: the vault first finishes the setup that it has begun, and a setup that
-/// is cut off still leaves no vault or a whole one. The next `kexat` starts `kexatd` again.
+/// The end of the process is safe: the vault first finishes the job that it has begun. A setup that is
+/// cut off still leaves no vault or a whole one, and a save that is cut off leaves the whole login or
+/// nothing of it. The next `kexat` starts `kexatd` again.
 pub(crate) fn accept_all(listener: &UnixListener, jobs: &SyncSender<Job>) {
     // Each connection holds a copy, so the number of copies beside this one is that of the connections.
     let places = Arc::new(());
@@ -82,27 +86,43 @@ fn requests(
     write_hello_reply(&mut limited(stream)?, state).map_err(ended)?;
     // The hello has the operation id 1.
     for op_id in 2..=u64::MAX {
-        next_request(stream, op_id)?;
-        let (outcome, state) = ask(jobs, Job::Setup)?;
-        write_setup_reply(&mut limited(stream)?, op_id, state, outcome).map_err(ended)?;
+        let (request, password) = next_request(stream, op_id)?;
+        match request {
+            Request::Setup => {
+                let (outcome, state) = ask(jobs, Job::Setup)?;
+                write_setup_reply(&mut limited(stream)?, op_id, state, outcome)
+            }
+            Request::CreateSecret(login) => {
+                let (outcome, state) = ask(jobs, |answer| Job::Save(login, password, answer))?;
+                write_create_secret_reply(&mut limited(stream)?, op_id, state, outcome)
+            }
+        }
+        .map_err(ended)?;
     }
     Ok(())
 }
 
 /// Waits without a limit for the first byte of the next request, then reads the rest in the time for a
-/// frame (ADR 0060 section 1, Deadlines). Setup is the one request that there is.
+/// frame (ADR 0060 section 1, Deadlines). The buffer holds the password of a login at its start, and only
+/// zero bytes for another request. Its drop wipes it, also after an error in the middle of the password.
 ///
 /// # Errors
 ///
-/// As [`requests`].
-fn next_request(stream: &UnixStream, op_id: u64) -> Result<(), FrameError> {
+/// As [`requests`]. Without locked memory for a password the connection ends too: nothing of the request
+/// but its first byte has been read then, so nobody knows which reply it waits for.
+fn next_request(stream: &UnixStream, op_id: u64) -> Result<(Request, SecretBuf), FrameError> {
     let mut idle = stream;
     let mut first = [0];
     // The frame before has left its timeout on the socket. macOS refuses this call when the peer has
     // closed the connection: a request that still waits there is dropped, as nobody reads its answer.
     idle.set_read_timeout(None).map_err(ended)?;
     idle.read_exact(&mut first).map_err(ended)?;
-    read_setup(&mut first.as_slice().chain(limited(stream)?), op_id)
+    let no_memory = FrameError::Stream(io::ErrorKind::OutOfMemory);
+    let mut password = SecretBuf::new(LONGEST_PASSWORD).map_err(|_| no_memory)?;
+    let buffer = <&mut [u8; LONGEST_PASSWORD]>::try_from(password.expose_mut());
+    let mut frame = first.as_slice().chain(limited(stream)?);
+    let request = read_request(&mut frame, op_id, buffer.map_err(|_| no_memory)?)?;
+    Ok((request, password))
 }
 
 /// The stream with the time for one frame, which starts now.
@@ -124,7 +144,7 @@ fn ended(error: io::Error) -> FrameError {
 /// # Errors
 ///
 /// An error of the stream when that thread has ended, which it does only with the process.
-fn ask<T>(jobs: &SyncSender<Job>, job: fn(SyncSender<T>) -> Job) -> Result<T, FrameError> {
+fn ask<T>(jobs: &SyncSender<Job>, job: impl FnOnce(SyncSender<T>) -> Job) -> Result<T, FrameError> {
     let gone = FrameError::Stream(io::ErrorKind::BrokenPipe);
     let (answer, result) = sync_channel(1);
     jobs.send(job(answer)).map_err(|_| gone)?;
@@ -133,23 +153,30 @@ fn ask<T>(jobs: &SyncSender<Job>, job: fn(SyncSender<T>) -> Job) -> Result<T, Fr
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::io::Write;
+    use std::net::Shutdown;
+    use std::path::Path;
+    use std::sync::Barrier;
     use std::sync::mpsc::Receiver;
     use std::time::Duration;
 
     use kexat_ipc::message::{
-        ReplyError, SetupError, VaultState, read_hello_reply, read_setup_reply, write_hello,
-        write_setup,
+        CreateError, ReplyError, SetupError, VaultState, read_create_secret_reply,
+        read_hello_reply, read_setup_reply, write_create_secret, write_hello, write_setup,
     };
 
     use super::*;
+    use crate::run_folder::tests::Home;
+    use crate::vault::{self, Saved, tests::place};
 
     /// Long enough for every answer, so that a test fails instead of waiting for ever.
     const PATIENCE: Duration = Duration::from_secs(20);
 
-    /// A made-up vault that can be set up once. Gives back how many setups have reached it.
+    /// A made-up vault that can be set up once and saves nothing. Gives back how many requests have
+    /// reached it.
     fn vault(jobs: &Receiver<Job>) -> usize {
-        let mut setups: usize = 0;
+        let mut requests: usize = 0;
         let mut state = VaultState::Uninitialized;
         for job in jobs {
             match job {
@@ -159,19 +186,23 @@ mod tests {
                         VaultState::Uninitialized => Ok(()),
                         _ => Err(SetupError::VaultExists),
                     };
-                    setups = setups.saturating_add(1);
+                    requests = requests.saturating_add(1);
                     state = VaultState::Unlocked;
                     answer.send((outcome, state)).unwrap();
+                }
+                Job::Save(_, _, answer) => {
+                    requests = requests.saturating_add(1);
+                    answer.send((Err(CreateError::VaultLocked), state)).unwrap();
                 }
                 Job::End => break,
             }
         }
-        setups
+        requests
     }
 
-    /// Runs `client` against a connection with this limit for the hello. Gives back how many setups have
-    /// reached the vault when the connection has ended.
-    fn setups(limit: Duration, client: impl FnOnce(&UnixStream)) -> usize {
+    /// Runs `client` against a connection with this limit for the hello. Gives back how many requests
+    /// have reached the vault when the connection has ended.
+    fn requests_of(limit: Duration, client: impl FnOnce(&UnixStream)) -> usize {
         let (ours, theirs) = UnixStream::pair().unwrap();
         ours.set_read_timeout(Some(PATIENCE)).unwrap();
         let (jobs, inbox) = sync_channel(1);
@@ -203,7 +234,7 @@ mod tests {
 
     #[test]
     fn another_build_is_refused() {
-        let count = setups(HELLO_TIME, |mut stream| {
+        let count = requests_of(HELLO_TIME, |mut stream| {
             let mut frame = Vec::new();
             write_hello(&mut frame).unwrap();
             // The first byte of the build, after the header and the tag and length of the field.
@@ -219,7 +250,7 @@ mod tests {
     fn a_request_that_breaks_a_rule_is_refused_and_does_not_reach_the_vault() {
         // A setup in the place of the hello, a second hello, and a setup with a wrong id.
         for (greets, op_id) in [(false, 1), (true, 1), (true, 3)] {
-            let count = setups(HELLO_TIME, |mut stream| {
+            let count = requests_of(HELLO_TIME, |mut stream| {
                 if greets {
                     greet(stream).unwrap();
                 }
@@ -239,8 +270,8 @@ mod tests {
     #[test]
     fn a_silent_peer_is_closed_without_an_answer_when_the_time_of_the_hello_is_over() {
         let limit = Duration::from_millis(200);
-        setups(limit, |stream| assert!(is_closed(stream)));
-        setups(limit, |mut stream| {
+        requests_of(limit, |stream| assert!(is_closed(stream)));
+        requests_of(limit, |mut stream| {
             stream.write_all(&[0]).unwrap();
             assert!(is_closed(stream));
         });
@@ -249,7 +280,7 @@ mod tests {
     /// Longer than the limit of the hello, whose timeout stays on the socket.
     #[test]
     fn the_wait_between_two_requests_has_no_limit() {
-        let count = setups(Duration::from_secs(1), |mut stream| {
+        let count = requests_of(Duration::from_secs(1), |mut stream| {
             greet(stream).unwrap();
             thread::sleep(Duration::from_secs(2));
             write_setup(&mut stream, 2).unwrap();
@@ -268,12 +299,147 @@ mod tests {
 
     #[test]
     fn a_request_that_stops_after_its_first_byte_ends_the_connection() {
-        let count = setups(HELLO_TIME, |mut stream| {
+        let count = requests_of(HELLO_TIME, |mut stream| {
             greet(stream).unwrap();
             stream.write_all(&[0]).unwrap();
             assert!(is_closed(stream));
         });
         assert_eq!(count, 0);
+    }
+
+    /// Runs `clients` beside a real vault, which is not set up yet, and gives them its folder and a
+    /// function that makes one more connection, with the hello behind it.
+    fn beside_a_vault(test: &str, clients: impl FnOnce(&Path, &dyn Fn() -> UnixStream)) {
+        let home = Home::new(test);
+        let folder = place(&home);
+        let (jobs, inbox) = sync_channel(MOST_JOBS);
+        let vault = {
+            let folder = folder.clone();
+            thread::spawn(move || vault::run(&folder, &inbox))
+        };
+        let connect = || {
+            let (ours, theirs) = UnixStream::pair().unwrap();
+            ours.set_read_timeout(Some(PATIENCE)).unwrap();
+            let jobs = jobs.clone();
+            thread::spawn(move || {
+                let hello = TimedStream::new(&theirs, monotonic_now, HELLO_TIME).unwrap();
+                serve(&theirs, hello, &jobs);
+            });
+            greet(&ours).unwrap();
+            ours
+        };
+        clients(&folder, &connect);
+        jobs.send(Job::End).unwrap();
+        vault.join().unwrap();
+    }
+
+    /// Asks for a new vault in the first request of a connection.
+    fn set_up(mut stream: &UnixStream) {
+        write_setup(&mut stream, 2).unwrap();
+        let reply = read_setup_reply(&mut stream, 2);
+        assert_eq!(reply, Ok((Ok(()), VaultState::Unlocked)));
+    }
+
+    /// Asks to save a login with a made-up password, and gives back the answer and the state beside it.
+    fn save(mut stream: &UnixStream, op_id: u64, name: &str) -> (Saved, VaultState) {
+        write_create_secret(&mut stream, op_id, name, "", b"made up").unwrap();
+        read_create_secret_reply(&mut stream, op_id).unwrap()
+    }
+
+    #[test]
+    fn a_login_is_saved_once_over_all_connections() {
+        beside_a_vault("save", |_, connect| {
+            let (first, second) = (connect(), connect());
+            let locked = Err(CreateError::VaultLocked);
+            let none = VaultState::Uninitialized;
+            assert_eq!(save(&first, 2, "made up"), (locked, none));
+            // The connection goes on after an error, with the next operation id.
+            write_setup(&mut &first, 3).unwrap();
+            let reply = read_setup_reply(&mut &first, 3);
+            assert_eq!(reply, Ok((Ok(()), VaultState::Unlocked)));
+
+            let (saved, state) = save(&first, 4, "made up");
+            assert!(saved.is_ok());
+            assert_eq!(state, VaultState::Unlocked);
+            let exists = (Err(CreateError::LoginExists), VaultState::Unlocked);
+            assert_eq!(save(&second, 2, "made up"), exists);
+            let (other, _) = save(&second, 3, "made up too");
+            assert!(other.is_ok());
+            assert_ne!(other, saved);
+
+            let invalid = (Err(CreateError::InvalidRequest), VaultState::Unlocked);
+            assert_eq!(save(&second, 4, "made\nup"), invalid);
+            assert!(save(&second, 5, "made up last").0.is_ok());
+        });
+    }
+
+    #[test]
+    fn of_two_saves_of_one_pair_at_the_same_time_exactly_one_is_done() {
+        beside_a_vault("same-time", |_, connect| {
+            let streams = [connect(), connect()];
+            set_up(&connect());
+            let start = Barrier::new(streams.len());
+            // Many rounds, because the two seldom meet.
+            for op_id in 2..=20 {
+                let name = format!("made up {op_id}");
+                let save_with_other = |stream: &UnixStream| {
+                    start.wait();
+                    save(stream, op_id, &name).0
+                };
+                let answers = thread::scope(|scope| {
+                    let other = scope.spawn(|| save_with_other(&streams[0]));
+                    [save_with_other(&streams[1]), other.join().unwrap()]
+                });
+                let saved = answers.iter().filter(|answer| answer.is_ok()).count();
+                assert_eq!(saved, 1, "{op_id}");
+                assert!(answers.contains(&Err(CreateError::LoginExists)), "{op_id}");
+            }
+        });
+    }
+
+    #[test]
+    fn a_save_into_a_deleted_vault_is_not_reported_as_done() {
+        beside_a_vault("gone", |folder, connect| {
+            let stream = connect();
+            set_up(&stream);
+            fs::remove_dir_all(folder).unwrap();
+            let none = VaultState::Uninitialized;
+            let answer = save(&stream, 3, "made up");
+            assert_eq!(answer, (Err(CreateError::StorageError), none));
+        });
+    }
+
+    #[test]
+    fn a_save_that_is_cut_off_does_not_reach_the_vault() {
+        let mut frame = Vec::new();
+        write_create_secret(&mut frame, 2, "made up", "", b"made up").unwrap();
+        // In the header, in the names, and before the last byte of the password.
+        for end in [1, 20, frame.len().saturating_sub(1)] {
+            let count = requests_of(HELLO_TIME, |mut stream| {
+                greet(stream).unwrap();
+                stream.write_all(&frame[..end]).unwrap();
+                stream.shutdown(Shutdown::Write).unwrap();
+                assert!(is_closed(stream), "{end}");
+            });
+            assert_eq!(count, 0, "{end}");
+        }
+    }
+
+    #[test]
+    fn a_client_that_does_not_wait_for_its_answer_stops_nobody() {
+        beside_a_vault("left", |_, connect| {
+            let other = connect();
+            set_up(&other);
+            let stream = connect();
+            write_create_secret(&mut &stream, 2, "made up", "", b"made up").unwrap();
+            drop(stream);
+            // That save can come before this one, after it, or on macOS never.
+            let (answer, state) = save(&other, 3, "made up");
+            assert!(matches!(answer, Ok(_) | Err(CreateError::LoginExists)));
+            assert_eq!(state, VaultState::Unlocked);
+            let exists = Err(CreateError::LoginExists);
+            assert_eq!(save(&other, 4, "made up").0, exists);
+        });
     }
 
     /// The error is that nobody waits at a listener that does not block. It would come again at once.

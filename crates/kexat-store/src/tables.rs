@@ -1,6 +1,6 @@
-//! The one table of the encrypted database, `vault`, and the calls that write and read its one row
-//! (SA 5.1). The database checks every rule of the row itself, so a mistake in this code ends in an
-//! error and not in a wrong row.
+//! The two tables of the encrypted database, `vault` and `login`, and the calls that write and read
+//! the one row of `vault` (SA 5.1). The database checks every rule of a row itself, so a mistake in
+//! this code ends in an error and not in a wrong row.
 
 use kexat_types::{KeyEpoch, VaultId};
 use rusqlite::{Connection, types::Value};
@@ -10,7 +10,7 @@ use crate::{
     database::{Database, failure},
 };
 
-/// The one object of the database. SQLite keeps this text, and [`Store::open`] compares it, so a
+/// The first object of the database. SQLite keeps this text, and [`Store::open`] compares it, so a
 /// change of it is a new schema version. It stays the same up to that number in every version, and
 /// this table stays the first object, see [`refusal`].
 const VAULT_TABLE: &str = "CREATE TABLE vault (
@@ -19,6 +19,15 @@ const VAULT_TABLE: &str = "CREATE TABLE vault (
     schema_version INTEGER NOT NULL CHECK (schema_version = 1),
     key_epoch INTEGER NOT NULL CHECK (key_epoch >= 1)
 ) STRICT";
+
+/// The second object of the database, with one row for each saved login. The name and the username
+/// stand in `sealed` with the password, so no column has them (ADR 0051). A row without a number of
+/// its own has its id as the only key, so the table needs no index beside it.
+const LOGIN_TABLE: &str = "CREATE TABLE login (
+    item_id BLOB NOT NULL PRIMARY KEY CHECK (length(item_id) = 16),
+    version_id BLOB NOT NULL CHECK (length(version_id) = 16),
+    sealed BLOB NOT NULL
+) STRICT, WITHOUT ROWID";
 
 /// The version of the schema, which [`VAULT_TABLE`] names as well.
 const SCHEMA_VERSION: i64 = 1;
@@ -34,11 +43,11 @@ pub struct VaultRow {
 
 /// The database of one open vault.
 pub struct Store {
-    database: Database,
+    pub(crate) database: Database,
 }
 
 impl Store {
-    /// Create the table and the row of the vault in one write.
+    /// Create the two tables and the row of the vault in one write.
     ///
     /// # Errors
     /// [`StoreError::Storage`] when the write fails or the number of the key generation is above
@@ -48,6 +57,7 @@ impl Store {
         let key_epoch = i64::try_from(vault.key_epoch.get()).map_err(|_| StoreError::Storage)?;
         database.write(|db| {
             db.execute(VAULT_TABLE, ()).map_err(|e| failure(&e))?;
+            db.execute(LOGIN_TABLE, ()).map_err(|e| failure(&e))?;
             db.execute(
                 "INSERT INTO vault (only_row, vault_id, schema_version, key_epoch)
                 VALUES (1, ?1, ?2, ?3)",
@@ -59,8 +69,9 @@ impl Store {
         Ok(Self { database })
     }
 
-    /// Take a database whose only object is the table of [`VAULT_TABLE`] and that has its one row
-    /// about the vault. This build knows one schema, so no value of the file says which one to expect.
+    /// Take a database whose only objects are the tables of [`VAULT_TABLE`] and [`LOGIN_TABLE`] and
+    /// that has its one row about the vault. This build knows one schema, so no value of the file says
+    /// which one to expect.
     ///
     /// The comparison holds for this moment. A program that has the key and may write the file can
     /// change the schema while the vault is open, and SQLite then reads the new one by itself (#474).
@@ -79,10 +90,10 @@ impl Store {
             rows(
                 db,
                 "SELECT type, name, tbl_name, sql FROM main.sqlite_schema NOT INDEXED
-                ORDER BY rowid LIMIT 2",
+                ORDER BY rowid LIMIT 3",
             )
         })?;
-        if found != [expected_schema()] {
+        if found != expected_schema() {
             return Err(refusal(&found));
         }
         let store = Self { database };
@@ -121,10 +132,14 @@ impl Store {
         })
     }
 
-    /// Move what a killed process left in the write-ahead log into the file. Only for a vault that
-    /// is accepted as a whole, since a refused one stays as it is.
-    pub(crate) fn empty_log(&self) {
-        self.database.empty_log();
+    /// Move what a killed process left in the write-ahead log into the file, then check every page
+    /// of the file. Only for a vault that has passed every other check, since a vault that fails one
+    /// of those keeps its log.
+    ///
+    /// # Errors
+    /// As [`Database::check_file`].
+    pub(crate) fn check_file(&self) -> Result<(), StoreError> {
+        self.database.check_file()
     }
 
     /// Close the database and move its write-ahead log into the file. SQLite does not say when that
@@ -139,12 +154,13 @@ impl Store {
     }
 }
 
-/// The one row of `sqlite_schema` in a vault: the four values that ADR 0013 names. The number of the
-/// root page is left out on purpose. A wrong number only makes the table read other pages of this file,
-/// and whoever can change it could write any content into the right ones. The row about the vault is
-/// checked at each read for that reason.
-fn expected_schema() -> [Value; 4] {
-    ["table", "vault", "vault", VAULT_TABLE].map(|text| Value::Text(text.to_owned()))
+/// The two rows of `sqlite_schema` in a vault, each with the four values that ADR 0013 names. The
+/// number of the root page is left out on purpose. A wrong number only makes a table read other pages
+/// of this file, and whoever can change it could write any content into the right ones. The row about
+/// the vault and the rows of the logins are checked at each read for that reason.
+fn expected_schema() -> [[Value; 4]; 2] {
+    [("vault", VAULT_TABLE), ("login", LOGIN_TABLE)]
+        .map(|(name, sql)| ["table", name, name, sql].map(|text| Value::Text(text.to_owned())))
 }
 
 /// Why a database with other objects is refused: its first text names another schema version, or it

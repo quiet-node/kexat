@@ -213,7 +213,9 @@ impl Database {
         let db = connection.as_mut().ok_or(StoreError::Damaged)?;
         let result = in_transaction(db, change);
         if result.is_ok() {
-            self.empty_log();
+            // A failure takes nothing away: SQLite empties the log only after it has flushed the
+            // file, and until then every save is still in the log. The next call tries it again.
+            let _ = self.empty_log();
         } else if intact(db).is_err() {
             *connection = None;
         }
@@ -224,12 +226,42 @@ impl Database {
     /// the first damaged page and leaves out the rest without an error, so every save that is in the
     /// log alone is lost with that page. An empty log has none to lose.
     ///
-    /// A failure is not reported, because it takes nothing away: SQLite empties the log only after
-    /// it has flushed the file, and until then every save is still in the log. The next call tries
-    /// it again.
-    pub(crate) fn empty_log(&self) {
-        if let Some(db) = &*self.0.borrow() {
-            let _ = db.query_one("PRAGMA wal_checkpoint(TRUNCATE)", (), |_| Ok(()));
+    /// # Errors
+    /// [`StoreError::Storage`] when another connection still uses the log, else as
+    /// [`Database::read`]. Every save is then still in the log.
+    fn empty_log(&self) -> Result<(), StoreError> {
+        // The first number of the answer is 0 when the whole log is in the file.
+        let is_blocked = self.read(|db| {
+            db.query_one("PRAGMA wal_checkpoint(TRUNCATE)", (), |row| {
+                row.get::<_, i64>(0)
+            })
+        })?;
+        if is_blocked == 0 {
+            Ok(())
+        } else {
+            Err(StoreError::Storage)
+        }
+    }
+
+    /// Empty the write-ahead log, then compare the authentication code of every page in the file,
+    /// so the time grows with the file. SQLCipher reads the file for that and not the log. So the
+    /// log comes first: after a crash, a page can be half written in the file and whole in the log.
+    ///
+    /// Without its last pages a file has no wrong code, but SQLite refuses it at the first read by
+    /// the number of pages in its header. With pages in the log it does not, and then emptying the
+    /// log brings the file to its length with zeros, which have no right code.
+    ///
+    /// # Errors
+    /// [`StoreError::Damaged`] when a page is not whole or not authentic, or cannot be read, else
+    /// the error of [`Database::empty_log`].
+    pub(crate) fn check_file(&self) -> Result<(), StoreError> {
+        self.empty_log()?;
+        // The answer has one row for each fault and none for a good file.
+        let has_fault = self.read(|db| db.prepare("PRAGMA cipher_integrity_check")?.exists(()))?;
+        if has_fault {
+            Err(StoreError::Damaged)
+        } else {
+            Ok(())
         }
     }
 
@@ -265,7 +297,8 @@ fn in_transaction<T>(
     let result = change(&transaction);
     match intact(&transaction).and(result) {
         Ok(result) => {
-            transaction.commit().map_err(|e| failure(&e))?;
+            // Whatever the cause is, a failed commit does not say what is on the disk.
+            transaction.commit().map_err(|_| StoreError::Storage)?;
             Ok(result)
         }
         Err(error) => {

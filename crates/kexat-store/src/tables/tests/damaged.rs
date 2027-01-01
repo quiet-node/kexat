@@ -206,7 +206,8 @@ fn damaged_input_file() {
         }
         write_file(&place, &bytes);
         match read(&place) {
-            // Only bytes after the last page that SQLite reads can differ.
+            // Only bytes that SQLite does not read here can differ: those of the table `login` and
+            // those after the last page.
             Ok(vault) => assert_eq!(vault, vault_row()),
             Err(_) => refused = true,
         }

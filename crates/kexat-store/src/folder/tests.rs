@@ -32,7 +32,7 @@ type Move<'a> = &'a dyn Fn(&Path, &Path);
 type Way = fn(&Place, usize) -> bool;
 
 /// A folder of one test, which goes when the test ends. The vault of the test is `vault` in it.
-struct Place(PathBuf);
+pub(crate) struct Place(pub(crate) PathBuf);
 
 impl Place {
     fn new(test: &str) -> Self {
@@ -44,17 +44,17 @@ impl Place {
         Self(path)
     }
 
-    fn with_vault(test: &str) -> Self {
+    pub(crate) fn with_vault(test: &str) -> Self {
         let place = Self::new(test);
         create(&place.vault()).unwrap();
         place
     }
 
-    fn path(&self, name: &str) -> PathBuf {
+    pub(crate) fn path(&self, name: &str) -> PathBuf {
         self.0.join(name)
     }
 
-    fn vault(&self) -> PathBuf {
+    pub(crate) fn vault(&self) -> PathBuf {
         self.path("vault")
     }
 
@@ -78,7 +78,7 @@ impl Place {
 
     /// An open is refused with this error and changes nothing.
     #[track_caller]
-    fn refuses(&self, error: StoreError, case: &str) {
+    pub(crate) fn refuses(&self, error: StoreError, case: &str) {
         let before = self.look();
         assert_eq!(self.refusal(), Some(error), "{case}");
         assert!(self.look() == before, "{case}");
@@ -142,7 +142,7 @@ fn mode(path: &Path) -> u32 {
     path.symlink_metadata().unwrap().permissions().mode() & 0o7777
 }
 
-fn set_mode(path: &Path, mode: u32) {
+pub(crate) fn set_mode(path: &Path, mode: u32) {
     fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
 }
 
@@ -155,13 +155,13 @@ fn chmod(path: &Path, arguments: &[&str]) {
 }
 
 /// The bytes with one of them changed.
-fn flipped(bytes: &[u8], position: usize) -> Vec<u8> {
+pub(crate) fn flipped(bytes: &[u8], position: usize) -> Vec<u8> {
     let mut bytes = bytes.to_vec();
     bytes[position] ^= 1;
     bytes
 }
 
-fn holds(bytes: &[u8], part: &[u8]) -> bool {
+pub(crate) fn holds(bytes: &[u8], part: &[u8]) -> bool {
     bytes.windows(part.len()).any(|window| window == part)
 }
 
@@ -479,9 +479,10 @@ fn a_missing_or_damaged_file_is_refused() {
         (DATABASE, Some(other_database), Damaged),
         (DATABASE, Some(vec![0x5a; database.len()]), Damaged),
     ];
-    // Nothing, a part of the first page of 4,096 bytes, that page alone, and a last page without
-    // its end.
-    for length in [0, 1, 16, 4095, 4096, database.len().saturating_sub(16)] {
+    // Nothing, a part of the first page of 4,096 bytes, that page alone, everything except the last
+    // page, and everything except the end of that page.
+    let without = |end: usize| database.len().saturating_sub(end);
+    for length in [0, 1, 16, 4095, 4096, without(4096), without(16)] {
         cases.push((DATABASE, Some(database[..length].to_vec()), Damaged));
     }
     // The salt, the encrypted part, the nonce and the tag of the first page.
@@ -506,7 +507,7 @@ fn a_missing_or_damaged_file_is_refused() {
     assert_eq!(place.refusal(), None);
 }
 
-/// It has the table, the vault id and the row of the vault, so only the page checks can refuse it.
+/// It has the tables, the vault id and the row of the vault, so only the page checks can refuse it.
 #[test]
 fn a_database_without_encryption_is_refused() {
     let place = Place::with_vault("plain");
@@ -514,14 +515,15 @@ fn a_database_without_encryption_is_refused() {
     let (vault_id, master_key) = read_key_file(&key_file).unwrap();
     let database_key = derive_key(&master_key, vault_id).unwrap();
     let encrypted = Database::open(&database, &database_key).unwrap();
-    let table: String = encrypted
-        .read(|db| db.query_one("SELECT sql FROM sqlite_schema", (), |row| row.get(0)))
+    let both = "SELECT group_concat(sql, ';') FROM sqlite_schema";
+    let tables: String = encrypted
+        .read(|db| db.query_one(both, (), |row| row.get(0)))
         .unwrap();
     encrypted.close().unwrap();
 
     fs::remove_file(&database).unwrap();
     let plain = Connection::open(&database).unwrap();
-    plain.execute_batch(&table).unwrap();
+    plain.execute_batch(&tables).unwrap();
     let row = "INSERT INTO vault VALUES (1, ?1, 1, 1)";
     plain.execute(row, (vault_id.as_bytes(),)).unwrap();
     drop(plain);
@@ -616,11 +618,14 @@ fn a_database_with_two_swapped_pages_is_refused() {
         let opened = Database::open(&database, &database_key)?;
         opened.read(|db| db.query_one("SELECT key_epoch FROM vault", (), |row| row.get(0)))
     };
-    // Exchanges the second page, which holds the row of the vault, and the third and last one.
+    // Exchanges the second page, which holds the row of the vault, and the fourth and last one. The
+    // third one is that of the logins.
     let swap = || {
         let bytes = fs::read(&database).unwrap();
-        assert_eq!(bytes.len(), 12288);
-        let swapped = [&bytes[..4096], &bytes[8192..], &bytes[4096..8192]].concat();
+        assert_eq!(bytes.len(), 16384);
+        let [first, second, third, fourth] =
+            [0, 4096, 8192, 12288].map(|start: usize| &bytes[start..start.saturating_add(4096)]);
+        let swapped = [first, fourth, third, second].concat();
         fs::write(&database, &swapped).unwrap();
         swapped
     };
@@ -635,7 +640,7 @@ fn a_database_with_two_swapped_pages_is_refused() {
     assert!(fs::read(&database).unwrap() == swapped);
     swap();
 
-    // An open takes no second table. Its page stays in the file without it.
+    // An open takes no third table. Its page stays in the file without it.
     change("DROP TABLE twin");
     assert_eq!(place.refusal(), None);
     swap();
@@ -693,6 +698,24 @@ fn an_accepted_vault_has_the_change_of_its_log_in_the_database() {
     let opened = open(&place.vault()).unwrap();
     assert_eq!(opened.store.vault().unwrap().key_epoch.get(), 2);
     assert!(fs::read(place.vault().join(LOG)).unwrap().is_empty());
+}
+
+/// The check of the pages needs the whole file, so an open stops when the log cannot go into it.
+#[test]
+fn an_open_that_cannot_empty_the_log_is_refused_and_keeps_it() {
+    let place = Place::with_vault("log-in-use");
+    let reader = open(&place.vault()).unwrap();
+    save_in_log(&reader.store, 2);
+    // A read that has not ended keeps its place in the log.
+    let begin = "BEGIN; SELECT key_epoch FROM vault";
+    let database = &reader.store.database;
+    database.read(|db| db.execute_batch(begin)).unwrap();
+    assert_eq!(place.refusal(), Some(StoreError::Storage));
+    assert!(!fs::read(place.vault().join(LOG)).unwrap().is_empty());
+    drop(reader);
+
+    let opened = open(&place.vault()).unwrap();
+    assert_eq!(opened.store.vault().unwrap().key_epoch.get(), 2);
 }
 
 /// Every entry of a vault that is not private is refused, the log of SQLite included: the key file
@@ -827,8 +850,9 @@ fn create_with(
     created
 }
 
-// A child process, which is this test program again, ends itself after one step of `create`.
-const CHILD_FOLDER: &str = "KEXAT_TEST_CHILD_FOLDER";
+// A child process, which is this test program again, ends itself after one step of `create` or of a
+// save.
+pub(crate) const CHILD_FOLDER: &str = "KEXAT_TEST_CHILD_FOLDER";
 const CHILD_LAST_STEP: &str = "KEXAT_TEST_CHILD_LAST_STEP";
 const CHILD_ENDED: i32 = 77;
 
@@ -856,11 +880,19 @@ fn child_creates_a_vault() {
     }
 }
 
-/// Makes the vault of the place in a child that ends itself after the step. Says whether it did.
-fn is_killed(place: &Place, last: usize) -> bool {
-    let status = Command::new(env::current_exe().unwrap())
-        .args(["--exact", "folder::tests::child_creates_a_vault"])
-        .env(CHILD_FOLDER, place.vault())
+/// This program again, as a child that runs one test, with its name and all modules, on the vault of
+/// the place.
+pub(crate) fn child(test: &str, place: &Place) -> Command {
+    let mut command = Command::new(env::current_exe().unwrap());
+    command
+        .args(["--exact", test])
+        .env(CHILD_FOLDER, place.vault());
+    command
+}
+
+/// Runs a child that ends itself after the step. Says whether it did.
+pub(crate) fn ends_after(mut child: Command, last: usize) -> bool {
+    let status = child
         .env(CHILD_LAST_STEP, last.to_string())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -868,6 +900,11 @@ fn is_killed(place: &Place, last: usize) -> bool {
         .unwrap();
     assert!(status.success() || status.code() == Some(CHILD_ENDED));
     !status.success()
+}
+
+/// Makes the vault of the place in a child that ends itself after the step. Says whether it did.
+fn is_killed(place: &Place, last: usize) -> bool {
+    ends_after(child("folder::tests::child_creates_a_vault", place), last)
 }
 
 /// Makes the vault of the place with a panic after the step, which leaves `create` as an error

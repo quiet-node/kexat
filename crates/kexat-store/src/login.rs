@@ -1,0 +1,171 @@
+//! Saves a login as one row of the table `login`. The row holds two ids and the sealed bytes, in which
+//! the name, the username and the password stand together (ADR 0013, ADR 0051).
+
+use kexat_crypto::{
+    SEAL_OVERHEAD, ValueKey, ValuePlace, derive_value_key, open_value, plaintext_part, seal_value,
+};
+use kexat_files::LoginPayload;
+use kexat_sys::{SecretBuf, SecretBufError};
+use kexat_types::{BorrowedSecret, ItemId, KEY_LENGTH, RecordKind, VersionId};
+use rusqlite::{Connection, types::Value};
+
+use crate::{
+    OpenVault, StoreError,
+    database::failure,
+    folder::{borrowed, random_id, step},
+};
+
+impl OpenVault {
+    /// Saves a new login with a random id, which it gives back. `Ok` means that the login is saved.
+    /// An empty username means that the login has none (ADR 0051, amendment of 2026-12-27).
+    ///
+    /// The search for an equal login and the save are one change, so no other save comes between them.
+    /// The search opens every saved login, one after the other.
+    ///
+    /// # Errors
+    ///
+    /// Only after [`StoreError::Storage`] can the login be saved all the same. Every other error means
+    /// that it is not.
+    ///
+    /// - [`StoreError::LoginExists`] when a saved login has this name and this username.
+    /// - [`StoreError::Damaged`] when a page of the database or a saved login does not pass its check.
+    /// - [`StoreError::Storage`] when the system or the database refuses a step. Also for an empty name,
+    ///   an empty password and a field over 65,536 bytes, which the caller refuses before.
+    ///
+    /// After the last two the caller drops the vault. Only a new open shows what the file holds.
+    pub fn add_login(
+        &mut self,
+        name: &str,
+        username: &str,
+        password: &[u8],
+    ) -> Result<ItemId, StoreError> {
+        if name.is_empty() {
+            return Err(StoreError::Storage);
+        }
+        let login = LoginPayload {
+            name,
+            password: Some(BorrowedSecret::new(password)),
+            username: Some(username).filter(|text| !text.is_empty()),
+        };
+        let place = ValuePlace {
+            item_id: ItemId::from_bytes(random_id()?).map_err(|_| StoreError::Storage)?,
+            version_id: VersionId::from_bytes(random_id()?).map_err(|_| StoreError::Storage)?,
+        };
+        let vault_id = self.store.vault()?.vault_id;
+        let mut key_buffer = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
+        let output = <&mut [u8; KEY_LENGTH]>::try_from(key_buffer.expose_mut());
+        let key = derive_value_key(
+            &borrowed(&self.master_key)?,
+            vault_id,
+            output.map_err(|_| StoreError::Storage)?,
+        )
+        .map_err(|_| StoreError::Storage)?;
+        let sealed = seal(&key, &place, &login)?;
+
+        // Both results of the search leave `write` only after its check of the pages: for a damaged
+        // page SQLCipher can give zeros without an error (ADR 0013, amendment "a read counts only after
+        // the page checks of SQLCipher have passed").
+        self.store.database.write(|db| {
+            if is_saved(db, &key, name, username)? {
+                return Err(StoreError::LoginExists);
+            }
+            db.execute(
+                "INSERT INTO login (item_id, version_id, sealed) VALUES (?1, ?2, ?3)",
+                (
+                    place.item_id.as_bytes(),
+                    place.version_id.as_bytes(),
+                    sealed.expose(),
+                ),
+            )
+            .map_err(|e| failure(&e))?;
+            step();
+            Ok(())
+        })?;
+        step();
+        Ok(place.item_id)
+    }
+}
+
+/// Writes a login into a new buffer and seals it there, so its bytes stand in no other memory.
+///
+/// # Errors
+///
+/// [`StoreError::Storage`] when a field has a length that the layout does not take, or there is no
+/// buffer or no seal.
+fn seal(
+    key: &ValueKey<'_>,
+    place: &ValuePlace,
+    login: &LoginPayload<'_>,
+) -> Result<SecretBuf, StoreError> {
+    let length = login
+        .encoded_length()
+        .ok()
+        .and_then(|length| length.checked_add(SEAL_OVERHEAD))
+        .ok_or(StoreError::Storage)?;
+    let mut buffer = SecretBuf::new(length).map_err(|_| StoreError::Storage)?;
+    let plaintext = plaintext_part(buffer.expose_mut()).map_err(|_| StoreError::Storage)?;
+    login
+        .encode(RecordKind::Login, plaintext)
+        .map_err(|_| StoreError::Storage)?;
+    seal_value(key, place, buffer.expose_mut()).map_err(|_| StoreError::Storage)?;
+    Ok(buffer)
+}
+
+/// Whether a saved login has this name and this username. Without a username it is the empty text,
+/// which counts as equal to an absent one.
+///
+/// It goes from id to id and holds one login at a time, in a buffer that is wiped before the next one.
+/// A row that does not open ends the search, because it can be the equal one.
+///
+/// # Errors
+///
+/// [`StoreError::Damaged`] when a row has no valid ids, does not open in its place or holds no login,
+/// [`StoreError::Storage`] when there is no buffer, else the sorted error of the query ([`failure`]).
+fn is_saved(
+    db: &Connection,
+    key: &ValueKey<'_>,
+    name: &str,
+    username: &str,
+) -> Result<bool, StoreError> {
+    let mut next = db
+        .prepare(
+            "SELECT item_id, version_id, sealed FROM login
+            WHERE item_id > ?1 ORDER BY item_id LIMIT 1",
+        )
+        .map_err(|e| failure(&e))?;
+    // SQLite sorts a text before every blob, so the search starts before any id, a damaged one too.
+    let mut last = Value::Text(String::new());
+    loop {
+        let mut rows = next.query([&last]).map_err(|e| failure(&e))?;
+        let Some(row) = rows.next().map_err(|e| failure(&e))? else {
+            return Ok(false);
+        };
+        let item_id = row.get(0).ok().and_then(|id| ItemId::from_bytes(id).ok());
+        let version_id = row
+            .get(1)
+            .ok()
+            .and_then(|id| VersionId::from_bytes(id).ok());
+        let place = ValuePlace {
+            item_id: item_id.ok_or(StoreError::Damaged)?,
+            version_id: version_id.ok_or(StoreError::Damaged)?,
+        };
+        let stored = row.get_ref(2).map_err(|e| failure(&e))?;
+        let stored = stored.as_blob().map_err(|_| StoreError::Damaged)?;
+        let mut buffer = SecretBuf::new(stored.len()).map_err(|error| match error {
+            SecretBufError::Length => StoreError::Damaged,
+            SecretBufError::Memory | SecretBufError::Lock => StoreError::Storage,
+        })?;
+        buffer.expose_mut().copy_from_slice(stored);
+        let opened =
+            open_value(key, &place, buffer.expose_mut()).map_err(|_| StoreError::Damaged)?;
+        let saved =
+            LoginPayload::decode(RecordKind::Login, &opened).map_err(|_| StoreError::Damaged)?;
+        if saved.name == name && saved.username.unwrap_or_default() == username {
+            return Ok(true);
+        }
+        last = Value::Blob(place.item_id.as_bytes().to_vec());
+    }
+}
+
+#[cfg(test)]
+mod tests;

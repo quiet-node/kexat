@@ -1,11 +1,13 @@
 //! The vault, which belongs to one thread (ADR 0055, item 5). That thread never touches a socket.
 
 use std::io::ErrorKind;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, SyncSender};
 
-use kexat_ipc::message::{Fault, SetupError, VaultState};
-use kexat_store::{OpenVault, StoreError};
+use kexat_ipc::message::{CreateError, Fault, NewLogin, SetupError, VaultState};
+use kexat_store::{DATABASE, OpenVault, StoreError};
+use kexat_sys::SecretBuf;
 
 /// The folder of the vault in the folder of Kexat. Only `kexat_store::create` makes it.
 pub(crate) const VAULT_FOLDER: &str = "vault";
@@ -13,12 +15,18 @@ pub(crate) const VAULT_FOLDER: &str = "vault";
 /// The fault for any cause without a reason of its own (ADR 0060, amendment of 2026-12-31, point 4).
 const OTHER: Fault = Fault::new(12, 0).unwrap();
 
+/// The answer to a save: the 16 bytes of the new item id, or the code for the reply.
+pub(crate) type Saved = Result<[u8; 16], CreateError>;
+
 /// What a connection asks the vault for, with the way back for the answer.
 pub(crate) enum Job {
     /// The state of the vault.
     State(SyncSender<VaultState>),
     /// A new vault. The answer is the outcome, and the state after it.
     Setup(SyncSender<(Result<(), SetupError>, VaultState)>),
+    /// A new login, with its password in the locked buffer that the connection has read it into. The
+    /// answer is the outcome, and the state after it.
+    Save(NewLogin, SecretBuf, SyncSender<(Saved, VaultState)>),
     /// The end of the process, because no connection can come any more.
     End,
 }
@@ -26,17 +34,25 @@ pub(crate) enum Job {
 /// What this process knows of the vault.
 struct Vault {
     state: VaultState,
-    /// The open vault, which is there exactly in the state unlocked.
-    _open: Option<OpenVault>,
+    /// The open vault with its database file, which is there exactly in the state unlocked.
+    open: Option<(OpenVault, FileId)>,
 }
+
+/// The device and the number of a file. No other file gets the number while SQLite has this one open.
+type FileId = (u64, u64);
 
 impl Vault {
     /// Opens the vault in `folder`. This repairs and deletes nothing.
     fn open(folder: &Path) -> Self {
-        match kexat_store::open(folder) {
-            Ok(vault) => Self {
+        // Before the open: if another file takes the place in between, every save is refused, and
+        // none goes into a file that nobody finds again.
+        let file = database_file(folder);
+        let opened = kexat_store::open(folder)
+            .and_then(|vault| Ok((vault, file.ok_or(StoreError::Storage)?)));
+        match opened {
+            Ok(open) => Self {
                 state: VaultState::Unlocked,
-                _open: Some(vault),
+                open: Some(open),
             },
             // The system can refuse something, for example the memory for a key, before the store has
             // looked at the folder. Without an entry of that name there still is no vault (ADR 0060,
@@ -50,7 +66,7 @@ impl Vault {
     const fn refused(error: StoreError) -> Self {
         Self {
             state: state_after(error),
-            _open: None,
+            open: None,
         }
     }
 
@@ -80,6 +96,73 @@ impl Vault {
         };
         outcome(made, self.state)
     }
+
+    /// Saves a new login in the open vault in `folder`. `password` holds the password at its start.
+    /// The text is checked here and not in the decoder (ADR 0060, amendment of 2026-12-31, point 2).
+    ///
+    /// A vault that somebody has deleted or replaced while it was open still takes the save, into a
+    /// file that nobody finds again. So the database file has to be in its place before the save, and
+    /// after it. If it goes right after the second look, the answer is still that the login is saved.
+    ///
+    /// # Errors
+    ///
+    /// The code for the reply, with the state beside it that this call leaves:
+    ///
+    /// - [`CreateError::VaultLocked`] when no vault is open, and when the store finds this one damaged,
+    ///   which closes it. Nothing is saved.
+    /// - [`CreateError::InvalidRequest`] when the name or the username is not UTF-8 or has a control
+    ///   character. Nothing is saved.
+    /// - [`CreateError::LoginExists`] when a login with this name and username is there. Nothing is
+    ///   saved.
+    /// - [`CreateError::StorageError`] when a write failed or the database file is not in its place.
+    ///   Nobody knows whether the login is saved. The vault is opened again, which shows its state.
+    fn save(&mut self, folder: &Path, login: &NewLogin, password: &SecretBuf) -> Saved {
+        let Some((vault, file)) = &mut self.open else {
+            return Err(CreateError::VaultLocked);
+        };
+        let (Some(name), Some(username), Some(password)) = (
+            text(&login.name),
+            text(&login.username),
+            password.expose().get(..login.password_length),
+        ) else {
+            return Err(CreateError::InvalidRequest);
+        };
+        let is_in_place = || database_file(folder) == Some(*file);
+        let saved = if is_in_place() {
+            vault.add_login(name, username, password)
+        } else {
+            Err(StoreError::Storage)
+        };
+        match saved {
+            Ok(id) if is_in_place() => Ok(*id.as_bytes()),
+            Err(StoreError::LoginExists) => Err(CreateError::LoginExists),
+            Ok(_) | Err(StoreError::Storage) => {
+                // It is closed first: a process opens a vault once at a time (`kexat_store::open`).
+                self.open = None;
+                *self = Self::open(folder);
+                Err(CreateError::StorageError)
+            }
+            // A new open could miss the damage, because it does not read every login.
+            Err(error) => {
+                *self = Self::refused(error);
+                Err(CreateError::VaultLocked)
+            }
+        }
+    }
+}
+
+/// The text of a field, or `None` if it is not UTF-8 or has a control character (ADR 0060, amendment of
+/// 2026-12-31, point 2).
+fn text(field: &[u8]) -> Option<&str> {
+    str::from_utf8(field)
+        .ok()
+        .filter(|text| !text.contains(char::is_control))
+}
+
+/// The file that has the name of the database in `folder`, or `None` if there is none to be seen.
+fn database_file(folder: &Path) -> Option<FileId> {
+    let found = folder.join(DATABASE).symlink_metadata().ok()?;
+    Some((found.dev(), found.ino()))
 }
 
 /// Whether nothing has this name. A link has it, also one to nothing.
@@ -97,9 +180,10 @@ const fn state_after(error: StoreError) -> VaultState {
         StoreError::UnknownFormat => Fault::new(10, 0),
         StoreError::Guard => Fault::new(11, 0),
         StoreError::NotStarted => Fault::new(13, 0),
-        // An open never ends with the first two.
+        // An open never ends with the first three.
         StoreError::Exists
         | StoreError::Leftover
+        | StoreError::LoginExists
         | StoreError::NotPrivate
         | StoreError::Storage => None,
     };
@@ -133,7 +217,7 @@ const fn outcome(made: Result<(), StoreError>, state: VaultState) -> Result<(), 
     }
 }
 
-/// Opens the vault in `folder` and does the jobs one after the other, so two setups never run at once.
+/// Opens the vault in `folder` and does the jobs one after the other, so no two of them run at once.
 /// It returns at [`Job::End`], also while connections are still open, and closes the vault before that.
 ///
 /// The caller runs this on the first thread of the process, whose stack has just under 8 MiB on a Mac. A
@@ -151,17 +235,25 @@ pub(crate) fn run(folder: &Path, jobs: &Receiver<Job>) {
                 let outcome = vault.setup(folder);
                 let _ = answer.send((outcome, vault.state));
             }
+            Job::Save(login, password, answer) => {
+                let outcome = vault.save(folder, &login, &password);
+                // This wipes the password, before anybody has the answer.
+                drop(password);
+                let _ = answer.send((outcome, vault.state));
+            }
             Job::End => break,
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::fs;
     use std::os::unix::fs::{DirBuilderExt, symlink};
     use std::path::PathBuf;
     use std::sync::mpsc::sync_channel;
+
+    use kexat_ipc::message::LONGEST_PASSWORD;
 
     use super::*;
     use crate::run_folder::tests::Home;
@@ -172,10 +264,40 @@ mod tests {
     }
 
     /// The place of a vault in a private folder, where nothing is yet.
-    fn place(home: &Home) -> PathBuf {
+    pub(crate) fn place(home: &Home) -> PathBuf {
         let folder = home.folder();
         fs::DirBuilder::new().mode(0o700).create(&folder).unwrap();
         folder.join(VAULT_FOLDER)
+    }
+
+    /// The names of a request, beside a password of this length.
+    fn login(name: &[u8], username: &[u8], password_length: usize) -> NewLogin {
+        NewLogin {
+            name: name.to_vec(),
+            username: username.to_vec(),
+            password_length,
+        }
+    }
+
+    /// A buffer as a connection fills it, with a made-up password at its start.
+    fn password() -> SecretBuf {
+        let mut buffer = SecretBuf::new(LONGEST_PASSWORD).unwrap();
+        buffer.expose_mut()[..7].copy_from_slice(b"made up");
+        buffer
+    }
+
+    /// Saves a login with a made-up password of 7 bytes. Gives back the answer and the state beside it.
+    fn save(vault: &mut Vault, folder: &Path, name: &str, username: &str) -> (Saved, VaultState) {
+        let login = login(name.as_bytes(), username.as_bytes(), 7);
+        let answer = vault.save(folder, &login, &password());
+        (answer, vault.state)
+    }
+
+    /// A vault in `folder` that is open and has no login.
+    fn new_vault(folder: &Path) -> Vault {
+        let mut vault = Vault::open(folder);
+        assert_eq!(vault.setup(folder), Ok(()));
+        vault
     }
 
     #[test]
@@ -190,6 +312,7 @@ mod tests {
             (StoreError::Storage, degraded(12, 0)),
             (StoreError::Exists, degraded(12, 0)),
             (StoreError::Leftover, degraded(12, 0)),
+            (StoreError::LoginExists, degraded(12, 0)),
         ];
         for (error, state) in cases {
             assert_eq!(state_after(error), state, "{error:?}");
@@ -241,6 +364,137 @@ mod tests {
         for folder in [folder, moved] {
             assert_eq!(Vault::open(&folder).state, VaultState::Unlocked);
         }
+    }
+
+    #[test]
+    fn without_an_open_vault_a_save_is_refused_as_locked() {
+        let home = Home::new("locked");
+        let folder = place(&home);
+        let mut vault = Vault::open(&folder);
+        let refused = Err(CreateError::VaultLocked);
+        let none = VaultState::Uninitialized;
+        assert_eq!(save(&mut vault, &folder, "made up", ""), (refused, none));
+        // The state counts before the text, which breaks a rule here.
+        assert_eq!(save(&mut vault, &folder, "\n", ""), (refused, none));
+        assert!(is_free(&folder));
+
+        // A folder without the files of a vault.
+        fs::DirBuilder::new().mode(0o700).create(&folder).unwrap();
+        let mut vault = Vault::open(&folder);
+        let missing = degraded(4, 0);
+        assert_eq!(save(&mut vault, &folder, "made up", ""), (refused, missing));
+    }
+
+    #[test]
+    fn a_pair_is_saved_once_also_after_a_new_open() {
+        let home = Home::new("pair");
+        let folder = place(&home);
+        let mut vault = new_vault(&folder);
+        let (first, state) = save(&mut vault, &folder, "made up", "one");
+        assert_eq!(state, VaultState::Unlocked);
+        let others = [("made up", "two"), ("made up", ""), ("Made up", "one")];
+        for (name, username) in others {
+            let (other, _) = save(&mut vault, &folder, name, username);
+            assert!(other.is_ok(), "{name} {username}");
+            assert_ne!(other, first, "{name} {username}");
+        }
+        drop(vault);
+        let mut vault = Vault::open(&folder);
+        let exists = (Err(CreateError::LoginExists), VaultState::Unlocked);
+        for (name, username) in [("made up", "one")].into_iter().chain(others) {
+            let again = save(&mut vault, &folder, name, username);
+            assert_eq!(again, exists, "{name} {username}");
+        }
+    }
+
+    #[test]
+    fn a_text_that_breaks_a_rule_is_refused_and_the_vault_stays_open() {
+        let home = Home::new("text");
+        let folder = place(&home);
+        let mut vault = new_vault(&folder);
+        let invalid = Err(CreateError::InvalidRequest);
+        // The ends of both ranges of control characters, a line end, and bytes that are no UTF-8.
+        let wrong: [&[u8]; 7] = [
+            b"a\0",
+            b"a\nb",
+            b"\x1f",
+            b"\x7f",
+            "\u{80}".as_bytes(),
+            "\u{9f}".as_bytes(),
+            b"a\xff",
+        ];
+        for text in wrong {
+            for login in [login(text, b"made up", 7), login(b"made up", text, 7)] {
+                let answer = vault.save(&folder, &login, &password());
+                assert_eq!(answer, invalid, "{text:?}");
+                assert_eq!(vault.state, VaultState::Unlocked);
+            }
+        }
+        // More than the buffer holds, which the decoder never says.
+        let login = login(b"made up", b"", LONGEST_PASSWORD.saturating_add(1));
+        assert_eq!(vault.save(&folder, &login, &password()), invalid);
+
+        // The neighbours of the two ranges, and letters of other languages.
+        for text in [" ~\u{a0}", "Müller 日本"] {
+            let (answer, _) = save(&mut vault, &folder, text, text);
+            assert!(answer.is_ok(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_save_into_a_deleted_vault_is_an_error_and_a_setup_makes_a_new_one() {
+        let home = Home::new("deleted");
+        let folder = place(&home);
+        let mut vault = new_vault(&folder);
+        fs::remove_dir_all(&folder).unwrap();
+        let none = VaultState::Uninitialized;
+        let answer = save(&mut vault, &folder, "made up", "");
+        assert_eq!(answer, (Err(CreateError::StorageError), none));
+        assert!(is_free(&folder));
+        let answer = save(&mut vault, &folder, "made up", "");
+        assert_eq!(answer, (Err(CreateError::VaultLocked), none));
+
+        assert_eq!(vault.setup(&folder), Ok(()));
+        assert!(save(&mut vault, &folder, "made up", "").0.is_ok());
+    }
+
+    #[test]
+    fn a_save_into_a_replaced_vault_is_an_error_and_the_next_one_goes_into_the_new_vault() {
+        let home = Home::new("replaced");
+        let folder = place(&home);
+        let (moved, other) = (
+            folder.with_file_name("moved"),
+            folder.with_file_name("other"),
+        );
+        let mut vault = new_vault(&folder);
+        kexat_store::create(&other).unwrap();
+        fs::rename(&folder, &moved).unwrap();
+        fs::rename(&other, &folder).unwrap();
+        let answer = save(&mut vault, &folder, "made up", "");
+        let unlocked = VaultState::Unlocked;
+        assert_eq!(answer, (Err(CreateError::StorageError), unlocked));
+        assert!(save(&mut vault, &folder, "made up", "").0.is_ok());
+        drop(vault);
+
+        let exists = Err(CreateError::LoginExists);
+        let mut vault = Vault::open(&folder);
+        assert_eq!(save(&mut vault, &folder, "made up", "").0, exists);
+        drop(vault);
+        // Nothing went into the vault that was moved away.
+        let mut vault = Vault::open(&moved);
+        assert!(save(&mut vault, &moved, "made up", "").0.is_ok());
+    }
+
+    /// The folder is the same one, but a save would go into a file that nobody finds again.
+    #[test]
+    fn a_save_without_the_database_file_is_an_error() {
+        let home = Home::new("file");
+        let folder = place(&home);
+        let mut vault = new_vault(&folder);
+        fs::remove_file(folder.join(DATABASE)).unwrap();
+        let answer = save(&mut vault, &folder, "made up", "");
+        let missing = degraded(4, 0);
+        assert_eq!(answer, (Err(CreateError::StorageError), missing));
     }
 
     #[test]

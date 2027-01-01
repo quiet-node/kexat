@@ -695,6 +695,12 @@ fn a_damaged_later_page_is_never_half_an_answer() {
     assert_eq!(read, Err(StoreError::Damaged));
     let written = place.open().unwrap().write(|db| Ok(query(db)));
     assert_eq!(written, Err(StoreError::Damaged));
+    // Nor does a refusal that rests on such a read come out.
+    let refused: Result<(), _> = place.open().unwrap().write(|db| {
+        query(db);
+        Err(StoreError::LoginExists)
+    });
+    assert_eq!(refused, Err(StoreError::Damaged));
     assert!(fs::read(place.file()).unwrap() == content);
 }
 
