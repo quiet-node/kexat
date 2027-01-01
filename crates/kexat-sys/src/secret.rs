@@ -122,6 +122,14 @@ impl SecretBuf {
             slice::from_raw_parts_mut(self.start.as_ptr(), self.len)
         }
     }
+
+    /// Wipes the whole length, used or not, and only then calls `give_back` (ADR 0045, amendment of
+    /// 2026-12-30). The compiler does not leave this wipe out. The call is a parameter so that a
+    /// test can read the memory at that moment.
+    fn wipe_then(&mut self, give_back: impl FnOnce(&Self)) {
+        self.expose_mut().zeroize();
+        give_back(self);
+    }
 }
 
 #[expect(
@@ -135,27 +143,22 @@ impl SecretBuf {
 unsafe impl Send for SecretBuf {}
 
 impl Drop for SecretBuf {
-    /// Wipes the whole length, used or not, and only then gives the memory back (ADR 0045,
-    /// amendment of 2026-12-30).
+    /// Wipes the memory and gives it back.
     fn drop(&mut self) {
-        wipe(self.expose_mut());
-        #[expect(
-            unsafe_code,
-            reason = "the memory goes back only through the system call"
-        )]
-        // SAFETY: the address and the length are those of the `mmap` call. No borrow of the buffer
-        // is left, and nothing uses the address after this.
-        //
-        // The call also ends the lock. When it fails, the wiped memory stays where it is: a drop
-        // can report no error, and a panic here could end the process with other secrets unwiped.
-        let _ = unsafe { libc::munmap(self.start.as_ptr().cast(), self.len) };
+        self.wipe_then(|buffer| {
+            #[expect(
+                unsafe_code,
+                reason = "the memory goes back only through the system call"
+            )]
+            // SAFETY: the address and the length are those of the `mmap` call. No slice of the
+            // memory is left, and nothing uses the address after this.
+            //
+            // The call also ends the lock. When it fails, the wiped memory stays where it is: a
+            // drop can report no error, and a panic here could end the process with other secrets
+            // unwiped.
+            let _ = unsafe { libc::munmap(buffer.start.as_ptr().cast(), buffer.len) };
+        });
     }
-}
-
-/// Overwrites the bytes with zeros, in a way that the compiler does not leave out. It is a step of
-/// its own so that a test can read the memory after it.
-fn wipe(bytes: &mut [u8]) {
-    bytes.zeroize();
 }
 
 /// Each example that must not compile stands beside a similar one that compiles.
@@ -272,15 +275,19 @@ mod tests {
         }
     }
 
-    /// The memory cannot be read after a drop, so this calls the step that the drop calls. That the
-    /// drop calls it, and before it gives the memory back, is checked by reading.
+    /// The memory cannot be read after a drop, so this reads it at the moment when the drop gives it
+    /// back: every byte is 0 by then.
     #[test]
-    fn the_wipe_leaves_only_zeros() {
+    fn the_memory_is_wiped_before_it_goes_back() {
         for len in [1, 32, MAX_LEN] {
             let mut buffer = SecretBuf::new(len).unwrap();
             buffer.expose_mut().fill(MADE_UP);
-            wipe(buffer.expose_mut());
-            assert!(buffer.expose().iter().all(|&b| b == 0));
+            let mut wiped = None;
+            buffer.wipe_then(|buffer| {
+                let bytes = buffer.expose();
+                wiped = Some(bytes.len() == len && bytes.iter().all(|&b| b == 0));
+            });
+            assert_eq!(wiped, Some(true), "{len} bytes");
         }
     }
 }
