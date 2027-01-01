@@ -4,7 +4,9 @@
 //! Cargo does not build `kexatd` for the tests of this package, so `cargo build --workspace` comes
 //! first, as in the list of AGENTS.md section 4. An older `kexatd` in the same place would be tested.
 //!
-//! Each output is compared as a whole. So none of them holds a path, a key or a second line.
+//! Each output is compared as a whole with a fixed text. So none of them holds a key, a second line or the
+//! real home folder. A test in `problem.rs` keeps every path but `~/Library/Application Support/kexat` out
+//! of the fixed texts.
 
 #![cfg(target_os = "macos")]
 #![cfg(test)]

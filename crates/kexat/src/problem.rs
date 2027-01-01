@@ -130,6 +130,8 @@ impl Problem {
 
 #[cfg(test)]
 mod tests {
+    use kexat_ipc::place::FOLDER;
+
     use super::*;
 
     #[test]
@@ -146,6 +148,22 @@ mod tests {
             assert_eq!(problem, expected, "{reason}");
             let aside = problem.sentence().contains("vault-old");
             assert_eq!(aside, problem == Problem::Damaged, "{reason}");
+        }
+    }
+
+    /// The sentences are read from this file, so a new one cannot be left out. Nothing from outside can
+    /// be in them, because `sentence` returns only text that is part of the program.
+    #[test]
+    fn the_folder_of_kexat_is_the_only_path_in_a_sentence() {
+        let folder = format!("~/{FOLDER}");
+        let (code, _) = include_str!("problem.rs")
+            .split_once("#[cfg(test)]")
+            .unwrap();
+        let is_comment = |line: &&str| line.trim_start().starts_with("//");
+        let code: String = code.lines().filter(|line| !is_comment(line)).collect();
+        assert!(code.contains(Problem::Folder.sentence()));
+        for text in [code.as_str(), crate::READY] {
+            assert!(!text.replace(&folder, "").contains('/'), "{text}");
         }
     }
 }
