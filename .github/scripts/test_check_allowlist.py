@@ -233,43 +233,15 @@ class Allowlist(unittest.TestCase):
             with self.subTest(more=more):
                 shared = f'[workspace.dependencies]\nzeroize = {{ package = "hmac", version = "=0.13.0" }}\n[workspace.{more}]\nzeroize = "=1.8.1"\n'
                 self.red(f"{crate}: it may not name hmac under dependencies", manifest("[dependencies]\nzeroize.workspace = true\n", shared))
-        tests, name = "crates/kexat-known-answers", "crates/kexat-types/Cargo.toml"
-        with_tests = {top: GOOD[top].replace("]\nexclude", f', "{tests}"]\nexclude'), f"{tests}/Cargo.toml": '[package]\nname = "kexat-known-answers"\n'}
-        self.assertEqual(self.problems(with_tests), [])
-        parts = {f"{tests}/{file}": "" for file in ("src/lib.rs", "tests/known_answers/main.rs", "tests/known_answers/a/b.rs", "tests/known_answers/a.txt")}
-        self.assertEqual(self.problems(with_tests | parts), [])
-        for file in ("examples/seal.rs", "benches/seal.rs", "src/main.rs", "src/bin/seal.rs", "src/seal.rs", "build.rs", "tests/seal.rs", "tests/known_answers.rs"):
-            with self.subTest(file=file):
-                self.red(f"{tests}/{file}: kexat-known-answers has only", with_tests | {f"{tests}/{file}": ""})
-        for kind in ("dependencies", "dev-dependencies", "build-dependencies"):
-            text = GOOD[name].replace("[dependencies]\n", f'[{kind}]\nk = {{ package = "kexat-known-answers", path = "../kexat-known-answers" }}\n')
-            self.red(f"{name}: it may not name kexat-known-answers under {kind}", with_tests | {name: text})
         for name in ("crates/kexat-types/Cargo.toml", "fuzz/Cargo.toml"):
             self.red(f"{name}: it may not name zeroize under dependencies", {name: GOOD[name] + 'zeroize = "=1.8.1"\n'})
         self.red("fuzz/Cargo.toml: it may not name hmac under dependencies", {"fuzz/Cargo.toml": GOOD["fuzz/Cargo.toml"].replace("[workspace]\n", "[workspace.dependencies]\nz = { package = 'hmac' }\n") + "z.workspace = true\n"})
 
-    def test_the_crate_for_tests_names_its_packages_for_its_test_only(self):
-        manifest, lock = "crates/kexat-known-answers/Cargo.toml", GOOD["Cargo.lock"] + '[[package]]\nname = "kexat-known-answers"\nversion = "0.1.0"\n'
-        packages = ("chacha20poly1305", "cipher", "hkdf", "hmac", "poly1305", "sha2", "zeroize")
-
-        def files(text):
-            return {"Cargo.toml": GOOD["Cargo.toml"].replace("]\nexclude", ', "crates/kexat-known-answers"]\nexclude'), "Cargo.lock": lock, manifest: '[package]\nname = "kexat-known-answers"\n' + text}
-
-        self.assertEqual(self.problems(files("[dev-dependencies]\n" + "".join(f'{name} = "=1.0.0"\n' for name in packages))), [])
-        for kind, name in (*(("dependencies", name) for name in packages), *(("build-dependencies", name) for name in packages), *(("dev-dependencies", name) for name in ("getrandom", "libc", "subtle"))):
-            with self.subTest(kind=kind, name=name):
-                self.red(f"{manifest}: it may not name {name} under {kind}", files(f'[{kind}]\n{name} = "=1.0.0"\n'))
-        for kind in ("dependencies", "dev-dependencies"):
-            self.red(f"{manifest}: it may not name kexat-types under {kind}", files(f'[{kind}]\nkexat-types = {{ path = "../kexat-types" }}\n'))
-
     def test_the_packages_that_a_workspace_may_describe(self):
         """The root manifest and that of the fuzz package describe only what a manifest of their own workspace may name."""
-        tests = "crates/kexat-known-answers"
-        members = {"Cargo.toml": GOOD["Cargo.toml"].replace("]\nexclude", f', "{tests}"]\nexclude'), f"{tests}/Cargo.toml": '[package]\nname = "kexat-known-answers"\n'}
-        members["Cargo.lock"] = GOOD["Cargo.lock"] + '[[package]]\nname = "kexat-known-answers"\nversion = "0.1.0"\n'
         for top, up, fine, wrong in (("Cargo.toml", "", ("libc", "hmac"), ("libfuzzer-sys", "p256")), ("fuzz/Cargo.toml", "../", ("libfuzzer-sys",), ("libc", "hmac", "p256"))):
             def described(entry, top=top):
-                return members | {top: (GOOD | members)[top] + f"[workspace.dependencies]\n{entry}\n"}
+                return {top: GOOD[top] + f"[workspace.dependencies]\n{entry}\n"}
 
             for entry in (*(f'{name} = "=1.0.0"' for name in fine), f'a = {{ package = "{fine[0]}", version = "=1.0.0" }}', f'kexat-types = {{ path = "{up}crates/kexat-types" }}'):
                 with self.subTest(top=top, entry=entry):
@@ -277,8 +249,6 @@ class Allowlist(unittest.TestCase):
             for entry, name in (
                 *((f'{name} = "=1.0.0"', name) for name in wrong),
                 *((f'{fine[0]} = {{ package = "{name}", version = "=1.0.0" }}', name) for name in wrong),
-                (f'kexat-known-answers = {{ path = "{up}{tests}" }}', "kexat-known-answers"),
-                (f'a = {{ package = "kexat-known-answers", path = "{up}{tests}" }}', "kexat-known-answers"),
             ):
                 with self.subTest(top=top, entry=entry):
                     self.red(f"{top}: it may not name {name} under workspace.dependencies", described(entry))
@@ -298,13 +268,12 @@ class Allowlist(unittest.TestCase):
                     self.red(f"fuzz/Cargo.toml: it may not name {package_name} under dependencies", files)
 
     def test_the_rows_are_those_of_the_records(self):
-        """The rows of ADR 0045 that are accepted: the amendment on admission in groups, items 5 and 8, for `libc` the amendment on the calls of the secret buffer, and for the crate for tests only its own amendment. `kexat-store` has its row from IMPLEMENTATION_PLAN section 3.6, the fuzz package has its row from ADR 0054."""
+        """The rows of ADR 0045 that are accepted: the amendment on admission in groups, items 5 and 8, and for `libc` the amendment on the calls of the secret buffer. `kexat-store` has its row from IMPLEMENTATION_PLAN section 3.6, `kexat-sys` has `rusqlite` from ADR 0013 (amendment "a failed first start of SQLCipher is final", point 4), the fuzz package has its row from ADR 0054."""
         packages = {"chacha20poly1305", "cipher", "getrandom", "hkdf", "hmac", "poly1305", "sha2", "subtle", "zeroize"}
         self.assertEqual(ca.MAY_NAME, {
             "crates/kexat-crypto": {"dependencies": packages},
-            "crates/kexat-known-answers": {"dev-dependencies": packages - {"getrandom", "subtle"}},
             "crates/kexat-store": {"dependencies": {"rusqlite"}},
-            "crates/kexat-sys": {"dependencies": {"libc", "zeroize"}},
+            "crates/kexat-sys": {"dependencies": {"libc", "rusqlite", "zeroize"}},
             "fuzz": {"dependencies": {"libfuzzer-sys"}},
         })
 
