@@ -426,12 +426,12 @@ PROGRAMS_JOB = (
       - name: Compare the build of SQLCipher with its record
         if: runner.os == 'macOS'
         run: python3 -I "$RUNNER_TEMP/scripts/check_sqlcipher_build.py" "$RUNNER_TEMP/build.txt" "$RUNNER_TEMP/cargo-home" "$(rustc --print sysroot)"
-      # `kexatd` reads the compile options of its SQLCipher whenever it opens the vault, and refuses one that is missing or forbidden (ADR 0013, amendment of 2026-12-24, item 5). The vault is empty, and the last line fails when no `kexatd` runs.
+      # `kexatd` reads the compile options of its SQLCipher whenever it opens the vault, and refuses one that is missing or forbidden (ADR 0013, amendment of 2026-12-24, item 5). The vault is empty, and the last line fails when no `kexatd` runs. Every Mac has the folder `Application Support`, so Kexat does not make it.
       - name: Make a vault with the two release programs
         if: runner.os == 'macOS'
         run: |
           cp target/release/kexatd "$RUNNER_TEMP/kexat/release/"
-          mkdir "$RUNNER_TEMP/home"
+          mkdir -p "$RUNNER_TEMP/home/Library/Application Support"
           env -i HOME="$RUNNER_TEMP/home" "$RUNNER_TEMP/kexat/release/kexat" setup
           pkill -x kexatd
       # The tests read programs with the tools of macOS here; the job script-tests runs them on Linux.
