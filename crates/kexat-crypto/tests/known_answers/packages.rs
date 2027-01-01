@@ -1,7 +1,8 @@
 //! The calls into the packages under test. No other module of this test names a package.
 //!
-//! They are the calls that ADR 0045 (amendment of 2026-12-27) allows product code, so that the
-//! vectors reach the same functions.
+//! HKDF and XChaCha20-Poly1305 go through the functions that product code calls (ADR 0045, amendment
+//! of 2026-12-27). SHA-256, HMAC and ChaCha20-Poly1305 are parts of those two, and only this test
+//! calls them by themselves.
 
 use chacha20poly1305::aead::inout::InOutBuf;
 use chacha20poly1305::{AeadInOut, ChaCha20Poly1305, KeyInit, XChaCha20Poly1305};

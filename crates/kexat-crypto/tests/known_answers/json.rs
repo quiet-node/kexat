@@ -1,7 +1,7 @@
 //! A reader for the JSON of the vector files, because no JSON package is on the allowlist.
 //!
-//! It reads what these files hold and panics on everything else: null, booleans, signs, fractions,
-//! and every escape but `\"`.
+//! It reads what these files hold and panics on null, booleans, signs, fractions and every escape but
+//! `\"`. It is no check of the JSON itself: it takes a number with a leading zero, for example.
 
 /// A value of a vector file. An object keeps the order of its members.
 #[derive(Debug, PartialEq)]
