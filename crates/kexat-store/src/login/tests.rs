@@ -12,7 +12,7 @@ use kexat_sys::monotonic_now;
 
 use super::*;
 use crate::{
-    database::tests::limited_child,
+    database::tests::{alone, limited_child},
     folder::{
         DATABASE, open,
         tests::{CHILD_FOLDER, Place, child, ends_after, flipped, holds, set_mode},
@@ -867,14 +867,18 @@ fn kill_while_saving(place: &Place, saves: f64) {
 /// with the system. This is one cell of SA/S-23; it also searches the files as the test above does.
 #[test]
 fn a_kill_at_any_point_loses_no_confirmed_login() {
-    const VAULTS: u32 = if cfg!(target_os = "linux") { 70 } else { 1 };
-    for vault in 0..VAULTS {
-        // A save opens every saved login, so a new vault keeps it short.
-        let place = Place::with_vault("login-kill");
-        // The kills of this vault fall between those of the vault before.
-        let shift = f64::from(vault) / f64::from(VAULTS);
-        for kill in 0_u32..15 {
-            kill_while_saving(&place, (f64::from(kill) + shift) / 12.0);
+    // Alone, because SQLCipher locks memory and all tests of one process share its limit.
+    let test = "login::tests::a_kill_at_any_point_loses_no_confirmed_login";
+    alone(test, || {
+        const VAULTS: u32 = if cfg!(target_os = "linux") { 70 } else { 1 };
+        for vault in 0..VAULTS {
+            // A save opens every saved login, so a new vault keeps it short.
+            let place = Place::with_vault("login-kill");
+            // The kills of this vault fall between those of the vault before.
+            let shift = f64::from(vault) / f64::from(VAULTS);
+            for kill in 0_u32..15 {
+                kill_while_saving(&place, (f64::from(kill) + shift) / 12.0);
+            }
         }
-    }
+    });
 }
