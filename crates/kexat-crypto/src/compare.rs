@@ -8,7 +8,7 @@ use subtle::ConstantTimeEq;
 /// stands. The lengths are not hidden: with two different ones the comparison ends at once.
 #[must_use]
 pub fn equal_bytes(left: &[u8], right: &[u8]) -> bool {
-    left.ct_eq(right).into()
+    bool::from(left.ct_eq(right))
 }
 
 #[cfg(test)]
