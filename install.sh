@@ -65,7 +65,7 @@ add_to_path() {
 # Runs the whole installation. The call is the last line, so a cut-off download runs nothing.
 main() {
   check_mac
-  echo "Kexat $VERSION is a trial version for made-up secrets only. It has no recovery key, no backup and no log,"
+  echo "Kexat $VERSION is a trial version for made-up secrets only. It has no recovery key and no backup,"
   echo "and every program in your account can read what you save. Full list: $RELEASE_PAGE"
   bin=$HOME/.local/bin
   work=$(mktemp -d) || fail "could not create a temporary folder."
