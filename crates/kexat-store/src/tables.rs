@@ -132,16 +132,6 @@ impl Store {
         })
     }
 
-    /// Move what a killed process left in the write-ahead log into the file, then check every page
-    /// of the file. Only for a vault that has passed every other check, since a vault that fails one
-    /// of those keeps its log.
-    ///
-    /// # Errors
-    /// As [`Database::check_file`].
-    pub(crate) fn check_file(&self) -> Result<(), StoreError> {
-        self.database.check_file()
-    }
-
     /// Close the database and move its write-ahead log into the file. SQLite does not say when that
     /// fails: the log then stays. A store that is dropped leaves both as they are. Each time the next
     /// open finds the same row.

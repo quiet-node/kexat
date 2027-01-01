@@ -507,7 +507,8 @@ fn a_missing_or_damaged_file_is_refused() {
     assert_eq!(place.refusal(), None);
 }
 
-/// It has the tables, the vault id and the row of the vault, so only the page checks can refuse it.
+/// It has the tables, the vault id, the row and the journal mode of the vault, so only the page
+/// checks can refuse it.
 #[test]
 fn a_database_without_encryption_is_refused() {
     let place = Place::with_vault("plain");
@@ -523,6 +524,7 @@ fn a_database_without_encryption_is_refused() {
 
     fs::remove_file(&database).unwrap();
     let plain = Connection::open(&database).unwrap();
+    plain.execute_batch("PRAGMA journal_mode = WAL").unwrap();
     plain.execute_batch(&tables).unwrap();
     let row = "INSERT INTO vault VALUES (1, ?1, 1, 1)";
     plain.execute(row, (vault_id.as_bytes(),)).unwrap();
@@ -531,6 +533,8 @@ fn a_database_without_encryption_is_refused() {
 
     let bytes = fs::read(&database).unwrap();
     assert!(bytes.starts_with(b"SQLite format 3\0") && holds(&bytes, vault_id.as_bytes()));
+    // The header names the write-ahead log, as that of a vault does.
+    assert_eq!(bytes[18..20], [2, 2]);
     place.refuses(StoreError::Damaged, "a database without encryption");
 }
 
@@ -647,6 +651,28 @@ fn a_database_with_two_swapped_pages_is_refused() {
     place.refuses(StoreError::Damaged, "two swapped pages");
 }
 
+/// The key, the tables and the vault id are right. The setup alone turns the log on, so an open that
+/// finds another mode refuses the file and does not repair it.
+#[test]
+fn a_database_in_another_journal_mode_is_refused_and_stays() {
+    let place = Place::with_vault("journal-mode");
+    let opened = open(&place.vault()).unwrap();
+    let database = &opened.store.database;
+    database
+        .read(|db| db.execute_batch("PRAGMA journal_mode = DELETE"))
+        .unwrap();
+    let mode: Result<String, _> =
+        database.read(|db| db.query_one("PRAGMA journal_mode", (), |row| row.get(0)));
+    assert_eq!(mode, Ok("delete".to_owned()));
+    assert!(opened.store.vault().is_ok());
+    opened.store.close().unwrap();
+    // A journal or a log would be another reason to refuse it.
+    for name in [JOURNAL, LOG] {
+        assert!(!place.vault().join(name).exists(), "{name}");
+    }
+    place.refuses(StoreError::Damaged, "another journal mode");
+}
+
 /// SQLite would write a journal back into the database, or delete it, before any check.
 #[test]
 fn a_vault_with_a_journal_is_refused() {
@@ -688,21 +714,23 @@ fn a_database_that_names_another_vault_is_refused_and_keeps_its_log() {
 }
 
 #[test]
-fn an_accepted_vault_has_the_change_of_its_log_in_the_database() {
+fn an_accepted_vault_keeps_its_log_and_its_database() {
     let place = Place::with_vault("log");
     let opened = open(&place.vault()).unwrap();
     save_in_log(&opened.store, 2);
     drop(opened);
     assert!(!fs::read(place.vault().join(LOG)).unwrap().is_empty());
 
+    let before = place.look();
     let opened = open(&place.vault()).unwrap();
     assert_eq!(opened.store.vault().unwrap().key_epoch.get(), 2);
-    assert!(fs::read(place.vault().join(LOG)).unwrap().is_empty());
+    drop(opened);
+    assert!(place.look() == before);
 }
 
-/// The check of the pages needs the whole file, so an open stops when the log cannot go into it.
+/// The check of the pages reads the log and does not empty it, so nobody else has to be done with it.
 #[test]
-fn an_open_that_cannot_empty_the_log_is_refused_and_keeps_it() {
+fn an_open_beside_a_reader_of_the_log_is_accepted() {
     let place = Place::with_vault("log-in-use");
     let reader = open(&place.vault()).unwrap();
     save_in_log(&reader.store, 2);
@@ -710,7 +738,7 @@ fn an_open_that_cannot_empty_the_log_is_refused_and_keeps_it() {
     let begin = "BEGIN; SELECT key_epoch FROM vault";
     let database = &reader.store.database;
     database.read(|db| db.execute_batch(begin)).unwrap();
-    assert_eq!(place.refusal(), Some(StoreError::Storage));
+    assert_eq!(place.refusal(), None);
     assert!(!fs::read(place.vault().join(LOG)).unwrap().is_empty());
     drop(reader);
 

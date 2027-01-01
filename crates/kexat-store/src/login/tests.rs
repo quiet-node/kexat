@@ -26,6 +26,11 @@ const PASSWORD: &[u8] = b"made-up canary password;";
 /// The name, the username and the password of a saved login.
 type Login = (String, Option<String>, Vec<u8>);
 
+/// The write-ahead log of the vault of the place.
+fn log(place: &Place) -> PathBuf {
+    place.vault().join("vault.db-wal")
+}
+
 /// Opens the vault of the place.
 fn opened(place: &Place) -> OpenVault {
     open(&place.vault()).unwrap()
@@ -258,7 +263,8 @@ fn damaged(whole: &[u8]) -> [(&'static str, Vec<u8>); 3] {
     .map(|(case, distance)| (case, flipped(whole, whole.len().saturating_sub(distance))))
 }
 
-/// An open reads no login, but it checks every page (SA/S-25).
+/// An open unseals no login, but it checks every page (SA/S-25). `refuses` compares the database and
+/// the log with what they were. The log holds none of the damaged pages.
 #[test]
 fn a_vault_with_a_damaged_page_of_a_login_does_not_open() {
     let place = Place::with_vault("login-open");
@@ -268,14 +274,30 @@ fn a_vault_with_a_damaged_page_of_a_login_does_not_open() {
     // Two pages in the middle of the value. Both are authentic, each at its own place.
     pages.swap(4, 5);
     let others = [
+        ("the page of the rows", flipped(&whole, 2 * 4096 + 2000)),
         ("two swapped pages", pages.concat()),
         ("a page without its end", without(16)),
         ("no last page", without(4096)),
+        ("no page after the rows", whole[..3 * 4096].to_vec()),
     ];
+    let cases: Vec<_> = damaged(&whole).into_iter().chain(others).collect();
     let file = place.vault().join(DATABASE);
-    for (case, bytes) in damaged(&whole).into_iter().chain(others) {
-        fs::write(&file, &bytes).unwrap();
-        place.refuses(StoreError::Damaged, case);
+    for has_log in [false, true] {
+        fs::write(&file, &whole).unwrap();
+        let vault = opened(&place);
+        assert_eq!(saved(&vault).len(), 1);
+        if has_log {
+            run(&vault, "UPDATE vault SET key_epoch = 2");
+        }
+        drop(vault);
+        assert_eq!(fs::read(log(&place)).unwrap().is_empty(), !has_log);
+        for (case, bytes) in &cases {
+            fs::write(&file, bytes).unwrap();
+            place.refuses(
+                StoreError::Damaged,
+                &format!("{case}, with a log: {has_log}"),
+            );
+        }
     }
     fs::write(&file, &whole).unwrap();
     assert_eq!(saved(&opened(&place)).len(), 1);
@@ -292,7 +314,9 @@ fn a_damaged_page_of_a_login_ends_the_save() {
         for (name, username) in [("made-up name", "made-up username"), ("other name", "")] {
             fs::write(&file, &whole).unwrap();
             let mut vault = opened(&place);
-            // In place, so that SQLite sees it. The open has left no page of the value in memory.
+            // The open has read every page, and SQLite reads one again only when it keeps none.
+            run(&vault, "PRAGMA shrink_memory");
+            // In place, so that SQLite sees it.
             fs::write(&file, &bytes).unwrap();
             let refused = vault.add_login(name, username, b"made up");
             assert_eq!(refused, Err(StoreError::Damaged), "{case}");
@@ -304,10 +328,11 @@ fn a_damaged_page_of_a_login_ends_the_save() {
     }
 }
 
-/// A process can be killed while a save goes from the log into the file. The page in the file is then
-/// of no use, and the one in the log is whole. Such a vault is sound.
+/// A process can be killed while a save goes from the log into the file. A page in the file is then half
+/// written or missing, and the one in the log is whole. Such a vault is sound, and the open changes
+/// neither file.
 #[test]
-fn a_page_that_is_half_written_in_the_file_comes_from_the_log() {
+fn a_page_that_is_half_written_or_missing_in_the_file_comes_from_the_log() {
     let place = Place::with_vault("login-log");
     let file = place.vault().join(DATABASE);
     let before = fs::read(&file).unwrap();
@@ -319,34 +344,49 @@ fn a_page_that_is_half_written_in_the_file_comes_from_the_log() {
         username: None,
     };
     insert_sealed(&vault, &payload);
-    drop(vault);
     assert!(fs::read(&file).unwrap() == before);
-    // The third page is the one of the logins.
-    fs::write(&file, flipped(&before, 2 * 4096 + 2000)).unwrap();
-    let vault = opened(&place);
-    assert!(saved(&vault) == [login("made-up name", "", &value)]);
+    let in_log = fs::read(log(&place)).unwrap();
     vault.store.close().unwrap();
-
-    // The log has no help for a page that it does not hold, and a second open changes nothing.
     let whole = fs::read(&file).unwrap();
-    let from_the_end = |distance: usize| whole.len().saturating_sub(distance);
+    let last = whole.len().saturating_sub(4096);
+
+    fs::write(log(&place), &in_log).unwrap();
+    set_mode(&log(&place), 0o600);
     for (case, bytes) in [
-        ("damaged", flipped(&whole, from_the_end(5000))),
-        ("missing", whole[..from_the_end(4096)].to_vec()),
+        // The third page is the one of the logins.
+        ("a page of rows", flipped(&before, 2 * 4096 + 2000)),
+        (
+            "a page of the value",
+            flipped(&whole, last.saturating_add(2000)),
+        ),
+        (
+            "half of the last page",
+            whole[..last.saturating_add(2048)].to_vec(),
+        ),
+        ("no last page", whole[..last].to_vec()),
+        ("no page of the value", before),
     ] {
-        fs::write(&file, &whole).unwrap();
-        let vault = opened(&place);
-        run(&vault, "UPDATE vault SET key_epoch = 2");
-        drop(vault);
         fs::write(&file, &bytes).unwrap();
-        for _ in 0..2 {
-            let refused = open(&place.vault()).err();
-            assert_eq!(refused, Some(StoreError::Damaged), "{case}");
-        }
+        let vault = opened(&place);
+        assert!(
+            saved(&vault) == [login("made-up name", "", &value)],
+            "{case}"
+        );
+        drop(vault);
+        assert!(fs::read(&file).unwrap() == bytes, "{case}");
+        assert!(fs::read(log(&place)).unwrap() == in_log, "{case}");
     }
+
+    // The next save moves the log into the file, which then needs it no longer.
+    opened(&place)
+        .add_login("other name", "", b"made up")
+        .unwrap();
+    fs::remove_file(log(&place)).unwrap();
+    assert_eq!(saved(&opened(&place)).len(), 2);
 }
 
-/// Prints how long the open takes with 5,000 logins, and sets no limit. An open unseals no login, so
+/// Prints how long the open takes with 5,000 logins, and its page check beside the one that SQLCipher
+/// makes of the file alone, and sets no limit. An open unseals no login, so
 /// random bytes stand in for the values.
 #[test]
 fn the_time_of_an_open_with_many_logins_is_printed() {
@@ -367,6 +407,16 @@ fn the_time_of_an_open_with_many_logins_is_printed() {
     let length = fs::metadata(place.vault().join(DATABASE)).unwrap().len();
     let line = format!("\nopen with 5,000 logins, {length} bytes: {time:?}\n");
     io::stdout().lock().write_all(line.as_bytes()).unwrap();
+
+    for check in ["PRAGMA quick_check(1)", "PRAGMA cipher_integrity_check"] {
+        // Else SQLite takes the pages that the open has read from its memory.
+        run(&vault, "PRAGMA shrink_memory");
+        let start = monotonic_now().unwrap();
+        run(&vault, check);
+        let time = monotonic_now().unwrap().saturating_sub(start);
+        let line = format!("\n{check}: {time:?}\n");
+        io::stdout().lock().write_all(line.as_bytes()).unwrap();
+    }
 }
 
 #[test]
@@ -525,10 +575,7 @@ fn child_saves_canaries() {
 #[test]
 fn a_save_that_ends_at_a_step_is_whole_or_absent_and_leaves_no_clear_text() {
     const TEST: &str = "login::tests::child_saves_canaries";
-    let log_length = |place: &Place| {
-        let log = place.vault().join("vault.db-wal");
-        fs::metadata(log).unwrap().len()
-    };
+    let log_length = |place: &Place| fs::metadata(log(place)).unwrap().len();
 
     for (last, expected) in [(1, vec![]), (2, vec![long_canary()])] {
         let place = Place::with_vault("login-step");
