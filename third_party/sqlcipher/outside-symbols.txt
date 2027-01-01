@@ -85,8 +85,6 @@ _strchr=libSystem
 _strcmp=libSystem
 _strcspn=libSystem
 _strftime=libSystem
-_strlcat=libSystem
-_strlcpy=libSystem
 _strlen=libSystem
 _strncmp=libSystem
 _strrchr=libSystem
@@ -97,6 +95,15 @@ _time=libSystem
 _unlink=libSystem
 _utimes=libSystem
 _write=libSystem
+# The folder for temporary files of the user (sqlcipher.c :48230). Only proxy locking asks for it, which SQLite compiles on macOS by default (:40851-40853). It starts with the flag SQLITE_OPEN_AUTOPROXY, with PRAGMA lock_proxy_file or with the matching file control, and Kexat uses none of them.
+_confstr=libSystem
+# Copies that stop the program when they would write past the end of a target of known size. Apple's compiler asks for these forms by default, and the headers of macOS then put them in place of memcpy (for example :47267), memset (:81433), strlcat and strlcpy (both in the code of proxy locking, :48215-48919).
+___memcpy_chk=libSystem
+___memset_chk=libSystem
+___strlcat_chk=libSystem
+___strlcpy_chk=libSystem
+# The one variable that each thread has for itself: the state of a fast random generator (:111028). SQLCipher overwrites memory with its output: its own new heap, what it frees and the keys of a failed derivation (:111423, :111788, :111858, :111979, :112864). No key is made from it. The compiler puts this name into the description of every such variable.
+__tlv_bootstrap=libSystem
 # What the headers of macOS make of `errno`, `stdout`, `stderr` and `os_log`.
 ___error=libSystem
 ___stderrp=libSystem
@@ -105,7 +112,10 @@ __os_log_default=libSystem
 __os_log_impl=libSystem
 _os_log_type_enabled=libSystem
 ___dso_handle=-
-# What the compiler adds: the guard of the stack, and a call for filling memory with zeros.
+# What the compiler adds, without a name in the source: the guard of the stack, and a call that fills memory with zeros.
 ___stack_chk_fail=libSystem
 ___stack_chk_guard=libSystem
 _bzero=libSystem
+# Put in by the compiler, calling function not proven: a check that a large stack frame still fits on the stack, and a call that fills an array with a repeated value. Both are in libSystem, and neither opens a library or has a part in the encryption. This covers these two names only.
+___chkstk_darwin=libSystem
+_memset_pattern16=libSystem
