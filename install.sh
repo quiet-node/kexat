@@ -54,7 +54,7 @@ place_programs() {
   done
 }
 
-# Adds $bin to the PATH of new Terminal windows of zsh, once.
+# Adds $bin to the PATH line of the settings file of zsh, once. Fails if it cannot write that file.
 add_to_path() {
   zshrc=${ZDOTDIR:-$HOME}/.zshrc
   # Written as it is: the shell that reads the file fills in the variables.
@@ -62,8 +62,8 @@ add_to_path() {
   if grep -qxF "$line" "$zshrc" 2>/dev/null; then return; fi
   # The leading newline keeps the line apart from a last line that has no end.
   { printf '\n%s\n' "$line" >>"$zshrc"; } 2>/dev/null ||
-    fail "the programs are in $bin, but $zshrc could not be changed to add that folder to your PATH."
-  echo "Added ~/.local/bin to your PATH in $zshrc."
+    { echo "Could not change $zshrc, so no PATH line was added."; return 1; }
+  echo "Added a PATH line for ~/.local/bin to $zshrc."
 }
 
 # Runs the whole installation. Its only call ends this file: sh starts nothing of a partial script.
@@ -84,9 +84,8 @@ main() {
   place_programs
   setup='~/.local/bin/kexat setup'
   case "${SHELL:-}" in */zsh)
-    add_to_path
     # The settings of zsh can move .zshrc to a folder that this script does not see. The full path always works.
-    setup="kexat setup (if it is not found: $setup)"
+    if add_to_path; then setup="kexat setup (if it is not found: $setup)"; fi
   esac
   echo "Kexat $VERSION is installed. Made-up secrets only."
   echo "Open a new Terminal window and type: $setup"

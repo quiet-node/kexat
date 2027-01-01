@@ -86,6 +86,7 @@ class Installer(unittest.TestCase):
         self.assertEqual(self.mac.programs(), {"kexat": "new", "kexatd": "new"})
         self.assertTrue(all(os.access(self.mac.bin / name, os.X_OK) for name in ("kexat", "kexatd")))
         self.assertEqual(self.mac.zshrc.read_text(), f"\n{PATH_LINE}\n")
+        self.assertIn(f"Added a PATH line for ~/.local/bin to {self.mac.zshrc}.", out)
         self.assertIn("for made-up secrets only", out[0])
         self.assertEqual(out[-2:], [f"Kexat {VERSION} is installed. Made-up secrets only.", "Open a new Terminal window and type: kexat setup (if it is not found: ~/.local/bin/kexat setup)"])
         self.assertEqual(sorted(path.name for path in self.mac.bin.iterdir()), ["kexat", "kexatd"])
@@ -110,7 +111,6 @@ class Installer(unittest.TestCase):
         """What the PATH of the running shell holds says nothing about a new window, and zsh reads its file from ZDOTDIR."""
         self.mac.env["PATH"] += f":{self.mac.bin}"
         self.mac.env["ZDOTDIR"] = str(self.mac.top)
-        (self.mac.home / ".zshenv").write_text(f"export ZDOTDIR={self.mac.top}\n")
         self.assertEqual(self.mac.install()[1][-1], "Open a new Terminal window and type: kexat setup (if it is not found: ~/.local/bin/kexat setup)")
         self.assertEqual((self.mac.top / ".zshrc").read_text(), f"\n{PATH_LINE}\n")
         self.assertFalse(self.mac.zshrc.exists())
@@ -189,10 +189,13 @@ class Installer(unittest.TestCase):
                 self.assertEqual(mac.programs(), before)
                 self.assertFalse(mac.zshrc.exists())
 
-    def test_a_settings_file_that_cannot_be_changed_is_an_error_too(self):
+    def test_a_settings_file_that_cannot_be_changed_is_named_and_the_programs_stay_installed(self):
+        """A folder in the place of .zshrc cannot be written, whoever runs the test."""
         self.mac.zshrc.mkdir()
-        code, _, err = self.mac.install()
-        self.assertEqual((code, err), (1, [f"Kexat installer: the programs are in {self.mac.bin}, but {self.mac.zshrc} could not be changed to add that folder to your PATH."]))
+        code, out, err = self.mac.install()
+        self.assertEqual((code, err), (0, []))
+        self.assertEqual(self.mac.programs(), {"kexat": "new", "kexatd": "new"})
+        self.assertEqual(out[-3:], [f"Could not change {self.mac.zshrc}, so no PATH line was added.", f"Kexat {VERSION} is installed. Made-up secrets only.", "Open a new Terminal window and type: ~/.local/bin/kexat setup"])
 
 
 if __name__ == "__main__":
