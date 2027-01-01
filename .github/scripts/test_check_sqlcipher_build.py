@@ -4,7 +4,9 @@
 import contextlib
 import io
 import re
+import runpy
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -98,6 +100,25 @@ class CheckSqlcipherBuild(unittest.TestCase):
     def test_the_recorded_build_passes(self):
         """The build as recorded has no finding."""
         self.assertEqual(self.build.check(), [])
+
+    def test_the_exit_code_says_what_the_check_found(self):
+        """The script runs as from a command line. Only the tools of macOS are replaced."""
+        def run(command, **_):
+            return subprocess.CompletedProcess(command, 0, "\n".join(self.build.tool(*command)), "")
+
+        output = self.build.top / "output.txt"
+        for log, code, last in (
+            (self.build.log, 0, "The build of SQLCipher equals its record."),
+            (self.build.log.replace('"-DSQLITE_CORE"', '"-DSQLITE_CORE" "-DEXTRA=1"', 1), 1, '::error::"build-commands.txt: +-DEXTRA=1"'),
+            ("", 2, '::error::"the output does not show that libsqlite3-sys was compiled once"'),
+        ):
+            output.write_text(log, encoding="utf-8")
+            with self.subTest(code=code), mock.patch.object(sys, "argv", [cb.__file__, str(output), self.build.home, self.build.toolchain]), \
+                    mock.patch.object(subprocess, "run", run), mock.patch.object(shutil, "which", lambda tool, path: f"/usr/bin/{tool}"), \
+                    contextlib.chdir(self.build.top), contextlib.redirect_stdout(io.StringIO()) as printed, self.assertRaises(SystemExit) as stop:
+                runpy.run_path(cb.__file__, run_name="__main__")
+            self.assertEqual(stop.exception.code, code)
+            self.assertEqual(printed.getvalue().splitlines()[-1], last)
 
     def test_a_wrong_compiler_command(self):
         """The command of the compiler may not gain, lose, move or change a word."""

@@ -3,7 +3,7 @@
 
 Usage, in the root folder of the checkout: try_wrong_programs.py CARGO [ARGUMENT ...]
 
-This is a test. It needs the packages of the workspace and compiles SQLCipher, so it runs in the job that has them and not with the tests of the scripts. It changes a copy of the workspace in a temporary folder. The output goes to the folder `target` of the checkout, so that Cargo compiles the packages from outside once for all release builds. A later build of the real programs replaces the wrong ones there.
+This is a test. It needs the packages of the workspace and compiles SQLCipher, so it runs in the job that has them and not with the tests of the scripts. It changes a copy of the workspace in a temporary folder and builds there, so no wrong program stands in the folder `target` of the checkout, and SQLCipher is compiled once more. Cargo starts in the checkout, because it looks for its settings, and rustup for the version of the compiler, from the folder in which it starts. So the wrong programs are built with the settings of the right ones.
 
 Exit codes: 0 when every wrong build is refused for its own reason, 1 when one is not, 2 when the test cannot decide.
 """
@@ -33,30 +33,27 @@ NAMED = 'kexat-sys = { path = "../kexat-sys"'
 
 def check(cargo):
     """Return one line for each wrong build that a check lets pass or refuses for another reason."""
-    output, missed = Path("target").resolve(), []
+    missed = []
     with tempfile.TemporaryDirectory() as folder:
         copy = Path(folder, "kexat")
         shutil.copytree("crates", copy / "crates")
         for name in ("Cargo.toml", "Cargo.lock"):
             shutil.copy(name, copy)
-        os.chdir(copy)
-        try:
-            own = {package["name"] for package in json.loads(ask(cargo, "metadata", "--no-deps", "--locked", "--format-version", "1"))["packages"]}
-            for program, feature, source, expected in WRONG:
-                manifest = Path("crates", program, "Cargo.toml")
-                text = manifest.read_text(encoding="utf-8")
-                if text.count(NAMED) != 1:
-                    raise CheckError(f"{manifest} does not name kexat-sys as this test expects")
-                manifest.write_text(text.replace(NAMED, f'{NAMED}, features = ["{feature}"]'), encoding="utf-8")
-                if source:
-                    Path("crates", program, "src/main.rs").write_text(source, encoding="utf-8")
-                if f"{program}: it turns on the feature {feature} of kexat-sys" not in check_graph(program, graph_of(cargo, program), own):
-                    missed.append(f"check_deps.py does not refuse {program} with the feature {feature}")
-                if expected not in check_program(program, build(cargo, program, "--target-dir", str(output))):
-                    missed.append(f"check_programs.py does not refuse {program} with the feature {feature}")
-                manifest.write_text(text, encoding="utf-8")
-        finally:
-            os.chdir(output.parent)
+        workspace = ("--manifest-path", str(copy / "Cargo.toml"))
+        own = {package["name"] for package in json.loads(ask(cargo, "metadata", "--no-deps", "--locked", "--format-version", "1", *workspace))["packages"]}
+        for program, feature, source, expected in WRONG:
+            manifest = copy / "crates" / program / "Cargo.toml"
+            text = manifest.read_text(encoding="utf-8")
+            if text.count(NAMED) != 1:
+                raise CheckError(f"crates/{program}/Cargo.toml does not name kexat-sys as this test expects")
+            manifest.write_text(text.replace(NAMED, f'{NAMED}, features = ["{feature}"]'), encoding="utf-8")
+            if source:
+                (manifest.parent / "src/main.rs").write_text(source, encoding="utf-8")
+            if f"{program}: it turns on the feature {feature} of kexat-sys" not in check_graph(program, graph_of(cargo, program, *workspace), own):
+                missed.append(f"check_deps.py does not refuse {program} with the feature {feature}")
+            if expected not in check_program(program, build(cargo, program, *workspace, "--target-dir", str(copy / "target"))):
+                missed.append(f"check_programs.py does not refuse {program} with the feature {feature}")
+            manifest.write_text(text, encoding="utf-8")
     return missed
 
 

@@ -48,13 +48,17 @@ SHUTDOWN_PLACES = {
     "sqlcipher-src-421.0.0/sqlcipher/sqlcipher.c": 40,
     "sqlcipher-src-421.0.0/sqlcipher/sqlite3.h": 24,
 }
-# ADR 0013, amendment "conditions and checks for the SQLCipher pin", item 2: the one function of `kexat-store` that opens connections, with the look at the build before the first one, and the call of `kexat-sys` that starts SQLite. The layer on the allocator is for one test and in no program.
+# ADR 0013, amendment "conditions and checks for the SQLCipher pin", item 2: the one function of `kexat-store` that opens connections, with the look at the build before the first one, and the call of `kexat-sys` that starts SQLite. The layer on the allocator is for one test, and the two files `tests.rs` hold tests. All three are in no program, and they are counted because only a `cfg` keeps them out.
 CALLS = re.compile(rb"Connection\s*::\s*open|Connection\s+as\s|sqlite3_\w+|auto_extension")
 CALL_PLACES = {
     "kexat-store/src/database.rs": 2,
+    "kexat-store/src/database/tests.rs": 11,
+    "kexat-store/src/folder/tests.rs": 1,
     "kexat-sys/src/kexat_sqlite_test_allocator.rs": 8,
     "kexat-sys/src/sqlite.rs": 1,
 }
+# The attribute `path` and the macro `include!` can put a file into a program that no search reads, such as one of a test.
+BY_PATH = re.compile(rb"#\s*!?\s*\[[^]]*\bpath\s*=|\binclude\s*!")
 TREE_LINE = re.compile(r"([0-9]+) ([A-Za-z0-9_-]+) v([0-9]\S*)(?: \(.*\))? \[([^]]*)\](?: \(\*\))?")
 
 
@@ -72,10 +76,10 @@ def programs_of(members):
     return [(package["name"], target["name"]) for package in members for target in package["targets"] if "bin" in target["kind"]]
 
 
-def graph_of(cargo, program):
+def graph_of(cargo, program, *more):
     """Return (depth, name, version, features) for each line of the graph of a program, as its build command makes it."""
     graph = []
-    for line in ask(cargo, "tree", "--package", program, "--edges", "no-dev", "--locked", "--prefix", "depth", "--format", " {p} [{f}]").splitlines():
+    for line in ask(cargo, "tree", "--package", program, "--edges", "no-dev", "--locked", "--prefix", "depth", "--format", " {p} [{f}]", *more).splitlines():
         match = TREE_LINE.fullmatch(line)
         if not match:
             raise CheckError(f"a line that is not of cargo tree: {line}")
@@ -102,13 +106,10 @@ def check_graph(program, graph, own):
                 yield f"{program}: it turns on the feature {feature} of {name}"
 
 
-def places(folder, label, pattern):
-    """Return {path: number of matches} for the files of a package that hold a word of the pattern."""
-    files = [path for path in sorted(folder.rglob("*")) if path.is_file()]
-    if not files:
-        raise CheckError(f"{label} holds no file")
-    counts = {f"{label}/{path.relative_to(folder).as_posix()}": len(pattern.findall(path.read_bytes())) for path in files}
-    return {path: count for path, count in counts.items() if count}
+def places(texts, label, pattern):
+    """Return {file: number of matches} for the files of a package, given as {path: content}, that hold a word of the pattern."""
+    counts = {f"{label}/{path}": len(pattern.findall(text)) for path, text in texts.items()}
+    return {file: count for file, count in counts.items() if count}
 
 
 def unrecorded(found, listed, what):
@@ -121,16 +122,25 @@ def unrecorded(found, listed, what):
 
 
 def check_sources(graph, packages, own):
-    """Yield one line for each place in the sources of `kexatd` that is not recorded. The files of tests, in `tests/` or named `tests.rs`, open connections of their own and are in no program."""
-    folders = {(package["name"], package["version"]): Path(package["manifest_path"]).parent for package in packages}
+    """Yield one line for each place in the sources of `kexatd` that is not recorded. In a crate of Kexat the search for calls leaves out one folder, `tests` beside `src`, because Cargo builds its files into tests alone. So a file that comes into a program in another way is refused."""
+    listed = {(package["name"], package["version"]): package for package in packages}
     shutdown, calls = {}, {}
     for name, version in sorted({(name, version) for _, name, version, _ in graph}):
-        label = name if name in own else f"{name}-{version.split('+')[0]}"
-        shutdown |= places(folders[name, version], label, SHUTDOWN)
+        package = listed[name, version]
+        folder, label = Path(package["manifest_path"]).parent, name if name in own else f"{name}-{version.split('+')[0]}"
+        texts = {path.relative_to(folder).as_posix(): path.read_bytes() for path in sorted(folder.rglob("*")) if path.is_file()}
+        if not texts:
+            raise CheckError(f"{label} holds no file")
+        shutdown |= places(texts, label, SHUTDOWN)
         if name in own:
-            calls |= places(folders[name, version], label, CALLS)
+            searched = {path: text for path, text in texts.items() if not path.startswith("tests/")}
+            calls |= places(searched, label, CALLS)
+            for file in places(searched, label, BY_PATH):
+                yield f"{file}: it takes in a file by its path, which the search for calls of SQLite may not have read"
+            for source in {os.path.relpath(target["src_path"], folder) for target in package["targets"] if target["kind"] != ["test"]} - searched.keys():
+                yield f"{label}: Cargo builds {source} into it, which the search for calls of SQLite does not read"
     yield from unrecorded(shutdown, SHUTDOWN_PLACES, "a function that shuts SQLite down")
-    yield from unrecorded({path: count for path, count in calls.items() if "tests" not in Path(path).with_suffix("").parts}, CALL_PLACES, "a call of SQLite")
+    yield from unrecorded(calls, CALL_PLACES, "a call of SQLite")
 
 
 def check(cargo):
