@@ -304,8 +304,8 @@ pub(crate) fn borrowed(master_key: &SecretBuf) -> Result<MasterKey<'_>, StoreErr
         .map_err(|_| StoreError::Storage)
 }
 
-/// Reads the vault id and the master key from a key file. The bytes are only ever in buffers that
-/// are wiped.
+/// Reads the vault id and the master key from a key file. This function puts the master key only into
+/// buffers that are wiped.
 ///
 /// # Errors
 ///
@@ -341,8 +341,8 @@ fn read_key_file(path: &Path) -> Result<(VaultId, SecretBuf), StoreError> {
     Ok((key_file.vault_id, master_key))
 }
 
-/// Reads until the file ends or the buffer is full, straight into the buffer, so that no copy of a
-/// key stays elsewhere. Gives back the part of the buffer that was filled.
+/// Reads until the file ends or the buffer is full, straight into the buffer, without another one in
+/// between. Gives back the part of the buffer that was filled.
 ///
 /// # Errors
 ///

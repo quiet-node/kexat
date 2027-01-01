@@ -87,7 +87,8 @@ impl OpenVault {
     }
 }
 
-/// Writes a login into a new buffer and seals it there, so its bytes stand in no other memory.
+/// Writes a login into a new locked buffer and seals it in place. So this function makes no second
+/// buffer with the plaintext. What the caller holds of the login stays as it is.
 ///
 /// # Errors
 ///
