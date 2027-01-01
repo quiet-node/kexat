@@ -845,7 +845,17 @@ jobs:
       # It builds both programs again, in the folder `target`, which holds SQLCipher already. It is the last check. The next step hands on the archive, and every step behind that one runs code of the pull request as a matter of course, which could change the archive, the scripts or the variables of the steps after it.
       - name: Refuse a program that holds SQLCipher or test code it may not hold
         if: runner.os == 'macOS'
-        run: python3 -I "$RUNNER_TEMP/scripts/check_programs.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+        run: |
+          python3 -I "$RUNNER_TEMP/scripts/check_programs.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+          # The same rules for the two files in the archive, which come from other builds.
+          mkdir "$RUNNER_TEMP/packed"
+          tar -xzf "$RUNNER_TEMP/archive/"*.tar.gz -C "$RUNNER_TEMP/packed"
+          python3 -I - "$RUNNER_TEMP" <<'END'
+          import sys
+          sys.path.append(sys.argv[1] + "/scripts")
+          from check_programs import check_program
+          sys.exit("\n".join(line for name in ("kexat", "kexatd") for line in check_program(name, f"{sys.argv[1]}/packed/{name}")) or None)
+          END
       # For the job `install` and, from a run on main, for the release workflow, which takes it only when the whole run has succeeded. A job that is repeated replaces the archive of the attempt before.
       - name: Hand on the archive
         if: runner.os == 'macOS'

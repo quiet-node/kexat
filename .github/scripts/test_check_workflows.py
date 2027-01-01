@@ -437,7 +437,17 @@ PROGRAMS_JOB = (
       # It builds both programs again, in the folder `target`, which holds SQLCipher already. It is the last check. The next step hands on the archive, and every step behind that one runs code of the pull request as a matter of course, which could change the archive, the scripts or the variables of the steps after it.
       - name: Refuse a program that holds SQLCipher or test code it may not hold
         if: runner.os == 'macOS'
-        run: python3 -I "$RUNNER_TEMP/scripts/check_programs.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+        run: |
+          python3 -I "$RUNNER_TEMP/scripts/check_programs.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+          # The same rules for the two files in the archive, which come from other builds.
+          mkdir "$RUNNER_TEMP/packed"
+          tar -xzf "$RUNNER_TEMP/archive/"*.tar.gz -C "$RUNNER_TEMP/packed"
+          python3 -I - "$RUNNER_TEMP" <<'END'
+          import sys
+          sys.path.append(sys.argv[1] + "/scripts")
+          from check_programs import check_program
+          sys.exit("\\n".join(line for name in ("kexat", "kexatd") for line in check_program(name, f"{sys.argv[1]}/packed/{name}")) or None)
+          END
       # For the job `install` and, from a run on main, for the release workflow, which takes it only when the whole run has succeeded. A job that is repeated replaces the archive of the attempt before.
       - name: Hand on the archive
         if: runner.os == 'macOS'
@@ -595,7 +605,7 @@ jobs:
           commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)
           run=$(gh run list --workflow harness.yml --branch main --event push --commit "$commit" --status success --limit 1 --json databaseId --jq '.[].databaseId')
           [ -n "$run" ] || { echo "::error::The Harness workflow has no successful run on main for the commit $commit."; exit 1; }
-          # A commit that changes only documents has a green run with no archive.
+          # Success of the run alone does not show that an archive was made, so the step that stores it is looked up.
           handed_on=$(gh run view "$run" --json jobs --jq '[.jobs[] | select(.name | startswith("programs")) | .steps[] | select(.name == "Hand on the archive" and .conclusion == "success")] | length')
           [ "$handed_on" = 1 ] || { echo "::error::The run $run has built no programs."; exit 1; }
           echo "Taking the archive of run $run."
@@ -604,8 +614,9 @@ jobs:
           sha256sum --check --strict "kexat-$GITHUB_REF_NAME-aarch64-apple-darwin.tar.gz.sha256"
       - name: Publish the pre-release
         run: |
-          cat > "$RUNNER_TEMP/notes.md" <<END
+          cat > "$RUNNER_TEMP/notes.md" <<'END'
           END
+          echo "The source of this build: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME" >> "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" archive/* --verify-tag --prerelease --title "Kexat $GITHUB_REF_NAME (trial, made-up secrets only)" --notes-file "$RUNNER_TEMP/notes.md"
 """
 
@@ -1119,7 +1130,7 @@ class HarnessTest(unittest.TestCase):
     def test_the_release_workflow_holds_these_lines_alone(self):
         """Its first real run is a release, and its token can write, so a change of its start, its rights, the run it takes or the comparison is noticed here."""
         text = HARNESS.with_name("release.yml").read_text(encoding="utf-8").split("\n", 1)[1]
-        self.assertEqual(re.sub(r"(?s)(<<END\n).*?( +END\n)", r"\1\2", text), RELEASE)
+        self.assertEqual(re.sub(r"(?s)(<<'END'\n).*?( +END\n)", r"\1\2", text), RELEASE)
 
     def test_the_job_of_the_programs_takes_its_scripts_from_the_base_commit(self):
         """A script comes from the head commit only when the base commit does not have it."""

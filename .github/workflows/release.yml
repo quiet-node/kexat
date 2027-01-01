@@ -30,7 +30,7 @@ jobs:
           commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)
           run=$(gh run list --workflow harness.yml --branch main --event push --commit "$commit" --status success --limit 1 --json databaseId --jq '.[].databaseId')
           [ -n "$run" ] || { echo "::error::The Harness workflow has no successful run on main for the commit $commit."; exit 1; }
-          # A commit that changes only documents has a green run with no archive.
+          # Success of the run alone does not show that an archive was made, so the step that stores it is looked up.
           handed_on=$(gh run view "$run" --json jobs --jq '[.jobs[] | select(.name | startswith("programs")) | .steps[] | select(.name == "Hand on the archive" and .conclusion == "success")] | length')
           [ "$handed_on" = 1 ] || { echo "::error::The run $run has built no programs."; exit 1; }
           echo "Taking the archive of run $run."
@@ -39,7 +39,7 @@ jobs:
           sha256sum --check --strict "kexat-$GITHUB_REF_NAME-aarch64-apple-darwin.tar.gz.sha256"
       - name: Publish the pre-release
         run: |
-          cat > "$RUNNER_TEMP/notes.md" <<END
+          cat > "$RUNNER_TEMP/notes.md" <<'END'
           This is a trial version of Kexat. **Made-up secrets only: do not save a real one.** These protections are missing:
 
           - Every program that runs in your macOS account, an AI agent too, can read, change and delete everything that is saved, API keys included. It can also set up the vault, stop Kexat, and replace Kexat itself.
@@ -59,8 +59,9 @@ jobs:
 
           It needs a Mac with Apple silicon and macOS 15 or later. Install it with this line in Terminal:
 
-              curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | sh
+              curl -fsSL https://raw.githubusercontent.com/quiet-node/kexat/main/install.sh | sh
 
-          Kexat is free software under the GNU Affero General Public License, version 3 only. The source of this build: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME
+          Kexat is free software under the GNU Affero General Public License, version 3 only.
           END
+          echo "The source of this build: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME" >> "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" archive/* --verify-tag --prerelease --title "Kexat $GITHUB_REF_NAME (trial, made-up secrets only)" --notes-file "$RUNNER_TEMP/notes.md"

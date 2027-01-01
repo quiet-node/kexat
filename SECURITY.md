@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-The only release is Kexat 0.0.1, a trial version for made-up secrets only. Security defects are corrected in its newest build. A report about the programs or the design is welcome.
+Kexat 0.0.1 is a trial version for made-up secrets only. Before its release no version is supported. From then on, security defects are corrected in its newest build. A report about the programs or the design is welcome.
 
 ## Reporting a vulnerability
 
