@@ -1,11 +1,12 @@
 //! Text from a vault as a terminal may show it.
 
 /// The text with every sign that nobody sees written as `\u{202e}`, its number in base 16. Nothing is left
-/// out, so two different texts never look the same because of such a sign, and no text can move the cursor,
-/// end its line or turn the direction of what follows (ADR 0059, amendment of 2027-01-01 on the list).
+/// out, so two different texts never look the same because of such a sign, apart from the places
+/// without a character that [`is_hidden`] names. No text can move the cursor, end its line or turn the
+/// direction of what follows (ADR 0059, amendment of 2027-01-01 on the list).
 ///
 /// A plain space is such a sign at either end of the text and in front of another space, and a joiner of Khmer
-/// or Burmese is one unless a letter of its script follows. In front of `u{`,
+/// or Burmese is one unless a letter from U+1780 to U+17B3 or from U+1000 to U+102A follows. In front of `u{`,
 /// a `\` is written as its number too, so no saved text is shown as if it held a sign that it does not hold.
 pub(crate) fn visible(text: &str) -> String {
     let mut shown = String::new();
@@ -34,10 +35,14 @@ pub(crate) fn visible(text: &str) -> String {
 ///
 /// The standard library knows the controls and the spaces. For the other signs of plane 0 there is a list:
 /// the format signs of Unicode 17, the directions among them (`Cf`), the rest of its property
-/// `Default_Ignorable_Code_Point`, the signs for private use, which mean something else in each font, and
-/// other signs without a shape, such as the empty braille pattern and the joiners of some scripts. A mark
-/// such as an accent is not hidden, because many languages cannot be written without them. [`visible`] looks
-/// at the joiners of Khmer and Burmese itself, since it depends on the next sign whether they show.
+/// `Default_Ignorable_Code_Point`, the places that never get a character, the signs for private use, which
+/// mean something else in each font, and other signs without a shape, such as the empty braille pattern and
+/// the joiners of some scripts. A mark such as an accent is not hidden, because many languages cannot be
+/// written without them. [`visible`] looks at the joiners of Khmer and Burmese itself, since it depends on
+/// the next sign whether they show.
+///
+/// Not hidden are the places of plane 0 to which Unicode may still give a character, since the list would be
+/// long and change with each edition. The font decides how they look, as for each character that it lacks.
 ///
 /// Outside plane 0 it is the other way round, because there many old scripts and notations have joiners and
 /// empty places of their own. Not hidden are only U+1F000 to U+1FAFF, the blocks of pictures with the emoji,
@@ -66,6 +71,7 @@ fn is_hidden(sign: char) -> bool {
             | '\u{3164}'
             | '\u{aaf6}'
             | '\u{e000}'..='\u{f8ff}'
+            | '\u{fdd0}'..='\u{fdef}'
             | '\u{fe00}'..='\u{fe0f}'
             | '\u{feff}'
             | '\u{ffa0}'
@@ -121,13 +127,28 @@ mod tests {
             (" a  b ", "\\u{20}a\\u{20} b\\u{20}"),
             (" ", "\\u{20}"),
             ("a\u{200b} b", "a\\u{200b} b"),
-            // The signs of Khmer and Burmese that join two letters, without a letter to join.
-            ("bank\u{17d2}", "bank\\u{17d2}"),
-            (
-                "\u{1780}\u{17d2}\u{17d2}\u{1780}",
-                "\u{1780}\\u{17d2}\u{17d2}\u{1780}",
-            ),
-            ("\u{1010}\u{1039}a", "\u{1010}\\u{1039}a"),
+        ] {
+            assert_eq!(visible(text), shown);
+        }
+    }
+
+    /// Each joiner at the end of a text, in front of the first and the last letter that it may join, and in
+    /// front of the signs beside these two.
+    #[test]
+    fn a_joiner_is_shown_by_its_number_unless_it_joins_a_letter() {
+        for (text, shown) in [
+            ("\u{1780}\u{17d2}", "\u{1780}\\u{17d2}"),
+            ("\u{17d2}\u{17d2}\u{1780}", "\\u{17d2}\u{17d2}\u{1780}"),
+            ("\u{17d2}\u{177f}", "\\u{17d2}\u{177f}"),
+            ("\u{17d2}\u{1780}", "\u{17d2}\u{1780}"),
+            ("\u{17d2}\u{17b3}", "\u{17d2}\u{17b3}"),
+            ("\u{17d2}\u{17b4}", "\\u{17d2}\\u{17b4}"),
+            ("\u{1010}\u{1039}", "\u{1010}\\u{1039}"),
+            ("\u{1039}a", "\\u{1039}a"),
+            ("\u{1039}\u{fff}", "\\u{1039}\u{fff}"),
+            ("\u{1039}\u{1000}", "\u{1039}\u{1000}"),
+            ("\u{1039}\u{102a}", "\u{1039}\u{102a}"),
+            ("\u{1039}\u{102b}", "\\u{1039}\u{102b}"),
         ] {
             assert_eq!(visible(text), shown);
         }
@@ -179,7 +200,7 @@ mod tests {
             "\u{ad}\u{34f}\u{600}\u{605}\u{61c}\u{6dd}\u{70f}\u{890}\u{891}\u{8e2}\u{115f}\
              \u{1160}\u{17b4}\u{17b5}\u{180b}\u{180f}\u{200b}\u{200f}\u{202a}\u{202e}\u{2060}\
              \u{206f}\u{2800}\u{2d7f}\u{1a60}\u{1bab}\u{3164}\u{aaf6}\
-             \u{e000}\u{f8ff}\u{fe00}\u{fe0f}\u{feff}\u{ffa0}\
+             \u{e000}\u{f8ff}\u{fdd0}\u{fdef}\u{fe00}\u{fe0f}\u{feff}\u{ffa0}\
              \u{fff0}\u{fffc}\u{fffe}\u{ffff}\u{10000}\u{10a3f}\u{1107f}\u{110bd}\u{113d0}\
              \u{1193e}\u{11a47}\u{11a99}\u{11f42}\u{13441}\u{16fe4}\u{1bc9d}\u{1bca0}\u{1d159}\
              \u{1d173}\u{1da9b}\u{1daa1}\u{1efff}\u{1fb00}\u{1ffff}\u{2fffe}\u{2ffff}\u{3fffe}\
@@ -192,7 +213,7 @@ mod tests {
              \u{a1}\u{ac}\u{ae}\u{34e}\u{350}\u{5ff}\u{606}\u{61b}\u{61d}\u{6dc}\u{6de}\u{70e}\
              \u{710}\u{88f}\u{892}\u{8e1}\u{8e3}\u{115e}\u{1161}\u{167f}\u{1681}\u{17b3}\u{17b6}\
              \u{180a}\u{1810}\u{1fff}\u{2010}\u{2027}\u{2030}\u{205e}\u{2070}\u{27ff}\u{2801}\
-             \u{2d7e}\u{2d80}\u{2fff}\u{3001}\u{3163}\u{3165}\u{d7ff}\u{f900}\u{fdff}\u{fe10}\
+             \u{2d7e}\u{2d80}\u{2fff}\u{3001}\u{3163}\u{3165}\u{d7ff}\u{f900}\u{fdcf}\u{fdf0}\u{fdff}\u{fe10}\
              \u{fefe}\u{ff00}\u{ff9f}\u{ffa1}\u{ffef}\u{fffd}\u{1f000}\u{1faff}\u{20000}\u{2fffd}\
              \u{30000}\u{3fffd}"
             .chars();
