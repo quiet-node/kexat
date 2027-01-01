@@ -519,10 +519,10 @@ A further exception to what the paragraph above says of the rows of sections 2.3
 | SA/S-21 (new) | Gates 0.1 before its work package, in place of F2/S-2 | ADR 0059 amendments of 2026-12-22 and 2026-12-23 (PRD PD-144): the F2/S-2 criteria less only SSH signing, the fills and the bridge host and the owner's lock, with the `kexat` process dumped in place of the helper after setup, import, TOTP, `reveal`, `kexat run`, the return of a visible value and restore; guest, no wait on OQ-106 |
 | F4/S2 | Gates 0.1 before its work package (unchanged) | Item 18 |
 | TM/SP-27 | Gates 0.1 before its work package (unchanged) | Derived, not named in item 18: hand-over, ruled with OQ-122 (ADR 0059 item 10) |
-| F5/SP-1 | Gates 0.1 before its work package (unchanged) | Item 18 |
+| F5/SP-1 | Gates 0.1 before its work package (unchanged) | Item 18; what is due when: ADR 0013, amendment of 2027-01-01, item 6 |
 | SA/S-31 (new) | Gates 0.1 before the work that creates `data/`, and the release; no fallback | ADR 0059 amendment of 2026-12-22 on the Time Machine exclusion (PRD PD-149): no source row; F5/SP-9 stays as written and informs |
 | F5/SP-2 | Gates 0.2 only, with SA/S-25 as its 0.1 gate (ADR 0059 amendment of 2026-12-22, PRD PD-144) | Item 18 |
-| SA/S-25 (new) | Gates 0.1 before its work package, in place of F5/SP-2 | ADR 0059 amendment of 2026-12-22 (PRD PD-144): the F5/SP-2 criteria less only the Never-place probes (item 3) |
+| SA/S-25 (new) | Gates 0.1 before its work package, in place of F5/SP-2 | ADR 0059 amendment of 2026-12-22 (PRD PD-144): the F5/SP-2 criteria less only the Never-place probes (item 3); what is due when: ADR 0013, amendment of 2027-01-01, item 6 |
 | F5/SP-3 | Gates 0.2 only, with SA/S-23 as its 0.1 gate (ADR 0059 amendment of 2026-12-22, PRD PD-144) | Item 18 |
 | SA/S-23 (new) | Gates 0.1 before its work package, in place of F5/SP-3 | ADR 0059 amendment of 2026-12-22 (PRD PD-144): the F5/SP-3 criteria less only the seal cells, a seal during a re-issue included, plus the numbers of item 22 and, by the amendment of 2026-12-27 (PD-162), the time and space of a new recovery key |
 | F5/SP-4 | Gates 0.2 only, with SA/S-22 as its 0.1 gate (ADR 0059 amendment of 2026-12-22, PRD PD-144) | Item 18: see the note below the table |

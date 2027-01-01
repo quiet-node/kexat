@@ -10,6 +10,8 @@ pub fn start_sqlite() -> bool {
     if let Some(result) = kexat_sqlite_test_start::call() {
         return result == rusqlite::ffi::SQLITE_OK;
     }
+    #[cfg(feature = "sqlite-test-allocator")]
+    crate::kexat_sqlite_test_allocator::start_begins();
     #[expect(
         unsafe_code,
         reason = "`rusqlite` has no safe function that reports the result of this call"

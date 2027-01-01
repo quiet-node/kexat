@@ -69,9 +69,19 @@ pub struct OpenVault {
 /// is anything else than the two folders above: it stays as it is. [`StoreError::Storage`] when
 /// `folder` is no path that [`open`] takes, or the system refuses a step. Else as [`open`].
 pub fn create(folder: &Path) -> Result<(), StoreError> {
+    create_as(folder, &database::BUILD)
+}
+
+/// [`create`] with the build of SQLCipher to expect. A refused build leaves nothing on the disk (ADR
+/// 0013, amendment of 2026-12-28, point 5).
+///
+/// # Errors
+///
+/// As [`create`].
+fn create_as(folder: &Path, build: &database::Build) -> Result<(), StoreError> {
     // Before any key is in use (ADR 0013, amendment of 2026-12-26 "a failed first start of
     // SQLCipher is final", point 1).
-    database::start()?;
+    database::start_as(build)?;
     let (parent, folder) = locate(folder).map_err(storage)?;
     is_free(&folder)?;
     // Before anything is made: a folder that lets this account write but not read would take the

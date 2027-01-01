@@ -18,10 +18,11 @@ use kexat_sys::{kexat_sqlite_test_allocator as allocator, start_sqlite};
 const REFUSED: &str = "KEXAT_TEST_REFUSED_REQUEST";
 /// The folder of that process.
 const FOLDER: &str = "KEXAT_TEST_FOLDER";
-/// The signal of `abort`, with which the allocator ends the process at a request after a failed start.
+/// The signal of `abort`, with which the layer ends the process at a request after a failed start.
 const SIGABRT: i32 = 6;
 
-/// In a process that a test here has started, set the allocator and give the folder. Else nothing.
+/// In a process that a test here has started, put the layer on the allocator of
+/// SQLite, before anything here uses SQLite, and give the folder. Else nothing.
 fn set_up() -> Option<PathBuf> {
     let refused = env::var(REFUSED).ok()?;
     assert!(allocator::install(refused.parse().unwrap()));
@@ -57,7 +58,7 @@ fn case_undisturbed() {
 }
 
 /// Case: make a vault and open it, and after a refusal again from several threads. After a failed
-/// start every answer is that failure, and the allocator ends the process at any further request.
+/// start every answer is that failure, and the layer ends the process at any further request.
 /// After a start that SQLCipher reports as good, the check of `sqlcipher_export()` decides: the vault
 /// works, or no request ever gets one.
 #[test]
@@ -126,7 +127,7 @@ fn every_refused_request_ends_in_a_refusal_or_a_whole_start() {
         .find(|(_, report)| *report == "Some(NotStarted) true")
         .unwrap();
 
-    // The allocator notices a second start, so the runs above show that there was none.
+    // The layer notices a second start, so the runs above show that there was none.
     let output = run("case_second_start", mask, &folder);
     assert_eq!(output.status.signal(), Some(SIGABRT), "{output:?}");
     fs::remove_dir_all(&folder).unwrap();

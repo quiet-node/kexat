@@ -69,8 +69,8 @@ SYS_FEATURES = {
     ("crates/kexat-store", "dev-dependencies"): None,
     ("crates/kexat-core", "dev-dependencies"): {"sqlite-start-seam"},
 }
-# The one thing that each of these features of `kexat-sys` may turn on, so that `sqlite` brings no test code and the seam not the allocator of the other test feature.
-SYS_ITEMS = {"sqlite": "dep:rusqlite", "sqlite-start-seam": "sqlite"}
+# The one thing that each feature of `kexat-sys` turns on, so that `sqlite` brings no test code and neither test feature brings the other (the same amendment, point 5).
+SYS_ITEMS = {"sqlite": "dep:rusqlite", "sqlite-start-seam": "sqlite", "sqlite-test-allocator": "sqlite"}
 OWN_NAME = re.compile(r"kexatd?|kexat-[a-z0-9-]+")
 TREE_LINE = re.compile(r"([A-Za-z0-9_-]+) v([0-9][0-9A-Za-z.+-]*)(?: \(.*\))* \[([A-Za-z0-9_.+,-]*)\](?: \(\*\))?")
 
@@ -210,7 +210,7 @@ def package_named(key, value, shared, name):
 
 
 def check_sqlcipher(root, name):
-    """Yield a line for each way in which a manifest brings in the SQLCipher of `kexat-sys` outside `kexat-store`, or a test feature of `kexat-sys` into a release (ADR 0013, amendment "a failed first start of SQLCipher is final", points 4 and 5). `kexat-sys` holds `rusqlite` as an optional dependency, has no default feature, and two of its features turn on only what SYS_ITEMS says. Only `kexat-store` and the tests of `kexat-core` turn on a feature of `kexat-sys`, as SYS_FEATURES says, and no feature of a package passes one on. The resolver of the workspace has to keep the features of tests out of a normal build. This check does not see one thing: a package that depends on `kexat-store` holds SQLCipher too, and is not refused. That needs the dependency graph of each program and comes with the programs."""
+    """Yield a line for each way in which a manifest brings in the SQLCipher of `kexat-sys` outside `kexat-store`, or a test feature of `kexat-sys` into a release (ADR 0013, amendment "a failed first start of SQLCipher is final", points 4 and 5). `kexat-sys` holds `rusqlite` as an optional dependency, has no default feature, and each feature that SYS_ITEMS names turns on exactly what stands there. Only `kexat-store` and the tests of `kexat-core` turn on a feature of `kexat-sys`, as SYS_FEATURES says, and no feature of a package passes one on. The resolver of the workspace has to keep the features of tests out of a normal build. This check does not see one thing: a package that depends on `kexat-store` holds SQLCipher too, and is not refused. That needs the dependency graph of each program and comes with the programs."""
     manifest, folder = toml(root, name), os.path.dirname(name)
     top = "fuzz/Cargo.toml" if folder == "fuzz" else "Cargo.toml"
     shared = part(part(toml(root, top), "workspace", dict, top), "dependencies", dict, top)
@@ -218,8 +218,8 @@ def check_sqlcipher(root, name):
     if folder == "crates/kexat-sys" and part(features, "default", list, name):
         yield f"{name}: it may have no default feature"
     for feature, item in SYS_ITEMS.items():
-        if folder == "crates/kexat-sys" and part(features, feature, list, name) not in ([], [item]):
-            yield f"{name}: its feature {feature} may turn on only {item}"
+        if folder == "crates/kexat-sys" and feature in features and part(features, feature, list, name) != [item]:
+            yield f"{name}: its feature {feature} must turn on {item} and nothing else"
     for kind, key, value in (*dependencies(manifest, name), *(("workspace.dependencies", *entry) for entry in shared.items() if name == top)):
         package, entry = package_named(key, value, shared, name), value if isinstance(value, dict) else {}
         if folder == "crates/kexat-sys" and package == "rusqlite" and entry.get("optional") is not True:

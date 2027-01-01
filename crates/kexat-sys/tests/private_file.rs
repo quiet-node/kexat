@@ -188,11 +188,14 @@ fn a_fifo_is_refused_without_waiting_for_a_writer() {
     let place = Place::new("fifo");
     let fifo = place.path("fifo");
     run("/usr/bin/mkfifo", &["-m", "600"], &fifo);
-    let (sender, receiver) = mpsc::channel();
-    // An open that waits would keep this thread for ever, so the test does not wait for its end.
-    thread::spawn(move || sender.send(refusal(&fifo, PrivateKind::File)));
-    let refused = receiver.recv_timeout(Duration::from_secs(20)).unwrap();
-    assert_eq!(refused, Some(NotPrivate::Kind));
+    for kind in [PrivateKind::File, PrivateKind::Folder] {
+        let (sender, receiver) = mpsc::channel();
+        let fifo = fifo.clone();
+        // An open that waits would keep this thread for ever, so the test does not wait for its end.
+        thread::spawn(move || sender.send(refusal(&fifo, kind)));
+        let refused = receiver.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(refused, Some(NotPrivate::Kind), "{kind:?}");
+    }
 }
 
 #[test]
@@ -242,4 +245,11 @@ fn a_new_file_that_takes_over_an_access_list_is_refused() {
     set_mode(&path, 0o600);
     let refused = check_private(&file, PrivateKind::File);
     assert_eq!(refused, Err(NotPrivate::AccessList));
+    assert_eq!(
+        refusal(&path, PrivateKind::File),
+        Some(NotPrivate::AccessList)
+    );
+    run("/bin/chmod", &["-h", "-N"], &path);
+    assert_eq!(check_private(&file, PrivateKind::File), Ok(()));
+    assert_eq!(refusal(&path, PrivateKind::File), None);
 }

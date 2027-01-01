@@ -314,6 +314,8 @@ The reason for both sites, their limits, the checks that keep the first out of e
 
 What stays as it is: one small reviewed crate holds every `unsafe` and FFI site, every other workspace crate uses `#![forbid(unsafe_code)]`, and a further site needs an ADR. This amendment is that ADR for these two sites. It allows no other call of SQLite or SQLCipher. No crate joins the allowlist.
 
+**Note of 2027-01-01 on the test allocator.** It is a layer on the allocator that SQLite already has, so the second site also calls `sqlite3_config()` with `SQLITE_CONFIG_GETMALLOC` (ADR 0013, amendment of 2027-01-01, item 7).
+
 ## Amendment (2026-12-28): the core may end itself at a logout (ADR 0061, Proposed)
 
 **Status of this amendment: Proposed** with ADR 0061, and accepted only with it. "Rule" means a rule of the Decision of ADR 0061.
