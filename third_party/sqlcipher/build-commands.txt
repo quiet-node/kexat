@@ -1,0 +1,31 @@
+# Every command that the crate `cc` 1.14.0 starts while `kexatd` is built for a release, in this order (ADR 0013, amendment of 2026-12-24, item 3, Proof).
+# One word of a command is one word here, and an empty line ends a command. {target} is the build folder, {cargo-home} the folder in which Cargo keeps the fetched packages, {hash} a part of a name that Cargo, rustc or `cc` chooses, and {sdk-version} the version of the macOS SDK of the machine. .github/scripts/check_sqlcipher_build.py compares this list with the output of the build.
+
+# `cc` asks the compiler for its family, and whether it knows the option for a list of its options.
+cc -E {target}/release/build/libsqlite3-sys/{hash}/out/{hash}detect_compiler_family.c
+
+cc -?
+
+cc --version
+
+# No MACOSX_DEPLOYMENT_TARGET is set (ADR 0045, item 5), so `cc` takes the version of the SDK as the oldest macOS version for the C code.
+xcrun --show-sdk-version --sdk macosx
+
+# The one command that compiles SQLCipher. First the words that `cc` chooses for the release profile and the machine.
+cc -O3 -ffunction-sections -fdata-sections -fPIC --target=arm64-apple-macosx -mmacosx-version-min={sdk-version} -w
+# The defines that the build script of libsqlite3-sys 0.41.0 sets for every bundled build.
+-DSQLITE_CORE -DSQLITE_DEFAULT_FOREIGN_KEYS=1 -DSQLITE_ENABLE_API_ARMOR -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_ENABLE_DBSTAT_VTAB -DSQLITE_ENABLE_FTS3 -DSQLITE_ENABLE_FTS3_PARENTHESIS -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_JSON1 -DSQLITE_ENABLE_LOAD_EXTENSION=1 -DSQLITE_ENABLE_RTREE -DSQLITE_ENABLE_STAT4 -DSQLITE_SOUNDEX -DSQLITE_THREADSAFE=1 -DSQLITE_USE_URI -DHAVE_USLEEP=1 -DHAVE_ISNAN -D_POSIX_THREAD_SAFE_FUNCTIONS
+# Its defines for SQLCipher, with CommonCrypto as the provider on macOS.
+-DSQLITE_HAS_CODEC -DSQLITE_TEMP_STORE=2 -DSQLITE_EXTRA_INIT=sqlcipher_extra_init -DSQLITE_EXTRA_SHUTDOWN=sqlcipher_extra_shutdown -DHAVE_STDINT_H=1 -DSQLCIPHER_CRYPTO_CC -DHAVE_LOCALTIME_R
+# The words of LIBSQLITE3_FLAGS in .github/scripts/start_cargo.sh. They come last, so they win over the defines above.
+-USQLITE_TEMP_STORE -DSQLITE_TEMP_STORE=3 -DSQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init -USQLITE_ENABLE_LOAD_EXTENSION -DSQLITE_OMIT_LOAD_EXTENSION -USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -DSQLCIPHER_OMIT_DEFAULT_LOGGING -DSQLITE_MAX_COLUMN=16 -DSQLITE_MAX_EXPR_DEPTH=16
+# The object file and the source file.
+-o {target}/release/build/libsqlite3-sys/{hash}/out/{hash}-sqlcipher.o
+-c {cargo-home}/registry/src/index.crates.io-{hash}/sqlcipher-src-421.0.0+sqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2/sqlcipher/sqlcipher.c
+
+# The archive of that one object file. The archiver of macOS does not know the letter D, so `cc` tries again without it, and then writes the table of symbols.
+ar cqD {target}/release/build/libsqlite3-sys/{hash}/out/libsqlcipher.a {target}/release/build/libsqlite3-sys/{hash}/out/{hash}-sqlcipher.o
+
+ar cq {target}/release/build/libsqlite3-sys/{hash}/out/libsqlcipher.a {target}/release/build/libsqlite3-sys/{hash}/out/{hash}-sqlcipher.o
+
+ar s {target}/release/build/libsqlite3-sys/{hash}/out/libsqlcipher.a
