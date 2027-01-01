@@ -1,0 +1,11 @@
+{
+  "source": "draft-irtf-cfrg-xchacha-03, section 2.2.1; the last 8 bytes of both nonces are made up",
+  "xchacha20_poly1305": {
+    "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "nonce": "000000090000004a00000000314159274041424344454647"
+  },
+  "chacha20_poly1305": {
+    "key": "82413b4227b27bfed30e42508a877d73a0f9e4d58a74a853c12ec41326d3ecdc",
+    "nonce": "000000004041424344454647"
+  }
+}

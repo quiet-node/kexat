@@ -12,6 +12,8 @@ Amended 2026-12-30 (PRD PD-177, accepted by the maintainers): the amendment on t
 
 Amended 2026-12-31 (see the amendment "what a restore names as lost"; accepted by the maintainers): item 21 promises the names of the records only for change files that the restore can read.
 
+Amended 2027-01-01 (see the amendment "the known-answer tests come with the first code of `kexat-crypto`"; accepted by the maintainers): item 4 of the amendment of 2026-12-30 (PRD PD-177) no longer asks for these tests in an earlier pull request.
+
 ## Date
 
 2026-12-21
@@ -2115,3 +2117,19 @@ Accepted by the maintainers (PRD PD-186). It records what the owner decided in c
 **Evidence.** The owner's decisions in chat on 2026-12-31: UNVERIFIED in the repository, since the chat is not in it. Which rules stood in the way: VERIFIED 2026-12-31 against the amendments of 2026-12-29 and 2026-12-30 above and AGENTS.md sections 1, 4, 5 and 6.
 
 **Revisit conditions.** The design pass reports a blocking finding; a version after 0.0.1 is to run on the owner's Mac before the postponed rows have passed; or 0.0.1 is to be announced or recommended to anyone.
+
+## Amendment (2027-01-01): the known-answer tests come with the first code of `kexat-crypto`
+
+Accepted 2027-01-01 by the maintainers. It takes effect with the merge of the pull request that adds it. The earlier text stays and is read together with this section.
+
+**Context.** Item 4 of the amendment of 2026-12-30 (PD-177) wants the published vectors of the first group of packages, and the ciphertext tests of the value seal and of the K_val wrap, in a pull request before any code of `kexat-crypto`. Since the amendment of 2026-12-31 (PD-186, item 6) that code no longer waits for the design pass, so tests and code are ready at the same time.
+
+**Decision.** These tests may land in the same pull request as the first code of `kexat-crypto`. That pull request merges only when they pass. Everything else of item 4 stays, the rule for later groups included. Where item 6 of the amendment of 2026-12-31 keeps the vectors of F5/SP-10 ahead of the code, it is read with this change.
+
+**Options considered.** Keeping the separate pull request. Not chosen: it needs a crate for the test alone, which the next pull request would delete (ADR 0045, amendment of 2027-01-01).
+
+**Security implications.** As before, no code of `kexat-crypto` is on `main` without these tests passing. What is lost is the earlier proof: code is now written before the packages have been seen to give the right results, and a failure can mean rework. No guard and no claim of SEC section 11 changes.
+
+**Evidence.** The maintainers' decision of 2027-01-01: UNVERIFIED in the repository, since the chat is not in it. The old order and item 6: VERIFIED 2027-01-01 by reading the two amendments above.
+
+**Revisit conditions.** A test of the first group fails because of a package.
