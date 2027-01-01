@@ -572,7 +572,7 @@ INSTALL_JOB = """\
           zsh -ic 'kexat setup' # A new shell that reads ~/.zshrc, as a new Terminal window does.
           pkill -x kexatd # Fails when none runs."""
 
-# The release workflow without its first comment and without the text of the release.
+# The release workflow without its first comment.
 RELEASE = """\
 name: Release
 
@@ -617,6 +617,28 @@ jobs:
       - name: Publish the pre-release
         run: |
           cat > "$RUNNER_TEMP/notes.md" <<'END'
+          This is a trial version of Kexat. **Made-up secrets only: do not save a real one.** These protections are missing:
+
+          - Every program that runs in your macOS account, an AI agent too, can read, change and delete everything that is saved, API keys included. It can also set up the vault, stop Kexat, and replace Kexat itself.
+          - Kexat never asks for an administrator password, not even for an install or an update.
+          - Saved values are also shown to somebody who is logged in to your account over the network (Remote Login).
+          - The key lies in a file beside the vault. Whoever gets both files, from a Mac without FileVault or from a Time Machine backup, can open the vault.
+          - Kexat does not check whether FileVault is on or automatic login is off. With automatic login, starting the Mac is enough to reach the vault.
+          - There is no recovery key and no backup. If the key file is lost or damaged, everything saved is lost.
+          - There is no log, and Kexat does not notice when somebody puts an older or a changed vault in place. It does not tell you when a saved value has changed.
+          - Nothing limits how much a program saves, changes or deletes.
+          - The website of a login is encrypted with the vault file only, without the second encryption that passwords and API keys have.
+          - Nothing checks the install script before it runs. The checksum finds a damaged download, not a replaced one, and no signature shows who made these programs.
+          - Kexat does not look for updates.
+          - The programs are not notarized by Apple, and macOS does not ask before their first start.
+          - The review of how Kexat encrypts is not finished, and nobody from outside the project has checked Kexat.
+          - Version 0.1 and later do not open this vault.
+
+          It needs a Mac with Apple silicon and macOS 15 or later. Install it with this line in Terminal:
+
+              curl -fsSL https://raw.githubusercontent.com/quiet-node/kexat/main/install.sh | sh
+
+          Kexat is free software under the GNU Affero General Public License, version 3 only.
           END
           echo "The source of this build: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME" >> "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" archive/* --verify-tag --prerelease --title "Kexat $GITHUB_REF_NAME (trial, made-up secrets only)" --notes-file "$RUNNER_TEMP/notes.md"
@@ -1132,7 +1154,7 @@ class HarnessTest(unittest.TestCase):
     def test_the_release_workflow_holds_these_lines_alone(self):
         """Its first real run is a release, and its token can write, so a change of its start, its rights, the run it takes or the comparison is noticed here."""
         text = HARNESS.with_name("release.yml").read_text(encoding="utf-8").split("\n", 1)[1]
-        self.assertEqual(re.sub(r"(?s)(<<'END'\n).*?( +END\n)", r"\1\2", text), RELEASE)
+        self.assertEqual(text, RELEASE)
 
     def test_the_job_of_the_programs_takes_its_scripts_from_the_base_commit(self):
         """A script comes from the head commit only when the base commit does not have it."""

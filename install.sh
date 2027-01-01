@@ -56,9 +56,7 @@ place_programs() {
 
 # Adds $bin to the PATH of new Terminal windows of zsh, once.
 add_to_path() {
-  # zsh itself knows the folder: .zshenv can set ZDOTDIR for zsh alone, and can print lines of its own.
-  folder=$("$SHELL" -c 'printf "%s\n" "${ZDOTDIR:-$HOME}"' </dev/null 2>/dev/null | tail -n 1)
-  zshrc=${folder:-$HOME}/.zshrc
+  zshrc=${ZDOTDIR:-$HOME}/.zshrc
   # Written as it is: the shell that reads the file fills in the variables.
   line='export PATH="$HOME/.local/bin:$PATH"'
   if grep -qxF "$line" "$zshrc" 2>/dev/null; then return; fi
@@ -84,10 +82,14 @@ main() {
   tar -xzf "$work/$ARCHIVE" -C "$work" kexat kexatd 2>/dev/null ||
     fail "nothing was installed, because the download could not be unpacked."
   place_programs
-  # zsh is the shell of macOS. Another one reads other files, so it gets the full path instead.
-  case "${SHELL:-}" in
-    */zsh) add_to_path; kexat=kexat ;;
-    *) kexat='~/.local/bin/kexat' ;;
+  # The full path works in every shell. The short name needs the PATH line, in a file that zsh reads.
+  kexat='~/.local/bin/kexat'
+  case "${SHELL:-}" in */zsh)
+    # Settings of zsh that name ZDOTDIR without exporting it hide the folder of .zshrc from this script.
+    if [ -n "${ZDOTDIR:-}" ] || ! grep -qs ZDOTDIR /etc/zshenv "$HOME/.zshenv"; then
+      add_to_path
+      kexat=kexat
+    fi
   esac
   echo "Kexat $VERSION is installed. Made-up secrets only."
   echo "Open a new Terminal window and type: $kexat setup"

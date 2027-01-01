@@ -1113,7 +1113,7 @@ The labels `macos-15` and `xcode-27` now serve the job `rust` as well, so that t
 | `actions/upload-artifact` | Job `programs`, at the commit that the workflow names | Hands the archive on; kept for 7 days from a run on `main`, the time in which its commit can get a tag, and for one day from a pull request |
 | `actions/download-artifact` | Job `install`, at the commit that the workflow names | Takes the archive |
 | `openssl`, `python3` with its `http.server` | Job `install` | A certificate for one run and a server on 127.0.0.1 that answers in place of `github.com` |
-| `curl`, `sh`, `zsh`, `pkill` | Job `install`, `install.sh` | Run `install.sh` and its downloads, ask `zsh` for the folder of its settings, then run `kexat setup` in a new shell, and end `kexatd` |
+| `curl`, `sh`, `zsh`, `pkill` | Job `install`, `install.sh` | Run `install.sh` and its downloads, then run `kexat setup` in a new shell, and end `kexatd` |
 | `sw_vers`, `sysctl` | `install.sh` | Read the version of macOS and whether the Mac has Apple silicon |
 | `gh`, `sha256sum` | `release.yml` | Find the run, take its archive, compare the SHA-256 and create the pre-release of the pushed tag |
 

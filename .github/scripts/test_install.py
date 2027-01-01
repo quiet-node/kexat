@@ -16,13 +16,11 @@ RELEASE = f"https://github.com/quiet-node/kexat/releases/download/{VERSION}"
 PATH_LINE = 'export PATH="$HOME/.local/bin:$PATH"'
 STAND_INS = {
     "uname": '[ "$1" = -s ] && echo "$SYSTEM" || echo "$MACHINE"',
-    "sysctl": 'echo "$ARM"',
+    "sysctl": '[ "$ARM" = 1 ] && echo 1 || { echo "sysctl: unknown oid" >&2; exit 1; }',
     "sw_vers": 'echo "$MACOS"',
     "id": 'echo "$USER_ID"',
     # Writes down its words, then copies the file that the address names. Like curl, it takes the page of an error for the file unless it is started with -f.
     "curl": 'words=$*\necho "$*" >> "$TOP/curl.txt"\nwhile [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done\ncp "$TOP/release/${1##*/}" "$out" 2>/dev/null && exit\ncase "$words" in -f*) exit 22 ;; esac\necho "Not Found" > "$out"',
-    # Runs the words after -c once it has read .zshenv, as zsh does.
-    "zsh": '[ ! -f "$HOME/.zshenv" ] || . "$HOME/.zshenv"\neval "$2"',
 }
 
 
@@ -40,7 +38,7 @@ class Mac:
         for name, script in STAND_INS.items():
             self.stand_in(name, script)
         self.env = {
-            "TOP": top, "HOME": str(self.home), "TMPDIR": f"{top}/temporary", "PATH": f"{top}/stand-ins:/usr/bin:/bin", "SHELL": f"{top}/stand-ins/zsh",
+            "TOP": top, "HOME": str(self.home), "TMPDIR": f"{top}/temporary", "PATH": f"{top}/stand-ins:/usr/bin:/bin", "SHELL": "/bin/zsh",
             "SYSTEM": "Darwin", "MACHINE": "arm64", "ARM": "1", "MACOS": "15.0", "USER_ID": "501",
         }
         self.publish("kexat", "kexatd")
@@ -101,20 +99,31 @@ class Installer(unittest.TestCase):
             self.assertIn("--proto =https --proto-redir =https ", call)
 
     def test_a_second_run_replaces_the_programs_and_adds_no_second_line(self):
-        self.mac.zshrc.write_text("alias ll='ls -l'")  # A last line without an end stays whole.
+        self.mac.zshrc.write_text(f"# {PATH_LINE}")  # Only the whole line counts, and a last line without an end stays whole.
         self.mac.install()
         self.mac.publish("kexat", "kexatd", text="newer")
         self.assertEqual(self.mac.install()[0], 0)
         self.assertEqual(self.mac.programs(), {"kexat": "newer", "kexatd": "newer"})
-        self.assertEqual(self.mac.zshrc.read_text(), f"alias ll='ls -l'\n{PATH_LINE}\n")
+        self.assertEqual(self.mac.zshrc.read_text(), f"# {PATH_LINE}\n{PATH_LINE}\n")
 
     def test_the_path_line_goes_where_new_windows_read_it(self):
-        """What the PATH of the running shell holds says nothing about a new window, and .zshenv can name another folder without telling the programs that zsh starts."""
+        """What the PATH of the running shell holds says nothing about a new window, and zsh reads its file from ZDOTDIR."""
         self.mac.env["PATH"] += f":{self.mac.bin}"
-        (self.mac.home / ".zshenv").write_text(f"echo Hello\nZDOTDIR='{self.mac.top}'\n")
-        self.assertEqual(self.mac.install()[0], 0)
+        self.mac.env["ZDOTDIR"] = str(self.mac.top)
+        (self.mac.home / ".zshenv").write_text(f"export ZDOTDIR={self.mac.top}\n")
+        self.assertEqual(self.mac.install()[1][-1], "Open a new Terminal window and type: kexat setup")
         self.assertEqual((self.mac.top / ".zshrc").read_text(), f"\n{PATH_LINE}\n")
         self.assertFalse(self.mac.zshrc.exists())
+
+    def test_the_settings_of_zsh_are_read_and_never_run(self):
+        """A ZDOTDIR that is not exported moves .zshrc to a folder that the installer cannot know, so the full path is the answer."""
+        for settings, command, changed in (("printf Hello; exit 1", "kexat setup", True), ("ZDOTDIR=~/zsh", "~/.local/bin/kexat setup", False)):
+            with self.subTest(settings):
+                self.mac.zshrc.unlink(missing_ok=True)
+                (self.mac.home / ".zshenv").write_text(settings)
+                code, out, err = self.mac.install()
+                self.assertEqual((code, err, out[-1]), (0, [], f"Open a new Terminal window and type: {command}"))
+                self.assertEqual(self.mac.zshrc.exists(), changed)
 
     def test_another_shell_than_zsh_gets_the_full_path(self):
         for shell in ("/bin/bash", "/opt/homebrew/bin/fish", None):
@@ -154,7 +163,7 @@ class Installer(unittest.TestCase):
             "Linux": (lambda mac: mac.env.update(SYSTEM="Linux"), "Kexat runs on macOS only."),
             "Intel": (lambda mac: mac.env.update(MACHINE="x86_64", ARM="0"), "Kexat needs a Mac with Apple silicon."),
             "macOS 14": (lambda mac: mac.env.update(MACOS="14.7"), "Kexat needs macOS 15 or later."),
-            "no version": (lambda mac: mac.env.update(MACOS=""), "Kexat needs macOS 15 or later."),
+            "no version": (lambda mac: mac.stand_in("sw_vers", "echo sw_vers: broken >&2; exit 1"), "Kexat needs macOS 15 or later."),
             "root": (lambda mac: mac.env.update(USER_ID="0"), "run this as your own user, without sudo."),
             "no HOME": (lambda mac: mac.env.pop("HOME"), "HOME does not name your home folder."),
             "wrong HOME": (lambda mac: mac.env.update(HOME="/absent"), "HOME does not name your home folder."),
@@ -166,11 +175,11 @@ class Installer(unittest.TestCase):
             "checksum of another file": (lambda mac: mac.checksum(f"{'0' * 64}  other\n"), "nothing was installed, because the download does not match its checksum."),
             "checksum of nothing": (lambda mac: mac.checksum(f"{hashlib.sha256(b'').hexdigest()}  /dev/null\n"), "nothing was installed, because the download does not match its checksum."),
             "checksum with another line": (lambda mac: mac.checksum((mac.top / "release" / f"{ARCHIVE}.sha256").read_text() + "more\n"), "nothing was installed, because the download does not match its checksum."),
-            "no shasum": (lambda mac: (mac.checksum(""), mac.stand_in("shasum", "exit 1")), "nothing was installed, because the download does not match its checksum."),
+            "no shasum": (lambda mac: (mac.checksum(""), mac.stand_in("shasum", "echo shasum: broken >&2; exit 1")), "nothing was installed, because the download does not match its checksum."),
             "one program": (lambda mac: mac.publish("kexat"), "nothing was installed, because the download could not be unpacked."),
             "no folder": (no_folder, "could not create the folder {bin}."),
             "closed folder": (lambda mac: mac.bin.chmod(0o500), "could not write into {bin}."),
-            "no replacement": (lambda mac: mac.stand_in("mv", "exit 1"), "could not replace {bin}/kexat."),
+            "no replacement": (lambda mac: mac.stand_in("mv", "echo mv: broken >&2; exit 1"), "could not replace {bin}/kexat."),
             "folder kexat": (folder("kexat"), "nothing was installed, because {bin}/kexat is a folder."),
             "folder kexatd": (folder("kexatd"), "nothing was installed, because {bin}/kexatd is a folder."),
             "link to a folder": (link("kexatd"), "nothing was installed, because {bin}/kexatd is a folder."),
@@ -184,7 +193,8 @@ class Installer(unittest.TestCase):
                     (mac.bin / program).write_text("old")
                 change(mac)
                 before = mac.programs()
-                code, _, err = mac.install()
+                code, out, err = mac.install()
+                self.assertIn(len(out), (0, 2), "More than the warning is printed.")
                 self.assertEqual((code, err), (1, ["Kexat installer: " + sentence.format(bin=mac.bin)]))
                 self.assertEqual(mac.programs(), before)
                 self.assertFalse(mac.zshrc.exists())
