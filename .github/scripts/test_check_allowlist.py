@@ -36,7 +36,7 @@ def lists(rows):
 
 
 GOOD = {
-    "Cargo.toml": '[workspace]\nmembers = ["crates/kexat-types"]\nexclude = ["fuzz"]\n',
+    "Cargo.toml": '[workspace]\nresolver = "3"\nmembers = ["crates/kexat-types"]\nexclude = ["fuzz"]\n',
     "Cargo.lock": "version = 4\n" + OWN + package("zeroize", "1.8.1") + package("wasm-x", "0.1.0"),
     "crates/kexat-types/Cargo.toml": '[package]\nname = "kexat-types"\n[dependencies]\n',
     "fuzz/Cargo.toml": '[workspace]\n[package]\nname = "kexat-fuzz"\n[dependencies]\nkexat-types = { path = "../crates/kexat-types" }\n',
@@ -250,7 +250,7 @@ class Allowlist(unittest.TestCase):
         for name in ("kexat-core", "kexat-store", "kexat-sys"):
             lock += f'[[package]]\nname = "{name}"\nversion = "0.1.0"\n'
             files[f"crates/{name}/Cargo.toml"] = f'[package]\nname = "{name}"\n' + changes.get(f"crates/{name}/Cargo.toml", "")
-        return files | {"Cargo.lock": lock} | {name: GOOD[name] + text for name, text in changes.items() if name not in files}
+        return files | {"Cargo.lock": lock} | {name: GOOD[name].replace("[workspace]\n", '[workspace]\nresolver = "3"\n') + text for name, text in changes.items() if name not in files}
 
     def test_the_manifests_of_the_repository_keep_sqlcipher_in_the_core(self):
         root = Path(__file__).resolve().parents[2]
@@ -339,7 +339,14 @@ class Allowlist(unittest.TestCase):
                     with self.subTest(entry=entry, kind=kind, features=features):
                         self.assertEqual(problems(kind, features), [f"{core}: it may turn on no feature of kexat-sys under {kind.split('.')[-1].replace('_', '-')}"])
 
-    def test_only_kexat_store_turns_on_a_feature_of_kexat_sys(self):
+    def test_the_resolver_keeps_the_features_of_tests_out_of_a_release(self):
+        fuzz = GOOD["fuzz/Cargo.toml"] + 'kexat-sys = { path = "../crates/kexat-sys" }\n'
+        for line, passes in (('resolver = "3"\n', True), ('resolver = "2"\n', True), ("", False), ('resolver = "1"\n', False), ("resolver = 3\n", False)):
+            for name, members, text in (("Cargo.toml", {}, GOOD["Cargo.toml"].replace('resolver = "3"\n', line)), ("fuzz/Cargo.toml", self.with_members({}), fuzz.replace("[workspace]\n", "[workspace]\n" + line))):
+                with self.subTest(line=line, name=name):
+                    self.assertEqual(self.problems(members | {name: text}), [] if passes else [f'{name}: its workspace must state the resolver "2" or "3"'])
+
+    def test_a_feature_of_kexat_sys_is_refused_elsewhere(self):
         """Each way in which a manifest turns on a feature of a dependency is refused elsewhere, apart from the seam for the tests of `kexat-core`, and a feature of its own that passes one on is refused everywhere."""
         store, other, fuzz, top = "crates/kexat-store/Cargo.toml", "crates/kexat-types/Cargo.toml", "fuzz/Cargo.toml", "Cargo.toml"
         sys_crate = {"crates/kexat-sys/Cargo.toml": '[dependencies]\nrusqlite = { version = "=0.44.0", optional = true }\n[features]\nsqlite = ["dep:rusqlite"]\n'}
@@ -373,10 +380,15 @@ class Allowlist(unittest.TestCase):
                             self.assertEqual(self.problems(changes), [])
                         else:
                             self.red(f"{store}: it may turn on only the feature sqlite of kexat-sys under {table}", changes)
-        for items in ('"dep:rusqlite", "sqlite-start-seam"', '"sqlite-start-seam"', '"dep:rusqlite", "dep:libc"'):
-            with self.subTest(items=items):
-                text = f'[dependencies]\nrusqlite = {{ version = "=0.44.0", optional = true }}\n[features]\nsqlite-start-seam = []\nsqlite = [{items}]\n'
-                self.red("crates/kexat-sys/Cargo.toml: its feature sqlite may turn on only dep:rusqlite", self.with_members({"crates/kexat-sys/Cargo.toml": text}))
+        for feature, only, wrong in (("sqlite", "dep:rusqlite", "sqlite-start-seam"), ("sqlite-start-seam", "sqlite", "allocator")):
+            for items in (f'"{wrong}"', *(f'"{only}", "{item}"' for item in (wrong, "dep:libc", "rusqlite/hooks", "rusqlite?/hooks"))):
+                with self.subTest(feature=feature, items=items):
+                    text = f'[dependencies]\nrusqlite = {{ version = "=0.44.0", optional = true }}\n[features]\n{feature} = [{items}]\n'
+                    self.red(f"crates/kexat-sys/Cargo.toml: its feature {feature} may turn on only {only}", self.with_members({"crates/kexat-sys/Cargo.toml": text}))
+        for name in (store, "crates/kexat-core/Cargo.toml", other):
+            for item in ("1", "true", "{}", "[]"):
+                with self.subTest(name=name, item=item), self.assertRaisesRegex(ca.CheckError, f"^{name}: features holds a value of the wrong kind$"):
+                    self.problems(self.with_members({name: f'[dev-dependencies]\nkexat-sys = {{ path = "../kexat-sys", features = [{item}] }}\n'}))
         plain = "[target.y.dependencies]\nkexat-sys = { path = '../kexat-sys', optional = true }\ns.workspace = true\n[features]\n"
         for name in (store, other, "crates/kexat-core/Cargo.toml"):  # A feature of its own passes none on.
             self.assertEqual(self.problems(self.with_members(sys_crate | {top: shared, name: plain + 'a = ["dep:kexat-sys"]\n'})), [])
