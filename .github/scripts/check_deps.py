@@ -27,6 +27,8 @@ ROWS = {
     "kexatd": (CORE, set().union(*(MAY_NAME.get(f"crates/{crate}", {}).get("dependencies", ()) for crate in CORE))),
     "kexat": ({"kexat-mcp", "kexat-import", "kexat-parsers", "kexat-ipc-client", "kexat-ipc", "kexat-wire", "kexat-types", "kexat-sys"}, {"sha2", "zeroize", "libc"}),
 }
+# ADR 0045, amendment of 2026-12-27, item 7, rule 1: this crate stops a build for Apple silicon without the feature `sha3` of the compiler, so a program without it would go unchecked.
+IN_EVERY_PROGRAM = "kexat-types"
 # ADR 0013, amendment "a failed first start of SQLCipher is final": point 4 for SQLCipher, which only `kexatd` holds, and points 3 and 5 for the features that no program has.
 SQLCIPHER = {"rusqlite", "libsqlite3-sys", "sqlcipher-src"}
 NEVER_ON = {("kexat-sys", "sqlite-start-seam"), ("kexat-sys", "sqlite-test-allocator"), ("rusqlite", "session")}
@@ -82,8 +84,10 @@ def graph_of(cargo, program):
 
 
 def check_graph(program, graph, own):
-    """Yield one line for each crate or feature in the graph of a program that it may not have."""
+    """Yield one line for each crate or feature in the graph of a program that it may not have, and one if the crate that every program needs is missing."""
     crates, outside = ROWS[program]
+    if IN_EVERY_PROGRAM not in {name for _, name, _, _ in graph}:
+        yield f"{program}: it does not link {IN_EVERY_PROGRAM}, which every program needs"
     above = []
     for depth, name, _, features in graph:
         above[depth:] = [name]

@@ -10,3 +10,4 @@ workspace = true
 [dependencies]
 kexat-ipc = { path = "../kexat-ipc" }
 kexat-sys = { path = "../kexat-sys" }
+kexat-types = { path = "../kexat-types" }

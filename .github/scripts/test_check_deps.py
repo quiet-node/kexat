@@ -18,18 +18,21 @@ PLAN = SCRIPT.parents[2] / "docs/architecture/IMPLEMENTATION_PLAN.md"
 SYS, STORE, CORE, CLI = "kexat/crates/kexat-sys/", "kexat/crates/kexat-store/", "kexat/crates/kexatd/", "kexat/crates/kexat/"
 PACKAGE = '[package]\nname = "{}"\nversion = "0.1.0"\nedition = "2024"\n{}'
 NEEDS_SYS = 'kexat-sys = { path = "../kexat-sys" }\n'
+NEEDS_TYPES = 'kexat-types = { path = "../kexat-types" }\n'
 # A workspace in the shape of the real one, which the check accepts. The folders beside it stand in for the packages from outside.
 GOOD = {
     "kexat/Cargo.toml": '[workspace]\nresolver = "3"\nmembers = ["crates/*"]\n',
     SYS + "Cargo.toml": PACKAGE.format("kexat-sys", '[features]\nsqlite = ["dep:rusqlite"]\nsqlite-start-seam = ["sqlite"]\nsqlite-test-allocator = ["sqlite"]\n[dependencies]\nrusqlite = { path = "../../../rusqlite", optional = true }\n'),
     SYS + "src/lib.rs": "// sqlite3_initialize()\n",
+    "kexat/crates/kexat-types/Cargo.toml": PACKAGE.format("kexat-types", ""),
+    "kexat/crates/kexat-types/src/lib.rs": "",
     STORE + "Cargo.toml": PACKAGE.format("kexat-store", '[dependencies]\nkexat-sys = { path = "../kexat-sys", features = ["sqlite"] }\nrusqlite = { path = "../../../rusqlite" }\n[dev-dependencies]\nkexat-sys = { path = "../kexat-sys", features = ["sqlite-start-seam", "sqlite-test-allocator"] }\n'),
     STORE + "src/lib.rs": "// Connection::open_with_flags() and Connection::open_in_memory()\n",
     STORE + "src/lib/tests.rs": "// Connection::open()\n",
     STORE + "tests/one.rs": "// Connection::open()\n",
-    CORE + "Cargo.toml": PACKAGE.format("kexatd", f'[dependencies]\n{NEEDS_SYS}kexat-store = {{ path = "../kexat-store" }}\n'),
+    CORE + "Cargo.toml": PACKAGE.format("kexatd", f'[dependencies]\n{NEEDS_SYS}{NEEDS_TYPES}kexat-store = {{ path = "../kexat-store" }}\n'),
     CORE + "src/main.rs": "fn main() {}\n",
-    CLI + "Cargo.toml": PACKAGE.format("kexat", f"[dependencies]\n{NEEDS_SYS}"),
+    CLI + "Cargo.toml": PACKAGE.format("kexat", f"[dependencies]\n{NEEDS_SYS}{NEEDS_TYPES}"),
     CLI + "src/main.rs": "fn main() {}\n",
     "rusqlite/Cargo.toml": PACKAGE.format("rusqlite", '[features]\nsession = []\n[dependencies]\nlibsqlite3-sys = { path = "../libsqlite3-sys" }\n'),
     "rusqlite/src/lib.rs": "",
@@ -81,6 +84,12 @@ class Workspaces(unittest.TestCase):
                 self.assertEqual(found, ["kexat: it links kexat-log, which its row does not name"])
         found = self.found({CORE + "Cargo.toml": 'tls = { path = "../../../tls" }\n', "tls/Cargo.toml": PACKAGE.format("tls", ""), "tls/src/lib.rs": ""})
         self.assertEqual(found, ["kexatd: kexatd brings in tls, which its row does not name"])
+
+    def test_a_program_without_the_check_for_sha3_is_refused(self):
+        for program, file in (("kexat", CLI), ("kexatd", CORE)):
+            with self.subTest(program=program):
+                found = self.found(replaced={file + "Cargo.toml": (NEEDS_TYPES, "")})
+                self.assertEqual(found, [f"{program}: it does not link kexat-types, which every program needs"])
 
     def test_a_program_without_a_row_is_refused(self):
         found = self.found({"kexat/crates/kexat-new/Cargo.toml": PACKAGE.format("kexat-new", ""), "kexat/crates/kexat-new/src/main.rs": "fn main() {}\n", CLI + "src/bin/second.rs": "fn main() {}\n"})

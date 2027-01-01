@@ -15,6 +15,9 @@ use std::{env, fs};
 use kexat_ipc::message::VaultState;
 use kexat_ipc::place::{PathTooLong, socket_path};
 use kexat_ipc::stream::FRAME_TIME;
+// Nothing of this crate is used here. It is linked for its check at compile time, which every program of
+// Kexat has to pass (ADR 0045, amendment of 2026-12-27, item 7, rule 1).
+use kexat_types as _;
 
 use crate::problem::Problem;
 
