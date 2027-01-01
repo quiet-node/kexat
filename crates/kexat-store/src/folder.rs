@@ -1,0 +1,449 @@
+//! The folder of a vault and the order in which a new one is written (ADR 0016, amendment of
+//! 2027-01-01). A new vault is built in a folder beside it and gets its name as the last step, so a
+//! vault exists exactly when something has its name. Nothing here repairs or deletes anything under
+//! that name.
+
+use std::{
+    fs::{self, DirBuilder, File, OpenOptions},
+    io::{self, ErrorKind, Read, Write},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+};
+
+use kexat_crypto::{derive_database_key, fill_random};
+use kexat_files::{KEY_FILE_LENGTH, KeyFile, KeyFileError};
+use kexat_sys::{NotPrivate, PrivateKind, SecretBuf, check_private, open_private};
+use kexat_types::{BorrowedSecret, KEY_LENGTH, KeyEpoch, MasterKey, VaultId};
+
+use crate::{
+    StoreError,
+    database::{self, Database},
+    tables::{Store, VaultRow},
+};
+
+const KEY_FILE: &str = "vault.key";
+const DATABASE: &str = "vault.db";
+/// The files that SQLite puts beside the database.
+const SQLITE_FILES: [&str; 3] = ["vault.db-journal", "vault.db-wal", "vault.db-shm"];
+
+/// One byte more than a good key file has, so that a longer one is noticed without reading it all.
+const KEY_FILE_READ: usize = KEY_FILE_LENGTH + 1;
+
+/// A vault after its open.
+pub struct OpenVault {
+    /// The database.
+    pub store: Store,
+    /// The master key as the key file holds it, 32 bytes.
+    pub master_key: SecretBuf,
+}
+
+/// Makes a new, empty vault with a random id and a random master key. `folder` is the absolute path
+/// of the vault folder, and the folder around it exists. `Ok` means that the vault is on the disk and
+/// has been opened from there once. Links above the vault folder are followed.
+///
+/// It leaves a whole vault or none, also after an error and when the process is killed: what such an
+/// end leaves is in the folder `<name>.new` beside the vault, and the next call removes it. After a
+/// whole vault, only the last flush can have failed, and [`open`] does it again.
+///
+/// The caller makes sure that no two calls for one folder run at once: the second one would remove
+/// what the first one is building.
+///
+/// # Errors
+///
+/// [`StoreError::Exists`] when anything has the name of the vault, a link to nothing included. It
+/// stays as it is. [`StoreError::NotPrivate`] when the folder around the vault hands down an access
+/// list or a mode that lets others in: a new call works once that is taken away.
+/// [`StoreError::Storage`] when `folder` is no absolute path with a name at its end, when the system
+/// refuses a step, and when `<name>.new` is not what a setup leaves: it then stays as it is. Else as
+/// [`open`].
+pub fn create(folder: &Path) -> Result<(), StoreError> {
+    // Before any key is in use (ADR 0013, amendment of 2026-12-26, point 1).
+    database::start()?;
+    let (parent, folder) = locate(folder).map_err(storage)?;
+    is_free(&folder)?;
+    let mut setup = folder.clone().into_os_string();
+    setup.push(".new");
+    let setup = PathBuf::from(setup);
+    remove_leftover(&setup)?;
+    new_folder(&setup)?;
+
+    let mut id = [0; 16];
+    fill_random(&mut id).map_err(|_| StoreError::Storage)?;
+    let vault_id = VaultId::from_bytes(id).map_err(|_| StoreError::Storage)?;
+    let mut master_key = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
+    fill_random(master_key.expose_mut()).map_err(|_| StoreError::Storage)?;
+    let key_path = setup.join(KEY_FILE);
+    write_new(&key_path, encode_key_file(vault_id, &master_key)?.expose())?;
+    flush(&key_path, PrivateKind::File)?;
+    step();
+
+    let database_key = derive_key(&master_key, vault_id)?;
+    drop(master_key);
+    let database = Database::create(&setup.join(DATABASE), &database_key)?;
+    drop(database_key);
+    step();
+    let row = VaultRow {
+        vault_id,
+        key_epoch: KeyEpoch::FIRST,
+    };
+    let store = Store::create(database, row)?;
+    step();
+    // The close moves the write-ahead log into the database file.
+    store.close()?;
+    step();
+
+    // Every file that is there, so also a log that the close could not move.
+    for entry in fs::read_dir(&setup).map_err(storage)? {
+        flush(&entry.map_err(storage)?.path(), PrivateKind::File)?;
+    }
+    flush(&setup, PrivateKind::Folder)?;
+    step();
+
+    // The key in memory proves nothing about the file, so the new vault has to open from the disk
+    // before it counts (ADR 0008, amendment of 2026-12-22, "Writing"). It closes before the rename,
+    // because SQLite keeps the path that a database was opened with.
+    open_files(&setup)?.store.close()?;
+    step();
+
+    // The rename replaces an empty folder without a word, and it fails on every other entry. The
+    // standard library has no rename that never replaces. So only an empty folder that appears after
+    // this second look can go, and it holds nothing to lose.
+    is_free(&folder)?;
+    fs::rename(&setup, &folder).map_err(storage)?;
+    step();
+    flush_parent(&parent)
+}
+
+/// Opens the vault in `folder`, an absolute path as in [`create`]. It repairs, replaces and deletes
+/// nothing. Only after every check does the change that a killed process left in the write-ahead log
+/// go into the database file.
+///
+/// A process opens a vault once at a time: SQLite loses its locks on a file when another handle to
+/// that file closes, and every open makes such a handle for its checks.
+///
+/// # Errors
+///
+/// [`StoreError::NotFound`] when nothing has the name of the vault. [`StoreError::NotPrivate`] when
+/// the folder or a file in it is a link, is of another kind or lets others in.
+/// [`StoreError::DataMissing`] when the key file or the database is missing, and with the number of
+/// the check when the key file fails one. [`StoreError::Storage`] when `folder` is no absolute path
+/// with a name at its end or the system refuses a step, and each error of the database, of which
+/// [`StoreError::Damaged`] stands for a damaged one and for a wrong key.
+pub fn open(folder: &Path) -> Result<OpenVault, StoreError> {
+    // Before any key is read (ADR 0013, amendment of 2026-12-26, point 1).
+    database::start()?;
+    let (parent, folder) = locate(folder).map_err(|error| match error.kind() {
+        ErrorKind::NotFound => StoreError::NotFound,
+        _ => StoreError::Storage,
+    })?;
+    private(&folder, PrivateKind::Folder)?.ok_or(StoreError::NotFound)?;
+    // The vault got its name in the last step of a setup, and only this flush keeps that name through
+    // a power cut. It is here because a setup can have been killed before it (SA 5.3.1).
+    flush_parent(&parent)?;
+    open_files(&folder)
+}
+
+/// Opens the files of a vault whose folder is private: the key file, then the database with the key
+/// derived from it, then the comparison of the two vault ids (ADR 0008, amendment of 2026-12-22).
+///
+/// # Errors
+///
+/// As [`open`], but never [`StoreError::NotFound`].
+fn open_files(folder: &Path) -> Result<OpenVault, StoreError> {
+    let (vault_id, master_key) = read_key_file(&folder.join(KEY_FILE))?;
+    // These checks close each file again before SQLite opens it: SQLite loses its locks on a file
+    // when another handle to that file closes.
+    let path = folder.join(DATABASE);
+    private(&path, PrivateKind::File)?.ok_or(StoreError::DataMissing(0))?;
+    for name in SQLITE_FILES {
+        private(&folder.join(name), PrivateKind::File)?;
+    }
+    let store = Store::open(Database::open(&path, &derive_key(&master_key, vault_id)?)?)?;
+    if store.vault()?.vault_id != vault_id {
+        return Err(StoreError::DataMissing(12));
+    }
+    // The last step, because a refused vault stays as it is. It also removes what SQLite did not read
+    // behind a damaged page of the log.
+    store.empty_log();
+    Ok(OpenVault { store, master_key })
+}
+
+/// Takes the path of a vault folder apart, and gives back the folder around it without a link in its
+/// path and the vault folder in there, without a slash at its end.
+///
+/// SQLite refuses a database behind a link, also one far above the vault. Only the folder around the
+/// vault loses its links, so a vault folder that is itself a link is still refused, and with a slash
+/// at the end too, where the system would follow it.
+///
+/// # Errors
+///
+/// [`ErrorKind::InvalidInput`] when the path is not absolute or has no name at its end, else the error
+/// of the system, [`ErrorKind::NotFound`] when there is no folder around the vault.
+fn locate(folder: &Path) -> io::Result<(PathBuf, PathBuf)> {
+    let (true, Some(parent), Some(name)) =
+        (folder.is_absolute(), folder.parent(), folder.file_name())
+    else {
+        return Err(ErrorKind::InvalidInput.into());
+    };
+    let parent = parent.canonicalize()?;
+    let folder = parent.join(name);
+    Ok((parent, folder))
+}
+
+/// Looks whether a new vault can take this name.
+///
+/// # Errors
+///
+/// [`StoreError::Exists`] when anything has it, a link to nothing included, and
+/// [`StoreError::Storage`] when the system does not say.
+fn is_free(folder: &Path) -> Result<(), StoreError> {
+    match folder.symlink_metadata() {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(storage(error)),
+        Ok(_) => Err(StoreError::Exists),
+    }
+}
+
+/// Derives the key of the database, in a buffer that is wiped.
+///
+/// # Errors
+///
+/// [`StoreError::Storage`] when there is no buffer or no key.
+fn derive_key(master_key: &SecretBuf, vault_id: VaultId) -> Result<SecretBuf, StoreError> {
+    let mut key = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
+    let output = <&mut [u8; KEY_LENGTH]>::try_from(key.expose_mut());
+    derive_database_key(
+        &borrowed(master_key)?,
+        vault_id,
+        output.map_err(|_| StoreError::Storage)?,
+    )
+    .map_err(|_| StoreError::Storage)?;
+    Ok(key)
+}
+
+/// The bytes of a key file, in a buffer that is wiped.
+///
+/// # Errors
+///
+/// [`StoreError::Storage`] when there is no buffer.
+fn encode_key_file(vault_id: VaultId, master_key: &SecretBuf) -> Result<SecretBuf, StoreError> {
+    let mut bytes = SecretBuf::new(KEY_FILE_LENGTH).map_err(|_| StoreError::Storage)?;
+    let output = <&mut [u8; KEY_FILE_LENGTH]>::try_from(bytes.expose_mut());
+    KeyFile {
+        vault_id,
+        master_key: borrowed(master_key)?,
+    }
+    .encode(output.map_err(|_| StoreError::Storage)?)
+    .map_err(|_| StoreError::Storage)?;
+    Ok(bytes)
+}
+
+/// Lends the master key in the type that the other crates take.
+///
+/// # Errors
+///
+/// [`StoreError::Storage`] when the buffer does not have 32 bytes.
+fn borrowed(master_key: &SecretBuf) -> Result<MasterKey<'_>, StoreError> {
+    <&[u8; KEY_LENGTH]>::try_from(master_key.expose())
+        .map(MasterKey::new)
+        .map_err(|_| StoreError::Storage)
+}
+
+/// Reads the vault id and the master key from a key file. The bytes are only ever in buffers that are
+/// wiped.
+///
+/// # Errors
+///
+/// [`StoreError::NotPrivate`] when the file fails a check of [`open_private`],
+/// [`StoreError::DataMissing`] with the number that ADR 0060 ("State detail") gives a missing file or
+/// the first check of its bytes that fails, [`StoreError::Storage`] when there is no buffer.
+fn read_key_file(path: &Path) -> Result<(VaultId, SecretBuf), StoreError> {
+    let file = private(path, PrivateKind::File)?.ok_or(StoreError::DataMissing(0))?;
+    let mut bytes = SecretBuf::new(KEY_FILE_READ).map_err(|_| StoreError::Storage)?;
+    let content = read(&file, bytes.expose_mut()).map_err(|_| StoreError::DataMissing(1))?;
+    let key_file = KeyFile::decode(&BorrowedSecret::new(content)).map_err(|check| {
+        StoreError::DataMissing(match check {
+            KeyFileError::TooShort => 7,
+            KeyFileError::WrongMagic => 8,
+            KeyFileError::UnknownVersion => 9,
+            KeyFileError::WrongLength => 10,
+            KeyFileError::ZeroVaultId => 11,
+        })
+    })?;
+    let mut master_key = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
+    master_key
+        .expose_mut()
+        .copy_from_slice(key_file.master_key.expose());
+    Ok((key_file.vault_id, master_key))
+}
+
+/// Reads until the file ends or the buffer is full, straight into the buffer, so that no copy of a
+/// key stays elsewhere. Gives back the part of the buffer that was filled.
+///
+/// # Errors
+///
+/// The error of the system when it refuses a read.
+fn read<'b>(mut file: &File, buffer: &'b mut [u8]) -> io::Result<&'b [u8]> {
+    let mut filled: usize = 0;
+    while let Some(rest) = buffer.get_mut(filled..).filter(|rest| !rest.is_empty()) {
+        match file.read(rest) {
+            Ok(0) => break,
+            Ok(count) => filled = filled.saturating_add(count),
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(buffer.get(..filled).unwrap_or_default())
+}
+
+/// Opens an entry that only the own account can reach. `None` means that nothing is there.
+///
+/// # Errors
+///
+/// As [`not_private`].
+fn private(path: &Path, kind: PrivateKind) -> Result<Option<File>, StoreError> {
+    match open_private(path, kind) {
+        Ok(file) => Ok(Some(file)),
+        Err(NotPrivate::Missing) => Ok(None),
+        Err(check) => Err(not_private(check)),
+    }
+}
+
+/// Sorts the result of a check: [`StoreError::NotPrivate`] when the entry failed it, and
+/// [`StoreError::Storage`] when the system told nothing about the entry.
+fn not_private(check: NotPrivate) -> StoreError {
+    match check {
+        NotPrivate::Missing | NotPrivate::Unreadable => StoreError::Storage,
+        NotPrivate::Open
+        | NotPrivate::Kind
+        | NotPrivate::Owner
+        | NotPrivate::Mode
+        | NotPrivate::Links
+        | NotPrivate::AccessList => StoreError::NotPrivate,
+    }
+}
+
+/// Makes a folder with mode 0700 where nothing is, and checks it.
+///
+/// # Errors
+///
+/// [`StoreError::NotPrivate`] when the new folder took over an access list or another mode, else
+/// [`StoreError::Storage`].
+fn new_folder(path: &Path) -> Result<(), StoreError> {
+    DirBuilder::new()
+        .mode(0o700)
+        .create(path)
+        .map_err(storage)?;
+    private(path, PrivateKind::Folder)?.ok_or(StoreError::Storage)?;
+    step();
+    Ok(())
+}
+
+/// Removes what a setup that was cut off left. It never had the name of the vault, so nobody was told
+/// of a vault in it.
+///
+/// A folder that failed the check of [`new_folder`] is empty and still open to others or with an access
+/// list. An empty folder holds nothing to lose, so it goes without the check: otherwise no later setup
+/// could work, even when the cause is gone.
+///
+/// # Errors
+///
+/// [`StoreError::Storage`], with nothing removed, when the folder or an entry in it is not private, or
+/// an entry has a name that no setup makes. Also when the system refuses a step.
+fn remove_leftover(setup: &Path) -> Result<(), StoreError> {
+    // This fails when nothing is there, when it is no folder and when it is not empty. What is left
+    // then goes through the checks.
+    let _ = fs::remove_dir(setup);
+    match private(setup, PrivateKind::Folder) {
+        Ok(None) => return Ok(()),
+        Ok(Some(_)) => {}
+        Err(_) => return Err(StoreError::Storage),
+    }
+    let mut files = Vec::new();
+    for entry in fs::read_dir(setup).map_err(storage)? {
+        let entry = entry.map_err(storage)?;
+        let name = entry.file_name();
+        let is_known =
+            name == KEY_FILE || name == DATABASE || SQLITE_FILES.iter().any(|n| name == *n);
+        if !is_known || open_private(&entry.path(), PrivateKind::File).is_err() {
+            return Err(StoreError::Storage);
+        }
+        files.push(entry.path());
+    }
+    for file in files {
+        fs::remove_file(file).map_err(storage)?;
+    }
+    fs::remove_dir(setup).map_err(storage)
+}
+
+/// Makes an empty private file where nothing is.
+///
+/// # Errors
+///
+/// [`StoreError::Exists`] when anything is there, [`StoreError::NotPrivate`] when the new file took
+/// over an access list or another mode, else [`StoreError::Storage`].
+pub(crate) fn new_file(path: &Path) -> Result<(), StoreError> {
+    write_new(path, &[])
+}
+
+/// Makes a private file with this content where nothing is. The checks come before the first byte
+/// (ADR 0008, amendment of 2026-12-22, "Writing"). The content is not flushed yet.
+///
+/// # Errors
+///
+/// As [`new_file`].
+fn write_new(path: &Path, content: &[u8]) -> Result<(), StoreError> {
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|error| match error.kind() {
+            ErrorKind::AlreadyExists => StoreError::Exists,
+            _ => StoreError::Storage,
+        })?;
+    check_private(&file, PrivateKind::File).map_err(not_private)?;
+    step();
+    file.write_all(content).map_err(storage)?;
+    step();
+    Ok(())
+}
+
+/// Writes what the system still holds of a new file or folder to the disk. On macOS `sync_all` is the
+/// full flush, which also empties the cache of the disk (ADR 0008, amendment of 2026-12-30).
+///
+/// # Errors
+///
+/// [`StoreError::Storage`], also when the entry is not private.
+fn flush(path: &Path, kind: PrivateKind) -> Result<(), StoreError> {
+    open_private(path, kind)
+        .map_err(|_| StoreError::Storage)?
+        .sync_all()
+        .map_err(storage)
+}
+
+/// Writes the names in the folder around a vault to the disk. That folder is the caller's and need not
+/// be private.
+///
+/// # Errors
+///
+/// [`StoreError::Storage`].
+fn flush_parent(parent: &Path) -> Result<(), StoreError> {
+    File::open(parent)
+        .and_then(|folder| folder.sync_all())
+        .map_err(storage)
+}
+
+/// Drops an error of the system, whose text could name a path.
+fn storage(_: io::Error) -> StoreError {
+    StoreError::Storage
+}
+
+/// Marks the end of a step of [`create`], where a test can end it. Outside the tests it is empty.
+fn step() {
+    #[cfg(test)]
+    tests::step();
+}
+
+#[cfg(test)]
+mod tests;

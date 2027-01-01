@@ -216,6 +216,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kexat-store"
+version = "0.1.0"
+dependencies = [
+ "kexat-crypto",
+ "kexat-files",
+ "kexat-sys",
+ "kexat-types",
+ "rusqlite",
+]
+
+[[package]]
 name = "kexat-sys"
 version = "0.1.0"
 dependencies = [
