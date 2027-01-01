@@ -132,9 +132,7 @@ impl Store {
         })
     }
 
-    /// Move what a killed process left in the write-ahead log into the file, then check every page
-    /// of the file. Only for a vault that has passed every other check, since a vault that fails one
-    /// of those keeps its log.
+    /// Check every page that the database uses. It writes nothing.
     ///
     /// # Errors
     /// As [`Database::check_file`].

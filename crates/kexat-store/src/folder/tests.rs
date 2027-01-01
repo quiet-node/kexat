@@ -688,21 +688,23 @@ fn a_database_that_names_another_vault_is_refused_and_keeps_its_log() {
 }
 
 #[test]
-fn an_accepted_vault_has_the_change_of_its_log_in_the_database() {
+fn an_accepted_vault_keeps_its_log_and_its_database() {
     let place = Place::with_vault("log");
     let opened = open(&place.vault()).unwrap();
     save_in_log(&opened.store, 2);
     drop(opened);
     assert!(!fs::read(place.vault().join(LOG)).unwrap().is_empty());
 
+    let before = place.look();
     let opened = open(&place.vault()).unwrap();
     assert_eq!(opened.store.vault().unwrap().key_epoch.get(), 2);
-    assert!(fs::read(place.vault().join(LOG)).unwrap().is_empty());
+    drop(opened);
+    assert!(place.look() == before);
 }
 
-/// The check of the pages needs the whole file, so an open stops when the log cannot go into it.
+/// The check of the pages reads the log and does not empty it, so nobody else has to be done with it.
 #[test]
-fn an_open_that_cannot_empty_the_log_is_refused_and_keeps_it() {
+fn an_open_beside_a_reader_of_the_log_is_accepted() {
     let place = Place::with_vault("log-in-use");
     let reader = open(&place.vault()).unwrap();
     save_in_log(&reader.store, 2);
@@ -710,7 +712,7 @@ fn an_open_that_cannot_empty_the_log_is_refused_and_keeps_it() {
     let begin = "BEGIN; SELECT key_epoch FROM vault";
     let database = &reader.store.database;
     database.read(|db| db.execute_batch(begin)).unwrap();
-    assert_eq!(place.refusal(), Some(StoreError::Storage));
+    assert_eq!(place.refusal(), None);
     assert!(!fs::read(place.vault().join(LOG)).unwrap().is_empty());
     drop(reader);
 
