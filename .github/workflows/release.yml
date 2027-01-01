@@ -52,18 +52,18 @@ jobs:
           - There is no recovery key and no backup. If the key file is lost or damaged, everything saved is lost.
           - There is no log, and Kexat does not notice when somebody puts an older or a changed vault in place. It does not tell you when a saved value has changed.
           - Nothing limits how much a program saves, changes or deletes.
-          - The website of a login is encrypted with the vault file only, without the second encryption that passwords and API keys have.
+          - The website of a login is protected by the encryption of the vault file only.
           - Nothing checks the install script before it runs. The checksum finds a damaged download, not a replaced one, and no signature shows who made these programs.
           - Kexat does not look for updates.
           - The programs are not notarized by Apple, and macOS does not ask before their first start.
-          - The review of how Kexat encrypts is not finished, and nobody from outside the project has checked Kexat.
+          - The review of how Kexat encrypts is not finished.
           - Version 0.1 and later do not open this vault.
 
           It needs a Mac with Apple silicon and macOS 15 or later. Install it with this line in Terminal:
 
               curl -fsSL https://raw.githubusercontent.com/quiet-node/kexat/main/install.sh | sh
 
-          Kexat is free software under the GNU Affero General Public License, version 3 only.
+          Kexat is free software under the GNU Affero General Public License, version 3 only. It is not independently audited, comes with no warranty (AGPL-3.0, sections 15 and 16) and is used at your own risk.
           END
           echo "The source of this build: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME" >> "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" archive/* --verify-tag --prerelease --title "Kexat $GITHUB_REF_NAME (trial, made-up secrets only)" --notes-file "$RUNNER_TEMP/notes.md"
