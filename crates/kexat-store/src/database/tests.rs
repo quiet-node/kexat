@@ -504,7 +504,7 @@ fn a_damaged_later_page_is_never_half_an_answer() {
     save(&mut database, &"made-up long value ".repeat(5000));
     database.close().unwrap();
     let length = fs::metadata(place.file()).unwrap().len();
-    place.change_byte(usize::try_from(length).unwrap() - 2000);
+    place.change_byte(usize::try_from(length).unwrap().checked_sub(2000).unwrap());
     let mut database = place.open().unwrap();
     assert_eq!(saved(&database), Err(StoreError::Damaged));
     // The connection is closed, so nothing is read or saved after the damage.

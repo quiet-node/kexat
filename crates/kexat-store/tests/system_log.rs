@@ -74,12 +74,12 @@ fn an_open_writes_no_line_into_the_system_log() {
     drop(db);
     fs::remove_dir_all(&folder).unwrap();
 
+    // `log` itself can take longer than the limit, so one more look always follows it.
     let began = Instant::now();
+    let mut is_last = false;
     while !log_of(process::id()).contains(" ERROR CORE ") {
-        assert!(
-            began.elapsed() < Duration::from_secs(120),
-            "no control line"
-        );
+        assert!(!is_last, "no control line");
+        is_last = began.elapsed() > Duration::from_secs(120);
         thread::sleep(Duration::from_secs(1));
     }
     let log = log_of(its_process);
