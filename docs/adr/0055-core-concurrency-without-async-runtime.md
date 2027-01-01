@@ -139,3 +139,7 @@ All facts below were read from the cited primary source on 2026-12-13 unless mar
 - **Decision item 9.** Once the process has held a key, a panic ends it with `_exit` in place of the abort, for as long as it runs (rule 10). Before that the abort stays.
 - **Threads.** The marker thread and the watchdog are two more fixed service threads. The logout watcher exists.
 - **Still owed to the storage work:** the bounds on waits that are not socket waits, for every other case.
+
+## Note (2027-01-01): what the first `kexatd` shows
+
+**Status of this note: Proposed** until the CTO session accepts it under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. The `kexatd` of 0.0.x has one socket and no more than the 32 connections of SA 3.2, so at most 34 threads of its own: the main thread, which owns the vault, one that accepts, and one for each connection. No measurement comes with it. It lacks most of the listeners whose caps item 10 speaks of, so the peak of threads and memory stays due with the change that builds them, and until then nothing is claimed about it. The same change brings the tests for the Seal and for waking a blocked read: 0.0.x has neither a Seal nor an orderly stop.

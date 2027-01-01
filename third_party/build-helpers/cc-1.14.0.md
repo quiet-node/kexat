@@ -2,7 +2,7 @@
 
 `cc` compiles C code inside a build script. SHA-256 of the package: `e2c83b047f9bcb5587644e37662f4d130495e397921920a78a9f7508bb9f9fc9`. [README.md](README.md) states the method and the limits of this record. Line numbers without a file name are lines of `src/lib.rs`.
 
-**Scope.** The record covers one build: `build.rs` of `libsqlite3-sys` 0.41.0 (:198-391 of that file) compiles one C file with the feature `bundled-sqlcipher`, natively for `aarch64-apple-darwin`, without the feature `parallel` of `cc`, and without flags for `rustc`. Of the variables that `cc`, the compiler, the archiver or `xcrun` reads, only those of the first two rows of the table of variables are set when `cc` starts. The record does not cover a build in which another one is set. This is a limit of the record and not a fact about every build of Kexat: item 3 of the ADR 0013 amendment of 2026-12-24 asks for a closed list of variables, and `start_cargo.sh` sets one for the builds in CI. When that list gets another variable that one of these programs reads, its effect has to be recorded first.
+**Scope.** The record covers one build: `build.rs` of `libsqlite3-sys` 0.41.0 (:198-391 of that file) compiles one C file with the feature `bundled-sqlcipher`, natively for `aarch64-apple-darwin`, without the feature `parallel` of `cc`, and without flags for `rustc`. Of the variables that `cc`, the compiler, the archiver or `xcrun` reads, only those of the first three rows of the table of variables are set when `cc` starts. The record does not cover a build in which another one is set. This is a limit of the record and not a fact about every build of Kexat: item 3 of the ADR 0013 amendment of 2026-12-24 asks for a closed list of variables, and `start_cargo.sh` sets one for the builds in CI. When that list gets another variable that one of these programs reads, its effect has to be recorded first.
 
 **How this version was read.** Two readers read 1.15.0 ([cc-1.15.0.md](cc-1.15.0.md)), with the limits that [README.md](README.md#who-read-them-and-how) states. For 1.14.0, both published packages were compared file by file on 2026-12-31, and every line that differs was read. A second AI agent did this again without the first result, read the code of the covered build in 1.14.0, and then checked this record. A file that does not differ is covered by the reading of 1.15.0, within the same limits. "Differences from 1.15.0" lists what differs. A script moved each line number of `src/lib.rs` from the older record to this version and compared the two lines; all are the same, except the call that compiles (:2758), which was read by itself.
 
@@ -37,7 +37,8 @@ The table names the variables whose values `cc` itself uses in the covered build
 |---|---|
 | Cargo | `OUT_DIR`, `OPT_LEVEL`, `DEBUG`, `HOST`, `TARGET`, `CARGO_MANIFEST_DIR`, `CARGO_ENCODED_RUSTFLAGS`, `CARGO_CFG_TARGET_ARCH`, `CARGO_CFG_TARGET_VENDOR`, `CARGO_CFG_TARGET_OS`, `CARGO_CFG_TARGET_ENV`, `CARGO_CFG_TARGET_ABI` |
 | The environment of the build | `PATH` |
-| Nobody, in the build that this record covers | `CC`, `AR`, `CFLAGS`, `CPPFLAGS` and `ARFLAGS`, four spellings each; `SDKROOT`, `MACOSX_DEPLOYMENT_TARGET`, `RUSTC_WRAPPER`, `CC_KNOWN_WRAPPER_CUSTOM`, `CC_SHELL_ESCAPED_FLAGS`, `CRATE_CC_NO_DEFAULTS`, `CC_FORCE_DISABLE`, `CC_ENABLE_DEBUG_OUTPUT`, `CARGO_TRIM_PATHS_SCOPE`, `CARGO_TRIM_PATHS_REMAP` |
+| `start_cargo.sh` | `CC_ENABLE_DEBUG_OUTPUT`, with the value 1 |
+| Nobody, in the build that this record covers | `CC`, `AR`, `CFLAGS`, `CPPFLAGS` and `ARFLAGS`, four spellings each; `SDKROOT`, `MACOSX_DEPLOYMENT_TARGET`, `RUSTC_WRAPPER`, `CC_KNOWN_WRAPPER_CUSTOM`, `CC_SHELL_ESCAPED_FLAGS`, `CRATE_CC_NO_DEFAULTS`, `CC_FORCE_DISABLE`, `CARGO_TRIM_PATHS_SCOPE`, `CARGO_TRIM_PATHS_REMAP` |
 
 ## Findings for ticket #221
 
@@ -46,6 +47,7 @@ The table names the variables whose values `cc` itself uses in the covered build
 - **The machine decides the oldest macOS version.** Without `MACOSX_DEPLOYMENT_TARGET`, `cc` passes the version of the installed SDK to the compiler as the oldest macOS version, or 11.0 when `xcrun` gives none (:6076).
 - **Old files in `OUT_DIR` can change the result.** An existing `flag_check.c` is used as it is (:2138-2139). When the old library cannot be deleted, `cc` says nothing (:4121), and the archiver adds to it. A new build folder avoids both.
 - **Values are printed.** `cc` prints the names and the values of variables such as `CC` and `CFLAGS` (:5657-5661), and Cargo keeps this output in a file. No such variable may hold a secret.
+- **The commands are printed.** With `CC_ENABLE_DEBUG_OUTPUT` set to 1, `cc` prints each command that it starts and how it ended, and passes on the error output of its trial runs (`src/command_helpers.rs`:56, :75-82, :146-158). By reading, no argument of a command depends on this variable.
 - **A change of `PATH` goes unnoticed.** `cc` does not tell Cargo that the result depends on `PATH` (:5728).
 
 When another crate of the same build turns on `parallel`, as `aws-lc-sys` does, `jobserver` and `libc` become part of this build script ([AUDIT.md](../sqlcipher/AUDIT.md) says when), and this record does not cover that code.
