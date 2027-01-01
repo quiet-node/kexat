@@ -116,7 +116,7 @@ impl Database {
     /// text of it is read. It also creates none with `auto_vacuum`, where SQLCipher takes a page of
     /// zero bytes for a good one (ADR 0013, amendment "a read counts only after the page checks of
     /// SQLCipher have passed", point 3). The log comes last, because turning it on can write the
-    /// file, and a refused file stays as it is.
+    /// file, and a file refused here for its settings stays as it is.
     ///
     /// # Errors
     /// As [`Database::open`], and [`StoreError::NotStarted`] when SQLCipher did not start.
