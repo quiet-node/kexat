@@ -34,7 +34,7 @@ SQLCIPHER = {"rusqlite", "libsqlite3-sys", "sqlcipher-src"}
 NEVER_ON = {("kexat-sys", "sqlite-start-seam"), ("kexat-sys", "sqlite-test-allocator"), ("rusqlite", "session")}
 ONLY_KEXATD = ("kexat-sys", "sqlite")
 
-# Each list below says how often its words stand in which file. The search finds neither a name that the code puts together nor every spelling of a call: source that is written to hide one is left to review.
+# Each list below says how often its words stand in which file. The searches are there to catch mistakes, and review has to find source that is written to get past them (AGENTS.md section 4 says the same of the lint levels): a name that the code puts together, for example, or a rare spelling of a call.
 # ADR 0013, amendment "SQLite is never shut down", point 2. The version is a part of the path and the lock file holds its checksum, so a number stands for fixed places: declarations, definitions, comments, documentation, build flags, the text of an error, and the clean-up that SQLCipher runs itself when the process ends.
 SHUTDOWN = re.compile(rb"sqlite3_shutdown|sqlcipher_extra_shutdown")
 SHUTDOWN_PLACES = {
@@ -48,16 +48,19 @@ SHUTDOWN_PLACES = {
     "sqlcipher-src-421.0.0/sqlcipher/sqlcipher.c": 40,
     "sqlcipher-src-421.0.0/sqlcipher/sqlite3.h": 24,
 }
-# ADR 0013, amendment "conditions and checks for the SQLCipher pin", item 2: the one function of `kexat-store` that opens connections, with the look at the build before the first one, and the call of `kexat-sys` that starts SQLite. The layer on the allocator is for one test, and the two files `tests.rs` hold tests. All three are in no program, and they are counted because only a `cfg` keeps them out.
+# ADR 0013, amendment "conditions and checks for the SQLCipher pin", item 2: the one function of `kexat-store` that opens connections, with the look at the build before the first one, and the call of `kexat-sys` that starts SQLite. The layer on the allocator and the files of tests are in no program, and they are counted too, because neither a name nor a folder keeps a file out of one.
 CALLS = re.compile(rb"Connection\s*::\s*open|Connection\s+as\s|sqlite3_\w+|auto_extension")
 CALL_PLACES = {
     "kexat-store/src/database.rs": 2,
     "kexat-store/src/database/tests.rs": 11,
     "kexat-store/src/folder/tests.rs": 1,
+    "kexat-store/tests/held_start.rs": 1,
+    "kexat-store/tests/own_sqlite.rs": 1,
+    "kexat-store/tests/system_log.rs": 1,
     "kexat-sys/src/kexat_sqlite_test_allocator.rs": 8,
     "kexat-sys/src/sqlite.rs": 1,
 }
-# The attribute `path` and the macro `include!` can put a file into a program that no search reads, such as one of a test.
+# The searches read the packages of the program and no other file. The attribute `path` and the macro `include!` can take one in from elsewhere in the repository, so no crate of Kexat uses them.
 BY_PATH = re.compile(rb"#\s*!?\s*\[[^]]*\bpath\s*=|\binclude\s*!")
 TREE_LINE = re.compile(r"([0-9]+) ([A-Za-z0-9_-]+) v([0-9]\S*)(?: \(.*\))? \[([^]]*)\](?: \(\*\))?")
 
@@ -122,23 +125,24 @@ def unrecorded(found, listed, what):
 
 
 def check_sources(graph, packages, own):
-    """Yield one line for each place in the sources of `kexatd` that is not recorded. In a crate of Kexat the search for calls leaves out one folder, `tests` beside `src`, because Cargo builds its files into tests alone. So a file that comes into a program in another way is refused."""
-    listed = {(package["name"], package["version"]): package for package in packages}
+    """Yield one line for each place in the sources of `kexatd` that is not recorded, and for each way in which a file could come into it that no search reads."""
+    folders = {(package["name"], package["version"]): Path(package["manifest_path"]).parent for package in packages}
     shutdown, calls = {}, {}
     for name, version in sorted({(name, version) for _, name, version, _ in graph}):
-        package = listed[name, version]
-        folder, label = Path(package["manifest_path"]).parent, name if name in own else f"{name}-{version.split('+')[0]}"
-        texts = {path.relative_to(folder).as_posix(): path.read_bytes() for path in sorted(folder.rglob("*")) if path.is_file()}
+        folder, texts = folders[name, version], {}
+        label = name if name in own else f"{name}-{version.split('+')[0]}"
+        for path in sorted(folder.rglob("*")):
+            if path.is_symlink():
+                yield f"{label}/{path.relative_to(folder).as_posix()}: it is a symbolic link, which the searches do not follow"
+            elif path.is_file():
+                texts[path.relative_to(folder).as_posix()] = path.read_bytes()
         if not texts:
             raise CheckError(f"{label} holds no file")
         shutdown |= places(texts, label, SHUTDOWN)
         if name in own:
-            searched = {path: text for path, text in texts.items() if not path.startswith("tests/")}
-            calls |= places(searched, label, CALLS)
-            for file in places(searched, label, BY_PATH):
-                yield f"{file}: it takes in a file by its path, which the search for calls of SQLite may not have read"
-            for source in {os.path.relpath(target["src_path"], folder) for target in package["targets"] if target["kind"] != ["test"]} - searched.keys():
-                yield f"{label}: Cargo builds {source} into it, which the search for calls of SQLite does not read"
+            calls |= places(texts, label, CALLS)
+            for file in places(texts, label, BY_PATH):
+                yield f"{file}: it takes in a file by its path, which may be one that no search reads"
     yield from unrecorded(shutdown, SHUTDOWN_PLACES, "a function that shuts SQLite down")
     yield from unrecorded(calls, CALL_PLACES, "a call of SQLite")
 

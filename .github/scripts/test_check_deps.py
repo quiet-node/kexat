@@ -30,7 +30,7 @@ GOOD = {
     STORE + "src/lib.rs": "",
     STORE + "src/database.rs": "// Connection::open_with_flags() and Connection::open_in_memory()\n",
     STORE + "src/database/tests.rs": "// Connection::open()\n",
-    STORE + "tests/one.rs": "// Connection::open()\n#[path = \"../src/shared.rs\"]\nmod shared;\n",
+    STORE + "tests/held_start.rs": "// Connection::open()\n",
     CORE + "Cargo.toml": PACKAGE.format("kexatd", f'[dependencies]\n{NEEDS_SYS}{NEEDS_TYPES}kexat-store = {{ path = "../kexat-store" }}\n'),
     CORE + "src/main.rs": "fn main() {}\n",
     CLI + "Cargo.toml": PACKAGE.format("kexat", f"[dependencies]\n{NEEDS_SYS}{NEEDS_TYPES}"),
@@ -108,20 +108,35 @@ class Workspaces(unittest.TestCase):
                 with self.subTest(file=file, call=call):
                     self.assertEqual(self.found({file: call}), [f"{file.removeprefix('kexat/crates/')}: a call of SQLite stands there more often than check_deps.py records {count}"])
 
-    def test_a_call_counts_in_every_file_that_a_program_can_hold(self):
-        """Only the folder `tests` beside `src` is left out, whose files Cargo builds into tests. A name such as `tests` or `benches` says nothing about a file elsewhere."""
-        for file in ("src/tests.rs", "src/tests/one.rs", "src/store/tests/one.rs", "src/one.txt", "benches/one.rs", "examples/one.rs", "build.rs", "Tests/one.rs"):
+    def test_a_call_counts_in_every_file_of_a_crate(self):
+        """The name of a file or folder does not show whether a program holds it."""
+        for file in ("src/tests.rs", "src/store/tests/one.rs", "src/one.txt", "tests/one.rs", "benches/one.rs", "examples/one.rs", "build.rs"):
             with self.subTest(file=file):
                 self.assertEqual(self.found({CORE + file: "// Connection::open()\n"}), [f"kexatd/{file}: a call of SQLite stands there more often than check_deps.py records (1, not 0)"])
 
-    def test_a_file_that_the_search_leaves_out_stays_out_of_the_programs(self):
-        for text in ('#[path = "../tests/one.rs"]\nmod one;\n', '#[cfg_attr(unix, path = "../tests/one.rs")]\nmod one;\n', '#[path\n= r"../../../one.rs"] mod one;\n', 'include!("../tests/one.rs");\n', 'std::include ! {"../tests/one.rs"}\n'):
+    def test_a_call_in_a_test_file_that_a_program_takes_in_is_refused(self):
+        """However the source spells it."""
+        for text in ('#[cfg_attr(unix, doc = "see [1]", path = "../tests/one.rs")] mod one;', '#[path /* here */ = "../tests/one.rs"] mod one;', 'use core::include as take; take!("../tests/one.rs");'):
             with self.subTest(text=text):
-                self.assertEqual(self.found({STORE + "src/lib.rs": text}), ["kexat-store/src/lib.rs: it takes in a file by its path, which the search for calls of SQLite may not have read"])
-        for table in ('[lib]\npath = "tests/one.rs"\n', '[lib]\npath = "src/../tests/one.rs"\n', '[[bin]]\nname = "kexat-store"\npath = "tests/one.rs"\n'):
-            with self.subTest(table=table):
-                self.assertIn("kexat-store: Cargo builds tests/one.rs into it, which the search for calls of SQLite does not read", self.found({STORE + "Cargo.toml": table}))
-        self.assertEqual(self.found(replaced={STORE + "Cargo.toml": ('edition = "2024"\n', 'edition = "2024"\nbuild = "tests/one.rs"\n')}), ["kexat-store: Cargo builds tests/one.rs into it, which the search for calls of SQLite does not read"])
+                self.assertIn("kexatd/tests/one.rs: a call of SQLite stands there more often than check_deps.py records (1, not 0)", self.found({CORE + "src/one.rs": text, CORE + "tests/one.rs": "// Connection::open()\n"}))
+
+    def test_a_file_from_outside_the_crate_is_refused(self):
+        """No search reads it."""
+        for text in ('#[path = "../../../one.rs"]\nmod one;\n', '#[cfg_attr(unix, path = "../../../one.rs")]\nmod one;\n', '#[path\n= r"../../../one.rs"] mod one;\n', 'include!("../../../one.rs");\n', 'std::include ! {"../../../one.rs"}\n'):
+            with self.subTest(text=text):
+                self.assertEqual(self.found({STORE + "src/lib.rs": text}), ["kexat-store/src/lib.rs: it takes in a file by its path, which may be one that no search reads"])
+
+    def test_a_link_is_refused(self):
+        """To a folder or a file, in a crate of Kexat and in one from outside, and also when it leads nowhere."""
+        def ask():
+            Path("shared").mkdir()
+            Path("shared/mod.rs").write_text("// Connection::open() and sqlite3_shutdown()\n")
+            for link, target in (("crates/kexatd/src/more", "shared"), ("crates/kexatd/src/more.rs", "shared/mod.rs"), ("../rusqlite/src/more", "shared"), ("../rusqlite/none", "none")):
+                Path(link).symlink_to(Path(target).absolute())
+            return check_deps.check(["cargo"])
+
+        said = ": it is a symbolic link, which the searches do not follow"
+        self.assertEqual([line for line in self.found(ask=ask) if "link" in line], [f"{file}{said}" for file in ("kexatd/src/more.rs", "kexatd/src/more", "rusqlite-0.1.0/none", "rusqlite-0.1.0/src/more")])
 
     def test_the_exit_code_says_what_the_check_found(self):
         def ask():
