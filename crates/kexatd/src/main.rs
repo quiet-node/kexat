@@ -26,7 +26,7 @@ use std::{env, fs, process, thread};
 use kexat_ipc::place::{self, EXIT_ACCEPT, EXIT_FOLDER};
 use kexat_sys::belongs_to_me;
 
-use crate::connection::{MOST_JOBS, accept_all};
+use crate::connection::{MOST_JOBS, accept_all, wait_for_passwords};
 use crate::vault::VAULT_FOLDER;
 
 /// The exit code of a start that failed for a reason without a code of its own.
@@ -34,6 +34,7 @@ const EXIT_OTHER: u8 = 1;
 
 fn main() -> ExitCode {
     let Err(code) = serve();
+    wait_for_passwords();
     ExitCode::from(code)
 }
 

@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::mpsc::{Receiver, SyncSender};
 
 use kexat_ipc::message::{CreateError, Fault, NewLogin, SetupError, VaultState};
-use kexat_store::{DATABASE, OpenVault, StoreError};
+use kexat_store::{DATABASE, KEY_FILE, OpenVault, StoreError};
 use kexat_sys::SecretBuf;
 
 /// The folder of the vault in the folder of Kexat. Only `kexat_store::create` makes it.
@@ -34,21 +34,28 @@ pub(crate) enum Job {
 /// What this process knows of the vault.
 struct Vault {
     state: VaultState,
-    /// The open vault with its database file, which is there exactly in the state unlocked.
-    open: Option<(OpenVault, FileId)>,
+    /// The open vault and where it is, which is there exactly in the state unlocked.
+    open: Option<(OpenVault, Place)>,
 }
 
-/// The device and the number of a file. No other file gets the number while SQLite has this one open.
-type FileId = (u64, u64);
+/// What the names of a vault lead to: its folder, its key file and its database.
+#[derive(PartialEq, Eq)]
+struct Place {
+    /// The device and the number of each of the three. A link counts as itself.
+    entries: [(u64, u64); 3],
+    /// When somebody last wrote the key file, in seconds and nanoseconds. Nothing holds that file open,
+    /// so another one can get its number, and it can be written over under the same number.
+    key_written: (i64, i64),
+}
 
 impl Vault {
     /// Opens the vault in `folder`. This repairs no damage and deletes no save.
     fn open(folder: &Path) -> Self {
-        // Before the open: if another file takes the place in between, every save is refused, and
-        // none goes into a file that nobody finds again.
-        let file = database_file(folder);
+        // Before the open: if something else takes the place in between, the first save is refused and
+        // does not go into a file that nobody finds again.
+        let place = place_of(folder);
         let opened = kexat_store::open(folder)
-            .and_then(|vault| Ok((vault, file.ok_or(StoreError::Storage)?)));
+            .and_then(|vault| Ok((vault, place.ok_or(StoreError::Storage)?)));
         match opened {
             Ok(open) => Self {
                 state: VaultState::Unlocked,
@@ -101,8 +108,8 @@ impl Vault {
     /// The text is checked here and not in the decoder (ADR 0060, amendment of 2026-12-31, point 2).
     ///
     /// A vault that somebody has deleted or replaced while it was open still takes the save, into a
-    /// file that nobody finds again. So the database file has to be in its place before the save, and
-    /// after it. If it goes right after the second look, the answer is still that the login is saved.
+    /// file that nobody finds again or that no key opens. So the save stands between two looks
+    /// ([`in_place`]).
     ///
     /// # Errors
     ///
@@ -114,10 +121,10 @@ impl Vault {
     ///   character. Nothing is saved.
     /// - [`CreateError::LoginExists`] when a login with this name and username is there. Nothing is
     ///   saved.
-    /// - [`CreateError::StorageError`] when a write failed or the database file is not in its place.
+    /// - [`CreateError::StorageError`] when a write failed or the vault is not in its place.
     ///   Nobody knows whether the login is saved. The vault is opened again, which shows its state.
     fn save(&mut self, folder: &Path, login: &NewLogin, password: &SecretBuf) -> Saved {
-        let Some((vault, file)) = &mut self.open else {
+        let Some((vault, place)) = &mut self.open else {
             return Err(CreateError::VaultLocked);
         };
         let (Some(name), Some(username), Some(password)) = (
@@ -127,22 +134,17 @@ impl Vault {
         ) else {
             return Err(CreateError::InvalidRequest);
         };
-        let is_in_place = || database_file(folder) == Some(*file);
-        let saved = if is_in_place() {
-            vault.add_login(name, username, password)
-        } else {
-            Err(StoreError::Storage)
-        };
-        match saved {
-            Ok(id) if is_in_place() => Ok(*id.as_bytes()),
+        match in_place(folder, place, || vault.add_login(name, username, password)) {
+            Ok(id) => Ok(*id.as_bytes()),
             Err(StoreError::LoginExists) => Err(CreateError::LoginExists),
-            Ok(_) | Err(StoreError::Storage) => {
+            Err(StoreError::Storage) => {
                 // It is closed first: a process opens a vault once at a time (`kexat_store::open`).
                 self.open = None;
                 *self = Self::open(folder);
                 Err(CreateError::StorageError)
             }
-            // A new open could miss the damage, because it does not read every login.
+            // This came after the open, which checks every page, or it is a login with a wrong seal. A
+            // new open does not read the logins, so it would not see the second one.
             Err(error) => {
                 *self = Self::refused(error);
                 Err(CreateError::VaultLocked)
@@ -159,10 +161,36 @@ fn text(field: &[u8]) -> Option<&str> {
         .filter(|text| !text.contains(char::is_control))
 }
 
-/// The file that has the name of the database in `folder`, or `None` if there is none to be seen.
-fn database_file(folder: &Path) -> Option<FileId> {
-    let found = folder.join(DATABASE).symlink_metadata().ok()?;
-    Some((found.dev(), found.ino()))
+/// What the names of the vault in `folder` lead to now, or `None` if one of them leads to nothing.
+fn place_of(folder: &Path) -> Option<Place> {
+    let key = folder.join(KEY_FILE).symlink_metadata().ok()?;
+    let database = folder.join(DATABASE).symlink_metadata().ok()?;
+    let folder = folder.symlink_metadata().ok()?;
+    Some(Place {
+        entries: [&folder, &key, &database].map(|entry| (entry.dev(), entry.ino())),
+        key_written: (key.mtime(), key.mtime_nsec()),
+    })
+}
+
+/// Does a write only if the vault in `folder` is still in this place, and looks again after it. If the
+/// vault goes right after the second look, the result is still that of the write.
+///
+/// # Errors
+///
+/// [`StoreError::Storage`] when a look finds something else, else the error of the write.
+fn in_place<T>(
+    folder: &Path,
+    place: &Place,
+    write: impl FnOnce() -> Result<T, StoreError>,
+) -> Result<T, StoreError> {
+    let look = || match place_of(folder) {
+        Some(found) if found == *place => Ok(()),
+        _ => Err(StoreError::Storage),
+    };
+    look()?;
+    let written = write()?;
+    look()?;
+    Ok(written)
 }
 
 /// Whether nothing has this name. A link has it, also one to nothing.
@@ -248,10 +276,11 @@ pub(crate) fn run(folder: &Path, jobs: &Receiver<Job>) {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::fs;
+    use std::fs::{self, File};
     use std::os::unix::fs::{DirBuilderExt, symlink};
     use std::path::PathBuf;
     use std::sync::mpsc::sync_channel;
+    use std::time::SystemTime;
 
     use kexat_ipc::message::LONGEST_PASSWORD;
 
@@ -485,16 +514,117 @@ pub(crate) mod tests {
         assert!(save(&mut vault, &moved, "made up", "").0.is_ok());
     }
 
-    /// The folder is the same one, but a save would go into a file that nobody finds again.
+    /// The folder is the same one, but the next open would not find the login.
     #[test]
-    fn a_save_without_the_database_file_is_an_error() {
-        let home = Home::new("file");
+    fn a_save_without_a_file_of_the_vault_is_an_error() {
+        for file in [KEY_FILE, DATABASE] {
+            let home = Home::new(file);
+            let folder = place(&home);
+            let mut vault = new_vault(&folder);
+            fs::remove_file(folder.join(file)).unwrap();
+            let answer = save(&mut vault, &folder, "made up", "");
+            let missing = degraded(4, 0);
+            let refused = (Err(CreateError::StorageError), missing);
+            assert_eq!(answer, refused, "{file}");
+            let answer = save(&mut vault, &folder, "made up", "");
+            assert_eq!(answer, (Err(CreateError::VaultLocked), missing), "{file}");
+        }
+    }
+
+    #[test]
+    fn a_save_beside_another_key_file_is_an_error() {
+        let home = Home::new("key");
+        let folder = place(&home);
+        let other = folder.with_file_name("other");
+        kexat_store::create(&other).unwrap();
+        let mut vault = new_vault(&folder);
+        let key = folder.join(KEY_FILE);
+        let own = folder.with_file_name("own");
+        fs::rename(&key, &own).unwrap();
+        fs::rename(other.join(KEY_FILE), &key).unwrap();
+        let answer = save(&mut vault, &folder, "made up", "");
+        assert_eq!(answer, (Err(CreateError::StorageError), degraded(5, 0)));
+
+        // Written over, so the number of the file stays. The time is set, because the clock of a file
+        // system can be coarse.
+        fs::rename(&own, &key).unwrap();
+        let mut vault = Vault::open(&folder);
+        assert_eq!(vault.state, VaultState::Unlocked);
+        fs::write(&key, b"made up").unwrap();
+        let file = File::options().write(true).open(&key).unwrap();
+        file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        let answer = save(&mut vault, &folder, "made up", "");
+        assert_eq!(answer, (Err(CreateError::StorageError), degraded(4, 7)));
+    }
+
+    /// The store opens no vault behind a link.
+    #[test]
+    fn a_save_through_a_link_to_the_moved_vault_is_an_error() {
+        let home = Home::new("moved-link");
         let folder = place(&home);
         let mut vault = new_vault(&folder);
-        fs::remove_file(folder.join(DATABASE)).unwrap();
+        let moved = folder.with_file_name("moved");
+        fs::rename(&folder, &moved).unwrap();
+        symlink(&moved, &folder).unwrap();
         let answer = save(&mut vault, &folder, "made up", "");
-        let missing = degraded(4, 0);
-        assert_eq!(answer, (Err(CreateError::StorageError), missing));
+        assert_eq!(answer, (Err(CreateError::StorageError), degraded(12, 0)));
+        // Nothing was saved.
+        let mut vault = Vault::open(&moved);
+        assert!(save(&mut vault, &moved, "made up", "").0.is_ok());
+    }
+
+    #[test]
+    fn a_vault_that_goes_during_a_write_makes_it_an_error() {
+        let home = Home::new("during");
+        let folder = place(&home);
+        drop(new_vault(&folder));
+        let place = place_of(&folder).unwrap();
+        assert_eq!(in_place(&folder, &place, || Ok(7)), Ok(7));
+        let error = in_place(&folder, &place, || Err::<(), _>(StoreError::Damaged));
+        assert_eq!(error, Err(StoreError::Damaged));
+
+        let moved = folder.with_file_name("moved");
+        let mut is_done = false;
+        let written = in_place(&folder, &place, || {
+            fs::rename(&folder, &moved).unwrap();
+            is_done = true;
+            Ok(())
+        });
+        assert_eq!(written, Err(StoreError::Storage));
+        assert!(is_done);
+        // Now the first look finds it, and there is no write.
+        let refused = in_place(&folder, &place, || -> Result<(), _> { panic!("a write") });
+        assert_eq!(refused, Err(StoreError::Storage));
+    }
+
+    /// The damage comes after the open, which checks every page, so the save has to find it.
+    #[test]
+    fn a_save_that_finds_damage_closes_the_vault() {
+        let home = Home::new("damage");
+        let folder = place(&home);
+        let mut vault = new_vault(&folder);
+        assert!(save(&mut vault, &folder, "made up", "").0.is_ok());
+        drop(vault);
+        // This open leaves no page of the logins in memory.
+        let mut vault = Vault::open(&folder);
+        assert_eq!(vault.state, VaultState::Unlocked);
+        let file = folder.join(DATABASE);
+        let whole = fs::read(&file).unwrap();
+        let mut damaged = whole.clone();
+        // A byte in the last page, which is the one of the logins.
+        let place = damaged.len().checked_sub(2_000).unwrap();
+        damaged[place] ^= 1;
+        fs::write(&file, &damaged).unwrap();
+        let refused = (Err(CreateError::VaultLocked), degraded(5, 0));
+        assert_eq!(save(&mut vault, &folder, "other", ""), refused);
+
+        // The vault stays closed, also when its file is whole again.
+        fs::write(&file, &whole).unwrap();
+        assert_eq!(save(&mut vault, &folder, "other", ""), refused);
+        assert_eq!(vault.setup(&folder), Err(SetupError::VaultLocked));
+        // The refused saves left nothing.
+        let mut vault = Vault::open(&folder);
+        assert!(save(&mut vault, &folder, "other", "").0.is_ok());
     }
 
     #[test]

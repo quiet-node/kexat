@@ -272,7 +272,7 @@ fn ask_text(prompt: &str, mut input: impl Read, mut output: impl Write) -> Resul
 }
 
 /// Asks for a password, which the terminal does not show, and returns its buffer with its length. The
-/// length is 0 after Enter alone and after Ctrl-D.
+/// length is 0 after Enter alone and after Ctrl-D on an empty line.
 ///
 /// A signal such as Ctrl-C ends this program inside the question, after the terminal shows again what is
 /// typed. A terminal that is closed during the question can hand over a part of the password, and the

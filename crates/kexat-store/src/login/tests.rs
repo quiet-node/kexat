@@ -520,10 +520,8 @@ fn child_saves_canaries() {
     );
 }
 
-/// This is the part of SA/S-25 that the save of a login reaches. These cells of the row stay open: the
-/// statement that writes the whole file anew and the export of a backup, for which there is no code;
-/// the rollback mode, which Kexat never uses; the temporary folders of a role account and the rest of
-/// `/private/var/folders`; and the versions of macOS that CI does not have.
+/// This is the part of SA/S-25 that the save of a login reaches. ADR 0013, amendment of 2027-01-01 on
+/// the first saved logins, names the cells of the row that stay open.
 #[test]
 fn a_save_that_ends_at_a_step_is_whole_or_absent_and_leaves_no_clear_text() {
     const TEST: &str = "login::tests::child_saves_canaries";

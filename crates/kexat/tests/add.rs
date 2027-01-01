@@ -466,22 +466,20 @@ fn a_login_is_saved_only_after_two_equal_entries() {
     assert_eq!(home.add("site", "me", &line), problem(3, LOGIN_EXISTS));
 }
 
-/// From 1,024 bytes on, the terminal drops what is typed, Enter too, and only a key such as Ctrl-C still
-/// works. So Ctrl-C follows each password that comes close to that.
+/// The terminal holds 1,024 bytes, so Enter still fits after 1,023. After more, it is dropped, and only a
+/// key such as Ctrl-C still works. Ctrl-C also drops what the terminal has not shown yet, so it is typed
+/// only where no sentence is expected.
 #[test]
 fn a_password_that_is_too_long_for_the_terminal_is_not_saved() {
     let home = Home::with_vault("long");
-    let mut asked = password_question(&home, RUN);
-    asked.answer(ENTRY, &format!("{PASSWORD:x<1001}\n"));
-    assert_end(&asked.end(), 1, LONG_TYPED);
-
-    for password in [format!("{PASSWORD:x<1023}"), format!("{PASSWORD:x<5000}")] {
-        let mut asked = password_question(&home, RUN);
-        asked.answer(ENTRY, &format!("{password}\n\u{3}"));
-        let seen = asked.end();
-        let refused = seen.contains(LONG_TYPED) && seen.contains("code=1\r\n");
-        assert!(refused || seen.contains("code=130\r\n"), "{seen}");
+    for password in [format!("{PASSWORD:x<1001}"), format!("{PASSWORD:x<1023}")] {
+        let mut refused = password_question(&home, RUN);
+        refused.answer(ENTRY, &format!("{password}\n"));
+        assert_end(&refused.end(), 1, LONG_TYPED);
     }
+    let mut ended = password_question(&home, RUN);
+    ended.answer(ENTRY, &format!("{PASSWORD:x<5000}\n\u{3}"));
+    assert_end(&ended.end(), 130, "");
     assert_eq!(home.add("site", "me", PASSWORD), done(SAVED));
 }
 

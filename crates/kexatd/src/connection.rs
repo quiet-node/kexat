@@ -1,9 +1,10 @@
 //! The connections: who gets one, and the hello and the requests on it (ADR 0060, sections 1 to 3).
 
 use std::io::{self, Read};
+use std::mem;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::sync::Arc;
 use std::sync::mpsc::{SyncSender, sync_channel};
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard};
 use std::thread;
 
 use kexat_ipc::frame::{FrameError, write_refusal};
@@ -22,6 +23,20 @@ const MOST_CONNECTIONS: usize = 32;
 /// The most jobs that can wait for the vault: one of each connection, which asks for the next one only
 /// after the answer, and the one that ends the process. So handing over that last one never blocks.
 pub(crate) const MOST_JOBS: usize = MOST_CONNECTIONS + 1;
+
+/// Each connection holds this for reading while it has a buffer for a password.
+static PASSWORDS: RwLock<()> = RwLock::new(());
+
+/// Waits until no connection has a password any more, and lets none read one again. A return from `main`
+/// wipes no buffer of another thread, so the process calls this before (ADR 0045, amendment of 2026-12-31
+/// with corrections before the secret buffer, point 4).
+///
+/// The caller has dropped the receiver of the jobs, and with it the passwords in them. So a connection
+/// holds its password for the time of one frame at most, and then needs the time for its reply.
+pub(crate) fn wait_for_passwords() {
+    // Never unlocked again.
+    mem::forget(PASSWORDS.write());
+}
 
 /// Accepts connections and gives each a thread of its own, until an `accept` fails. Nothing here waits
 /// for a peer (ADR 0055, item 2).
@@ -86,7 +101,7 @@ fn requests(
     write_hello_reply(&mut limited(stream)?, state).map_err(ended)?;
     // The hello has the operation id 1.
     for op_id in 2..=u64::MAX {
-        let (request, password) = next_request(stream, op_id)?;
+        let (request, _held, password) = next_request(stream, op_id)?;
         match request {
             Request::Setup => {
                 let (outcome, state) = ask(jobs, Job::Setup)?;
@@ -105,24 +120,29 @@ fn requests(
 /// Waits without a limit for the first byte of the next request, then reads the rest in the time for a
 /// frame (ADR 0060 section 1, Deadlines). The buffer holds the password of a login at its start, and only
 /// zero bytes for another request. Its drop wipes it, also after an error in the middle of the password.
+/// The guard of [`PASSWORDS`] has to outlive it.
 ///
 /// # Errors
 ///
 /// As [`requests`]. Without locked memory for a password the connection ends too: nothing of the request
 /// but its first byte has been read then, so nobody knows which reply it waits for.
-fn next_request(stream: &UnixStream, op_id: u64) -> Result<(Request, SecretBuf), FrameError> {
+fn next_request(
+    stream: &UnixStream,
+    op_id: u64,
+) -> Result<(Request, RwLockReadGuard<'static, ()>, SecretBuf), FrameError> {
     let mut idle = stream;
     let mut first = [0];
     // The frame before has left its timeout on the socket. macOS refuses this call when the peer has
     // closed the connection: a request that still waits there is dropped, as nobody reads its answer.
     idle.set_read_timeout(None).map_err(ended)?;
     idle.read_exact(&mut first).map_err(ended)?;
+    let held = PASSWORDS.read().unwrap_or_else(PoisonError::into_inner);
     let no_memory = FrameError::Stream(io::ErrorKind::OutOfMemory);
     let mut password = SecretBuf::new(LONGEST_PASSWORD).map_err(|_| no_memory)?;
     let buffer = <&mut [u8; LONGEST_PASSWORD]>::try_from(password.expose_mut());
     let mut frame = first.as_slice().chain(limited(stream)?);
     let request = read_request(&mut frame, op_id, buffer.map_err(|_| no_memory)?)?;
-    Ok((request, password))
+    Ok((request, held, password))
 }
 
 /// The stream with the time for one frame, which starts now.
@@ -153,13 +173,15 @@ fn ask<T>(jobs: &SyncSender<Job>, job: impl FnOnce(SyncSender<T>) -> Job) -> Res
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::io::Write;
     use std::net::Shutdown;
     use std::path::Path;
+    use std::process::{self, Command};
     use std::sync::Barrier;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::Receiver;
     use std::time::Duration;
+    use std::{env, fs};
 
     use kexat_ipc::message::{
         CreateError, ReplyError, SetupError, VaultState, read_create_secret_reply,
@@ -440,6 +462,45 @@ mod tests {
             let exists = Err(CreateError::LoginExists);
             assert_eq!(save(&other, 4, "made up").0, exists);
         });
+    }
+
+    /// Tells a copy of this test program to do the wait, after which no connection of its process can
+    /// read a password.
+    const WAIT: &str = "KEXATD_TEST_WAIT";
+
+    #[test]
+    fn the_end_waits_until_no_connection_has_a_password() {
+        if env::var_os(WAIT).is_none() {
+            let ended = Command::new(env::current_exe().unwrap())
+                .arg("--exact")
+                .arg("connection::tests::the_end_waits_until_no_connection_has_a_password")
+                .env(WAIT, "1")
+                .status()
+                .unwrap();
+            assert_eq!(ended.code(), Some(9));
+            return;
+        }
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        thread::spawn(move || assert!(next_request(&theirs, 2).is_err()));
+        (&ours).write_all(&[0]).unwrap();
+        let is_held = (0..2_000).any(|_| {
+            thread::sleep(Duration::from_millis(10));
+            PASSWORDS.try_write().is_err()
+        });
+        assert!(is_held);
+        let is_closed = AtomicBool::new(false);
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(200));
+                is_closed.store(true, Ordering::SeqCst);
+                ours.shutdown(Shutdown::Both).unwrap();
+            });
+            wait_for_passwords();
+            assert!(is_closed.load(Ordering::SeqCst));
+        });
+        assert!(PASSWORDS.try_read().is_err());
+        // Only a copy that has run this test ends with this code.
+        process::exit(9);
     }
 
     /// The error is that nobody waits at a listener that does not block. It would come again at once.

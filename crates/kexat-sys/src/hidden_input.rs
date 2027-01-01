@@ -33,8 +33,8 @@ pub enum HiddenError {
 /// buffer needs at least two bytes more than [`LONGEST_HIDDEN`].
 ///
 /// - macOS does not say when it cannot switch the echo off. The answer is then seen on the screen.
-/// - The end of the input (Ctrl-D) ends the answer as Enter does, so an empty answer can mean
-///   either.
+/// - Ctrl-D on an empty line ends the answer as Enter does, so an empty answer can mean either. After
+///   typed bytes, the first Ctrl-D only hands them over, and a second one right after it ends the answer.
 /// - Once 1,024 bytes are typed, the terminal drops every further one, Enter too. The question stays
 ///   open until the person erases some or ends the program with Ctrl-C.
 /// - A signal such as Ctrl-C takes effect after the settings of the terminal are back. After Ctrl-Z

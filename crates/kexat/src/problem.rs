@@ -61,7 +61,8 @@ pub(crate) enum Problem {
     LongTyped,
     /// The two entries of the password differ.
     PasswordsDiffer,
-    /// The input of the terminal ended in the question for the name or the username, as after Ctrl-D.
+    /// The input of the terminal ended in the question for the name or the username, as after Ctrl-D on an
+    /// empty line.
     /// Ctrl-C has no sentence, because it ends the program inside the question.
     Stopped,
     /// The terminal or the standard input could not be read.

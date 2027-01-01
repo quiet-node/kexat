@@ -21,7 +21,8 @@ use crate::{
     tables::{Store, VaultRow},
 };
 
-const KEY_FILE: &str = "vault.key";
+/// The name of the key file in the folder of a vault.
+pub const KEY_FILE: &str = "vault.key";
 /// The name of the database file in the folder of a vault.
 pub const DATABASE: &str = "vault.db";
 /// The rollback journal of SQLite. It is there only while a setup makes the database.
