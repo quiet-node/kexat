@@ -43,11 +43,11 @@ class StartCargo(unittest.TestCase):
         return subprocess.run(["bash", str(SCRIPT), *command], cwd=folder or self.checkout, env=env, capture_output=True, text=True, timeout=60)
 
     def test_only_the_listed_variables_reach_the_command(self):
-        result = self.start("cargo", "/usr/bin/env", RUSTFLAGS="-C x", CARGO_BUILD_RUSTC="x", RUSTC_WRAPPER="x", RUSTUP_TOOLCHAIN="nightly", CARGO_HOME="/x", CARGO_NET_OFFLINE="true", LIBSQLITE3_FLAGS="-DSQLITE_DEBUG")
+        result = self.start("cargo", "/usr/bin/env", RUSTFLAGS="-C x", CARGO_BUILD_RUSTC="x", RUSTC_WRAPPER="x", RUSTUP_TOOLCHAIN="nightly", CARGO_HOME="/x", CARGO_NET_OFFLINE="true", LIBSQLITE3_FLAGS="-DSQLITE_DEBUG", CC_ENABLE_DEBUG_OUTPUT="")
         self.assertEqual(dict(line.split("=", 1) for line in result.stdout.splitlines()[1:]), {
             "PATH": f"{self.programs}:/usr/bin:/bin", "HOME": str(self.top), "RUSTUP_HOME": f"{self.top}/.rustup",
             "RUSTUP_TOOLCHAIN": "1.100.1", "CARGO_HOME": f"{self.top}/temp/cargo-home", "CARGO_NET_OFFLINE": "true",
-            "CARGO": f"{self.programs}/cargo", "LIBSQLITE3_FLAGS": SQLITE_FLAGS,
+            "CARGO": f"{self.programs}/cargo", "LIBSQLITE3_FLAGS": SQLITE_FLAGS, "CC_ENABLE_DEBUG_OUTPUT": "1",
             "PWD": str(self.checkout),  # The shell of the stand-in sets this one.
         }, result.stderr)
         self.assertIn("CARGO_NET_OFFLINE=false\n", self.start("cargo", "/usr/bin/env").stdout)

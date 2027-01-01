@@ -10,9 +10,9 @@
 #
 # Owed, not built here: ADR 0047 item 1 puts a review-record check inside the required check. It is not built yet because the reviewer identity is not settled (ADR 0047 item 5); until it exists, the CTO session confirms by process that each round came from a session it started (ADR 0047, amendment "merges by the CTO session"). The maintainer-approval mechanism for removing or weakening gate evidence (ADR 0047 item 6) is owed too, with the agent-identity ticket, so the gate-evidence check fails on any finding until it exists.
 #
-# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047, item 7 with its amendment of 2026-12-31). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. The jobs packages and rust take check_allowlist.py, check_fetched.py, log_text.py and start_cargo.sh at their start, each file by the first rule. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
+# The check scripts run as the tip of the base branch has them, so a pull request cannot weaken a check it is judged by (ADR 0047, item 7 with its amendment of 2026-12-31). The jobs script-tests and experiment-tests are the exception: they test the change itself, so they run from the checkout. For every other job, a pull request's own copy runs only when the file is absent from the base tip (its first introduction), and the log says which copy ran. The module log_text.py, which holds the form for printing pull request text, is taken beside each such script by the same rule; a script that the base commit lacks runs only while the module is the same at both commits. The jobs packages, rust and programs take check_allowlist.py, check_fetched.py, log_text.py and start_cargo.sh at their start, each file by the first rule. In the job programs, start_cargo.sh also comes from the head commit as long as the copy of the base commit does not show the commands of the C compiler, which that job needs. python3 -I keeps the script's directory and the environment out of the import path, so a planted module cannot shadow the standard library; a script that imports log_text.py appends its own folder, which comes after the standard library.
 #
-# Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25), and by the jobs script-tests, packages and rust, which let rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2); by ADR 0054, amendment of 2026-12-30, the package check, packages also fetches its two tools, the packages of the lockfiles and the list of security notices, and by ADR 0044, amendment of 2026-12-31, rust fetches the packages of the lockfiles, each by its checksum, before it compiles anything; and the job seal-check downloads one Ubuntu package by its SHA-256 (ADR 0054, amendments of 2026-12-31); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
+# Security rules (ADR 0027, ADR 0047): no pull_request_target; read-only token; no secrets; third-party actions pinned by full commit SHA; no code fetched at run time, except by the jobs experiment-crates and experiment-crates-macos, which fetch the pinned toolchain and the packages of an admitted lock file (ADR 0054, amendment of 2026-12-25), and by the jobs script-tests, packages, rust and programs, which let rustup fetch the pinned toolchain where the image does not hold it (ADR 0054 section 2); by ADR 0054, amendment of 2026-12-30, the package check, packages also fetches its two tools, the packages of the lockfiles and the list of security notices, and by ADR 0044, amendment of 2026-12-31, rust and programs fetch the packages of the lockfiles, each by its checksum, before they compile anything; and the job seal-check downloads one Ubuntu package by its SHA-256 (ADR 0054, amendments of 2026-12-31); untrusted text (pull request title, description, branch names) reaches scripts only through the event JSON file or env variables, never inside run: text.
 #
 # Local test command: python3 -I -B -m unittest discover -s .github/scripts -p 'test_*.py'
 name: Harness
@@ -601,14 +601,14 @@ jobs:
             start "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
           done
 
-  # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS; a pull request of documents alone runs on Linux only. The first step holds the start conditions under which the product's own tests may run on a hosted machine (ADR 0059, amendment of 2026-12-30, item 1); the other macOS versions of 0.1 join before the first such test. No secret, no cache, and the read-only token of the workflow. The job downloads the pinned toolchain and the packages of the lockfiles, into a new Cargo home, where Cargo refuses a package with another checksum than its lockfile has. After that Cargo works offline, so a package that no lockfile names fails the job instead of being fetched and run (ADR 0044, amendment of 2026-12-31).
+  # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS 15, 26 and 27, the versions of 0.1 (IMPLEMENTATION_PLAN section 2.1); a pull request of documents alone runs on Linux only. The first step holds the start conditions under which the product's own tests may run on a hosted machine (ADR 0059, amendment of 2026-12-30, item 1), which also asks for a pass on all three versions. The label xcode-27 is the machine with macOS 27 (ADR 0054, amendment of 2026-12-24, T2 on macOS 27). No secret, no cache, and the read-only token of the workflow. The job downloads the pinned toolchain and the packages of the lockfiles, into a new Cargo home, where Cargo refuses a package with another checksum than its lockfile has. After that Cargo works offline, so a package that no lockfile names fails the job instead of being fetched and run (ADR 0044, amendment of 2026-12-31).
   rust:
     needs: [range, packages]
     strategy:
       fail-fast: false
       matrix:
-        # Only an answer that reads true, in any letter case, leaves the macOS leg out.
-        include: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '[{"os":"ubuntu-24.04"}]' || '[{"os":"ubuntu-24.04"},{"os":"macos-26","macos":26}]') }}
+        # Only an answer that reads true, in any letter case, leaves the macOS legs out.
+        include: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '[{"os":"ubuntu-24.04"}]' || '[{"os":"ubuntu-24.04"},{"os":"macos-15","macos":15},{"os":"macos-26","macos":26},{"os":"xcode-27","macos":27}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -708,10 +708,134 @@ jobs:
           bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fmt --all --check
       - name: Run clippy
         run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo clippy --workspace --all-targets --locked -- -D warnings
+      # It also puts both programs side by side into target/debug, where the tests of `kexat` start the `kexatd` beside it: Cargo builds the program of a package for the integration tests of that package only.
       - name: Build
         run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --workspace --locked
       - name: Test
         run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --workspace --locked
+
+  # Builds the two programs as a release does and proves what is in them (ADR 0013, amendments of 2026-12-24 and of 2026-12-26 on a failed first start). It is a job of its own because every such build starts from nothing: a Cargo home that the job fills itself, new folders and no cache. Each program has a Cargo command of its own, since Cargo merges the features of all that one command builds. The steps before the first build are those of the job `rust`. A pull request of documents alone waits for no Mac: on Linux the job builds nothing.
+  programs:
+    needs: [range, packages]
+    strategy:
+      fail-fast: false
+      matrix:
+        # As in the job `rust`; on Linux the last steps are left out.
+        include: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '[{"os":"ubuntu-24.04"}]' || '[{"os":"macos-26","macos":26}]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      CARGO_NET_OFFLINE: true
+    steps:
+      # Fail closed: a private repository, a start other than a pull request against main or a push to main, or a leg on another macOS major version, or on another Linux distribution or version, ends the job here.
+      - name: Check the machine and the start of the run
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          REF: ${{ github.ref }}
+          MACOS: ${{ matrix.macos }}
+          LABEL: ${{ matrix.os }}
+        run: |
+          [ "$PRIVATE" = false ] || { echo "::error::The repository is not public."; exit 1; }
+          if ! { [ "$EVENT" = pull_request ] && [ "$BASE" = main ]; } && ! { [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; }; then
+            echo "::error::The run starts neither from a pull request against main nor from main."
+            exit 1
+          fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            version=$(sed -n '/<key>ProductVersion<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' /System/Library/CoreServices/SystemVersion.plist)
+            build=$(sed -n '/<key>ProductBuildVersion<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' /System/Library/CoreServices/SystemVersion.plist)
+            echo "macOS $version build $build"
+            [ -n "$MACOS" ] && [ "${version%%.*}" = "$MACOS" ] || { echo "::error::The macOS major version is not the one this leg names."; exit 1; }
+          else
+            found=$(sed -n 's/^ID=//p' /etc/os-release)-$(sed -n 's/^VERSION_ID="\(.*\)"$/\1/p' /etc/os-release)
+            echo "Linux $found"
+            [ "$found" = "$LABEL" ] || { echo "::error::The distribution and version are not the ones this leg names."; exit 1; }
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Assert the python3 version
+        run: |
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
+          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
+          if sys.version_info[:2] < (major, minor):
+              print("::error::python3 is older than the minimum the harness scripts need.")
+              sys.exit(1)'
+      - name: Take the scripts of this job, from the base commit where it has them
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          mkdir "$RUNNER_TEMP/scripts"
+          for name in check_allowlist.py check_deps.py check_fetched.py check_programs.py check_sqlcipher_build.py log_text.py start_cargo.sh; do
+            from=$BASE
+            git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
+            if [ "$name" = start_cargo.sh ] && ! git cat-file blob "$from:.github/scripts/$name" | grep CC_ENABLE_DEBUG_OUTPUT=1 > /dev/null; then from=$HEAD; fi
+            echo "Taking $name as the commit $from has it."
+            git cat-file blob "$from:.github/scripts/$name" > "$RUNNER_TEMP/scripts/$name"
+          done
+      - name: Install the pinned toolchain
+        run: rustup toolchain install --profile minimal --no-self-update
+      - name: Fetch the packages, before anything compiles
+        run: |
+          mkdir "$RUNNER_TEMP/cargo-home" # Cargo does not check again what is already there.
+          for manifest in Cargo.toml fuzz/Cargo.toml; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$manifest"
+          done
+      - name: Check the fetched packages
+        run: |
+          python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*
+          for manifest in Cargo.toml fuzz/Cargo.toml; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$manifest" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
+          done
+      # The graph of each program alone and without its tests, as the next step builds it.
+      - name: Compare what each program is built from with the list of packages
+        run: |
+          for program in kexat kexatd; do
+            bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --package "$program" --locked --prefix none --edges no-dev --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build
+          done
+      - name: Refuse a program with a crate or a use of SQLite that is not recorded
+        run: python3 -I "$RUNNER_TEMP/scripts/check_deps.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+      # `-vv` shows what the build scripts print, the commands of the C compiler among it, and `link-args` the command of the linker.
+      - name: Build each program by a command of its own, in a new folder
+        if: runner.os == 'macOS'
+        run: |
+          mkdir target "$RUNNER_TEMP/kexat"
+          /usr/bin/cc --version
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo rustc --package kexatd --bin kexatd --release --locked -vv -- --print link-args 2>&1 | tee "$RUNNER_TEMP/build.txt"
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --package kexat --bin kexat --release --locked --target-dir "$RUNNER_TEMP/kexat"
+      - name: Compare the build of SQLCipher with its record
+        if: runner.os == 'macOS'
+        run: python3 -I "$RUNNER_TEMP/scripts/check_sqlcipher_build.py" "$RUNNER_TEMP/build.txt" "$RUNNER_TEMP/cargo-home" "$(rustc --print sysroot)"
+      # `kexatd` reads the compile options of its SQLCipher whenever it opens the vault, and refuses one that is missing or forbidden (ADR 0013, amendment of 2026-12-24, item 5). The vault is empty, and the last line fails when no `kexatd` runs.
+      - name: Make a vault with the two release programs
+        if: runner.os == 'macOS'
+        run: |
+          cp target/release/kexatd "$RUNNER_TEMP/kexat/release/"
+          mkdir "$RUNNER_TEMP/home"
+          env -i HOME="$RUNNER_TEMP/home" "$RUNNER_TEMP/kexat/release/kexat" setup
+          pkill -x kexatd
+      # The tests read programs with the tools of macOS here; the job script-tests runs them on Linux.
+      - name: Test the check of the built programs on macOS
+        if: runner.os == 'macOS'
+        run: python3 -I -B -m unittest discover -s .github/scripts -p test_check_programs.py
+      # Both steps build in the folder `target` again, which holds SQLCipher already. The wrong programs come first, so that the right ones replace them.
+      - name: Show that wrong programs are refused
+        if: runner.os == 'macOS'
+        run: python3 -I .github/scripts/try_wrong_programs.py bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+      - name: Refuse a program that holds SQLCipher or test code it may not hold
+        if: runner.os == 'macOS'
+        run: python3 -I "$RUNNER_TEMP/scripts/check_programs.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
 
   # The check of the two seals of 0.1 with libsodium, a second library (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). It downloads one Ubuntu package, compares its size and SHA-256 before any byte of it is used, unpacks it into a temporary folder and installs nothing. The archive drops a version when a newer one replaces it; the snapshot service keeps it. A new version is a new pin: the values come from the signed index of the archive, and they change here and in that ADR. The script knows the hash of the library file and runs as the base commit has it, so its pull request comes first, and this one right after it: between the two, the check is red everywhere.
   seal-check:
@@ -779,7 +903,7 @@ jobs:
   required:
     name: required
     if: always()
-    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust, seal-check]
+    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust, programs, seal-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -788,4 +912,4 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 9 and all(. == "success")' <<< "$RESULTS"
+          jq -e 'length == 10 and all(. == "success")' <<< "$RESULTS"

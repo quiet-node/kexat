@@ -1,0 +1,128 @@
+"""Tests of check_deps.py. Each case is a small workspace that Cargo reads; none is compiled."""
+
+import contextlib
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import check_deps  # noqa: E402
+
+SCRIPT = Path(check_deps.__file__)
+PLAN = SCRIPT.parents[2] / "docs/architecture/IMPLEMENTATION_PLAN.md"
+SYS, STORE, CORE, CLI = "kexat/crates/kexat-sys/", "kexat/crates/kexat-store/", "kexat/crates/kexatd/", "kexat/crates/kexat/"
+PACKAGE = '[package]\nname = "{}"\nversion = "0.1.0"\nedition = "2024"\n{}'
+NEEDS_SYS = 'kexat-sys = { path = "../kexat-sys" }\n'
+# A workspace in the shape of the real one, which the check accepts. The folders beside it stand in for the packages from outside.
+GOOD = {
+    "kexat/Cargo.toml": '[workspace]\nresolver = "3"\nmembers = ["crates/*"]\n',
+    SYS + "Cargo.toml": PACKAGE.format("kexat-sys", '[features]\nsqlite = ["dep:rusqlite"]\nsqlite-start-seam = ["sqlite"]\nsqlite-test-allocator = ["sqlite"]\n[dependencies]\nrusqlite = { path = "../../../rusqlite", optional = true }\n'),
+    SYS + "src/lib.rs": "// sqlite3_initialize()\n",
+    STORE + "Cargo.toml": PACKAGE.format("kexat-store", '[dependencies]\nkexat-sys = { path = "../kexat-sys", features = ["sqlite"] }\nrusqlite = { path = "../../../rusqlite" }\n[dev-dependencies]\nkexat-sys = { path = "../kexat-sys", features = ["sqlite-start-seam", "sqlite-test-allocator"] }\n'),
+    STORE + "src/lib.rs": "// Connection::open_with_flags() and Connection::open_in_memory()\n",
+    STORE + "src/lib/tests.rs": "// Connection::open()\n",
+    STORE + "tests/one.rs": "// Connection::open()\n",
+    CORE + "Cargo.toml": PACKAGE.format("kexatd", f'[dependencies]\n{NEEDS_SYS}kexat-store = {{ path = "../kexat-store" }}\n'),
+    CORE + "src/main.rs": "fn main() {}\n",
+    CLI + "Cargo.toml": PACKAGE.format("kexat", f"[dependencies]\n{NEEDS_SYS}"),
+    CLI + "src/main.rs": "fn main() {}\n",
+    "rusqlite/Cargo.toml": PACKAGE.format("rusqlite", '[features]\nsession = []\n[dependencies]\nlibsqlite3-sys = { path = "../libsqlite3-sys" }\n'),
+    "rusqlite/src/lib.rs": "",
+    "libsqlite3-sys/Cargo.toml": PACKAGE.format("libsqlite3-sys", ""),
+    "libsqlite3-sys/src/lib.rs": "// sqlite3_shutdown()\n",
+}
+
+
+@mock.patch.object(check_deps, "SHUTDOWN_PLACES", {"libsqlite3-sys-0.1.0/src/lib.rs": 1})
+@mock.patch.object(check_deps, "CALL_PLACES", {"kexat-store/src/lib.rs": 2, "kexat-sys/src/lib.rs": 1})
+class Workspaces(unittest.TestCase):
+    def found(self, added=(), replaced=()):
+        """Return what the check says about the good workspace with a text added at the end of some files, which may be new, and some texts replaced."""
+        files = dict(GOOD)
+        for name, text in dict(added).items():
+            files[name] = files.get(name, "") + text
+        for name, (old, new) in dict(replaced).items():
+            self.assertEqual(files[name].count(old), 1)
+            files[name] = files[name].replace(old, new)
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in files.items():
+                Path(folder, name).parent.mkdir(parents=True, exist_ok=True)
+                Path(folder, name).write_text(text)
+            with contextlib.chdir(Path(folder, "kexat")):
+                subprocess.run(["cargo", "generate-lockfile", "--offline"], check=True, capture_output=True, timeout=60)
+                return check_deps.check(["cargo"])
+
+    def test_the_good_workspace_passes(self):
+        """Its tests turn the features for tests on and open connections; its programs do neither. The workspace as a whole would give `kexat` the feature `sqlite`."""
+        self.assertEqual(self.found(), [])
+
+    def test_sqlcipher_in_the_command_line_program_is_refused(self):
+        found = self.found(replaced={CLI + "Cargo.toml": (NEEDS_SYS, NEEDS_SYS.replace(" }", ', features = ["sqlite"] }'))})
+        self.assertEqual(found, ["kexat: it links libsqlite3-sys, a part of SQLCipher", "kexat: it links rusqlite, a part of SQLCipher", "kexat: it turns on the feature sqlite of kexat-sys", "kexat: kexat-sys brings in rusqlite, which its row does not name"])
+
+    def test_a_feature_for_tests_or_session_is_refused_in_the_core_too(self):
+        for feature in ("sqlite-start-seam", "sqlite-test-allocator"):
+            with self.subTest(feature=feature):
+                found = self.found(replaced={CORE + "Cargo.toml": (NEEDS_SYS, NEEDS_SYS.replace(" }", f', features = ["{feature}"] }}'))})
+                self.assertEqual(found, [f"kexatd: it turns on the feature {feature} of kexat-sys"])
+        found = self.found(replaced={STORE + "Cargo.toml": ('"../../../rusqlite" }', '"../../../rusqlite", features = ["session"] }')})
+        self.assertEqual(found, ["kexatd: it turns on the feature session of rusqlite"])
+
+    def test_a_crate_outside_the_row_is_refused(self):
+        """Also when a build script needs it."""
+        for table in ("", "[build-dependencies]\n"):
+            with self.subTest(table=table):
+                found = self.found({CLI + "Cargo.toml": table + 'kexat-log = { path = "../kexat-log" }\n', "kexat/crates/kexat-log/Cargo.toml": PACKAGE.format("kexat-log", ""), "kexat/crates/kexat-log/src/lib.rs": ""})
+                self.assertEqual(found, ["kexat: it links kexat-log, which its row does not name"])
+        found = self.found({CORE + "Cargo.toml": 'tls = { path = "../../../tls" }\n', "tls/Cargo.toml": PACKAGE.format("tls", ""), "tls/src/lib.rs": ""})
+        self.assertEqual(found, ["kexatd: kexatd brings in tls, which its row does not name"])
+
+    def test_a_program_without_a_row_is_refused(self):
+        found = self.found({"kexat/crates/kexat-new/Cargo.toml": PACKAGE.format("kexat-new", ""), "kexat/crates/kexat-new/src/main.rs": "fn main() {}\n", CLI + "src/bin/second.rs": "fn main() {}\n"})
+        self.assertEqual(found, ["kexat-new, a program of the package kexat-new: section 3.6 has no row for it", "second, a program of the package kexat: section 3.6 has no row for it"])
+
+    def test_a_call_that_shuts_sqlite_down_is_refused(self):
+        """The two wrong builds of ADR 0013: a call in the code of Kexat and one in a crate, with each of the two names."""
+        said = ": a function that shuts SQLite down stands there more often than check_deps.py records"
+        self.assertIn(f"kexatd/src/main.rs{said} (1, not 0)", self.found({CORE + "src/main.rs": "fn stop() { unsafe { rusqlite::ffi::sqlite3_shutdown(); } }\n"}))
+        self.assertEqual(self.found({"rusqlite/src/lib.rs": "pub fn stop() { unsafe { sqlcipher_extra_shutdown() } }\n"}), [f"rusqlite-0.1.0/src/lib.rs{said} (1, not 0)"])
+        self.assertEqual(self.found({"libsqlite3-sys/src/lib.rs": "pub fn stop() { unsafe { sqlite3_shutdown() } }\n"}), [f"libsqlite3-sys-0.1.0/src/lib.rs{said} (2, not 1)"])
+
+    def test_another_call_of_sqlite_is_refused(self):
+        for file, count in ((CORE + "src/main.rs", "(1, not 0)"), (STORE + "src/lib.rs", "(3, not 2)")):
+            for call in ("Connection::open(path)", "Connection ::\n    open_in_memory()", "use rusqlite::Connection as Other;", "reset_auto_extension()", "ffi::sqlite3_mutex_alloc(0)"):
+                with self.subTest(file=file, call=call):
+                    self.assertEqual(self.found({file: call}), [f"{file.removeprefix('kexat/crates/')}: a call of SQLite stands there more often than check_deps.py records {count}"])
+
+    def test_a_check_that_cannot_decide_stops(self):
+        cases = (
+            ({"libsqlite3-sys/src/lib.rs": ("sqlite3_shutdown", "")}, "finds no recorded place"),
+            ({CORE + "Cargo.toml": ('name = "kexatd"', 'name = "kexat-other"')}, "no program kexatd"),
+        )
+        for replaced, message in cases:
+            with self.subTest(message=message), self.assertRaisesRegex(check_deps.CheckError, message):
+                self.found(replaced=replaced)
+        for words in ([], ["cargo"], ["no-such-program"], ["true"]):
+            with self.subTest(words=words), tempfile.TemporaryDirectory() as folder:
+                self.assertEqual(subprocess.run([sys.executable, "-I", SCRIPT, *words], cwd=folder, capture_output=True, timeout=60).returncode, 2)
+
+
+class Rows(unittest.TestCase):
+    def test_the_rows_are_those_of_the_plan(self):
+        section = PLAN.read_text(encoding="utf-8").split("**What each program links.**")[1].split("\n\n")[1]
+        rows = {cells[1].strip(" `"): cells for cells in (line.split("|") for line in section.splitlines()[2:])}
+        for program, (crates, outside) in check_deps.ROWS.items():
+            with self.subTest(program=program):
+                self.assertEqual(set(re.findall(r"`([^`]+)`", rows[program][2])), crates)
+                if program == "kexat":
+                    self.assertEqual(set(re.findall(r"`([^`]+)`", rows[program][3])), outside)
+        self.assertLessEqual({"libc", "rusqlite", "zeroize"}, check_deps.ROWS["kexatd"][1])
+
+
+if __name__ == "__main__":
+    unittest.main()

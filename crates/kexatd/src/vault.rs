@@ -162,11 +162,11 @@ mod tests {
         folder.join(VAULT_FOLDER)
     }
 
+    /// What a setup gives: its outcome and the state after it.
+    type Answer = (Result<(), SetupError>, VaultState);
+
     /// What a new start with these jobs answers: the state at the start, then that of each setup.
-    fn answers(
-        folder: &Path,
-        setups: usize,
-    ) -> (VaultState, Vec<(Result<(), SetupError>, VaultState)>) {
+    fn answers(folder: &Path, setups: usize) -> (VaultState, Vec<Answer>) {
         let (jobs, inbox) = sync_channel(8);
         let (state, found) = sync_channel(1);
         let (outcome, outcomes) = sync_channel(8);
