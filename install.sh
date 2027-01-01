@@ -54,7 +54,7 @@ place_programs() {
   done
 }
 
-# Adds $bin to the PATH line of the settings file of zsh, once. Fails if it cannot write that file.
+# Appends to the settings file of zsh, once, the line that adds $bin to PATH. Fails if it cannot write that file.
 add_to_path() {
   zshrc=${ZDOTDIR:-$HOME}/.zshrc
   # Written as it is: the shell that reads the file fills in the variables.
