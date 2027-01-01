@@ -5,7 +5,6 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::Arc;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::thread;
-use std::time::Duration;
 
 use kexat_ipc::frame::{FrameError, write_refusal};
 use kexat_ipc::message::{read_hello, read_setup, write_hello_reply, write_setup_reply};
@@ -136,6 +135,7 @@ fn ask<T>(jobs: &SyncSender<Job>, job: fn(SyncSender<T>) -> Job) -> Result<T, Fr
 mod tests {
     use std::io::Write;
     use std::sync::mpsc::Receiver;
+    use std::time::Duration;
 
     use kexat_ipc::message::{
         ReplyError, SetupError, VaultState, read_hello_reply, read_setup_reply, write_hello,
