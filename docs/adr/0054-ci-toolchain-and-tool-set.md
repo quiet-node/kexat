@@ -1055,7 +1055,7 @@ The amendment of 2026-12-24 admits the C compiler of the image as the linker of 
 
 The labels `macos-15` and `xcode-27` now serve the job `rust` as well, so that the tests of both programs run on macOS 15, 26 and 27.
 
-**Security implications.** `nm`, `otool` and `readelf` only read files, and `xcrun` is only asked for a version. A tool that fails or prints nothing usable makes the job red. No security claim is added.
+**Security implications.** `nm`, `otool` and `readelf` only read files, and `xcrun` is only asked for the version and the folder of the SDK. A tool that fails or prints nothing usable makes the job red. No security claim is added.
 
 **Revisit conditions.** An image without one of these programs, or a build of a third program.
 
@@ -1090,6 +1090,6 @@ The labels `macos-15` and `xcode-27` now serve the job `rust` as well, so that t
 - VERIFIED 2027-01-01: the indexes of `noble-updates` and `noble-security` for `universe` on amd64 name no newer version.
 - VERIFIED 2027-01-01: the library needs `libcrypto.so.3` of OpenSSL (`readelf -d`). The file `copyright` puts most files into the public domain and `src/crypto.h`, `src/crypto.c` and `src/crypto_impl.c` under BSD-3-Clause.
 - VERIFIED 2027-01-01: OSV lists CVE-2019-8457 and CVE-2020-27207 for this version (`api.osv.dev`, `Ubuntu:24.04:LTS`).
-- VERIFIED 2027-01-01, by the one run (GitHub Actions run [53128440128](https://github.com/quiet-node/kexat/actions/runs/53128440128)): on the image `ubuntu24` 20261129.29.1 both packages had the hashes above, and the program ran with the libraries of the image. It named itself SQLCipher 4.5.6 community with OpenSSL 3.0.13. The build of Kexat on macOS 26.7.3 read its file, and it read the file of Kexat: the three rows came back, and its integrity checks found no fault. [README.md](../../Vectors/known-answers/sqlcipher/README.md) of the file holds the details.
+- VERIFIED 2027-01-01, by the one run (GitHub Actions run [53128440128](https://github.com/quiet-node/kexat/actions/runs/53128440128)): on the image `ubuntu24` 20261129.29.1 both packages had the hashes above, and the program ran with the libraries of the image. It named itself SQLCipher 4.5.6 community with OpenSSL 3.0.13. A test build of `kexat-store` on macOS 26.7.3 read its file, and it read the file that this test build wrote: the three rows came back, and its integrity checks found no fault. [README.md](../../Vectors/known-answers/sqlcipher/README.md) of the file holds the details.
 
 **Revisit conditions.** The file has to be made again, for example because the settings of ADR 0013 change.

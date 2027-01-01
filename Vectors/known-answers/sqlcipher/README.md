@@ -1,6 +1,6 @@
 # A database from another build of SQLCipher
 
-`other-build.db` is a small encrypted database that no build of Kexat made. Kexat has to read it, which shows that Kexat decrypts and checks the pages of another build of SQLCipher (ADR 0013, amendment "conditions and checks for the SQLCipher pin", item 9, as point 4 of the amendment of 2026-12-25 corrects it). The test is `crates/kexat-store/src/database/tests/known_answer.rs`. The key and the rows are made up and belong to nothing real.
+`other-build.db` is a small encrypted database that no build of Kexat made. A test build of `kexat-store` has to read it, which shows that this build decrypts and checks the pages of another build of SQLCipher (ADR 0013, amendment "conditions and checks for the SQLCipher pin", item 9, as point 4 of the amendment of 2026-12-25 corrects it). The release build of `kexatd` has never read it. The test is `crates/kexat-store/src/database/tests/known_answer.rs`. The key and the rows are made up and belong to nothing real.
 
 | | |
 |---|---|
@@ -47,10 +47,10 @@ A wrong key makes the open fail too.
 Run 53128440128 of 2027-01-01, at commit `12df07a10e3418a57ce163954be5d68d56298ff8` of pull request #731, which existed for this run only and is never merged. All three jobs passed:
 
 1. **`make`** (job 164519253756, `ubuntu-24.04`, image 20261129.29.1) made the file with `other_build.sh make` and printed it.
-2. **`core`** (job 164519317728, macOS 26.7.3, build 25G342) ran the four tests of `known_answer.rs` on that file, with CommonCrypto. Then Kexat wrote a database with the same key, table and rows. Its SHA-256 is `bc4b096d525718d2a131660f9975dd5579735db9ac949e3743c31a3dc82cd9d9`.
-3. **`read`** (job 164519498303, `ubuntu-24.04`) read the database of Kexat with `other_build.sh read`: the three rows, and no page with a wrong authentication code.
+2. **`core`** (job 164519317728, macOS 26.7.3, build 25G342) ran the four tests of `known_answer.rs` on that file, with CommonCrypto. This was a test build of `kexat-store`, which then wrote a database with the same key, table and rows. Its SHA-256 is `bc4b096d525718d2a131660f9975dd5579735db9ac949e3743c31a3dc82cd9d9`.
+3. **`read`** (job 164519498303, `ubuntu-24.04`) read that database with `other_build.sh read`: the three rows, and no page with a wrong authentication code.
 
-The four tests run in CI with all others. The way from Kexat to the other build was tried in this run only, and the database that Kexat wrote is not stored.
+The four tests run in CI with all others. The second direction was tried in this run only, and its database is not stored.
 
 ## Make it again
 
