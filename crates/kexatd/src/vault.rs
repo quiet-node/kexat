@@ -3,6 +3,7 @@
 use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender};
 
 use kexat_ipc::message::{
@@ -21,8 +22,13 @@ const OTHER: Fault = Fault::new(12, 0).unwrap();
 /// The answer to a save: the 16 bytes of the new item id, or the code for the reply.
 pub(crate) type Saved = Result<[u8; 16], CreateError>;
 
-/// The answer to a request for the list: a part of it, or the code for the reply.
-pub(crate) type Listed = Result<ListPart, ListError>;
+/// Marks one open of a vault. Each open makes its own, and [`Arc::ptr_eq`] tells two of them apart for as
+/// long as somebody holds the older one.
+pub(crate) type Opening = Arc<()>;
+
+/// The answer to a request for the list: a part of it with the open that it is from, or the code for the
+/// reply.
+pub(crate) type Listed = Result<(ListPart, Opening), ListError>;
 
 /// The step that saves a name, a username and a password: [`OpenVault::add_login`], or a test in front of
 /// it that sees what it gets.
@@ -47,8 +53,8 @@ pub(crate) enum Job {
 /// What this process knows of the vault.
 struct Vault {
     state: VaultState,
-    /// The open vault and where it is, which is there exactly in the state unlocked.
-    open: Option<(OpenVault, Place)>,
+    /// The open vault, where it is, and the mark of this open. It is there exactly in the state unlocked.
+    open: Option<(OpenVault, Place, Opening)>,
 }
 
 /// What the names of a vault lead to: its folder, its key file and its database.
@@ -68,7 +74,7 @@ impl Vault {
         // does not go into a file that nobody finds again.
         let place = place_of(folder);
         let opened = kexat_store::open(folder)
-            .and_then(|vault| Ok((vault, place.ok_or(StoreError::Storage)?)));
+            .and_then(|vault| Ok((vault, place.ok_or(StoreError::Storage)?, Opening::default())));
         match opened {
             Ok(open) => Self {
                 state: VaultState::Unlocked,
@@ -144,7 +150,7 @@ impl Vault {
         password: &SecretBuf,
         add: AddLogin,
     ) -> Saved {
-        let Some((vault, place)) = &mut self.open else {
+        let Some((vault, place, _)) = &mut self.open else {
             return Err(CreateError::VaultLocked);
         };
         let (Some(name), Some(username), Some(password)) = (
@@ -168,8 +174,9 @@ impl Vault {
     }
 
     /// The part of the list of the open vault in `folder` after the login with the item id `after`, or the
-    /// first one. The read stands between two looks ([`in_place`]), so nobody gets the list of a vault
-    /// that is no longer there.
+    /// first one. The read stands between two looks ([`in_place`]), so nobody gets a part of
+    /// a vault that is no longer there. The mark beside the part lets the caller see that two parts are from
+    /// the same open.
     ///
     /// # Errors
     ///
@@ -180,7 +187,7 @@ impl Vault {
     /// - [`ListError::StorageError`] when a read failed or the vault is not in its place. The vault is
     ///   opened again, which shows its state.
     fn list(&mut self, folder: &Path, after: Option<[u8; 16]>) -> Listed {
-        let Some((vault, place)) = &self.open else {
+        let Some((vault, place, opening)) = &self.open else {
             return Err(ListError::VaultLocked);
         };
         match in_place(folder, place, || vault.list_logins(after, MOST_LISTED)) {
@@ -191,7 +198,7 @@ impl Vault {
                     username: entry.username,
                 };
                 let logins = entries.into_iter().map(listed).collect();
-                Ok(ListPart { logins, more })
+                Ok((ListPart { logins, more }, Opening::clone(opening)))
             }
             Err(error) => {
                 self.close_after(folder, error);
@@ -679,7 +686,7 @@ pub(crate) mod tests {
         vault: &mut Vault,
         folder: &Path,
     ) -> (Result<Vec<(String, String)>, ListError>, VaultState) {
-        let answer = vault.list(folder, None).map(|part| {
+        let answer = vault.list(folder, None).map(|(part, _)| {
             assert!(!part.more);
             let texts = part
                 .logins

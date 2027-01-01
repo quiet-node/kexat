@@ -28,51 +28,49 @@ pub(crate) fn visible(text: &str) -> String {
 /// Whether a terminal obeys this sign, shows nothing for it, or shows it as an empty place. The plain space is
 /// the one exception.
 ///
-/// The standard library knows the controls and the spaces. The list holds what it has no question for: the
-/// format signs of Unicode 17, the directions among them (`Cf`), the rest of its property
-/// `Default_Ignorable_Code_Point`, and the signs for private use, which mean something else in each font. No
-/// property names the others. They are the places without a shape, such as the empty braille pattern and the
-/// empty note head, the signs that only join or choose the shape of signs of rare scripts, and the end of
-/// plane 0. A mark such as an accent is not hidden: many languages cannot be written without them.
+/// The standard library knows the controls and the spaces. For the other signs of plane 0 there is a list:
+/// the format signs of Unicode 17, the directions among them (`Cf`), the rest of its property
+/// `Default_Ignorable_Code_Point`, the signs for private use, which mean something else in each font, and
+/// those without a shape that no property names, such as the empty braille pattern. A mark such as an accent
+/// is not hidden, and neither is a sign that joins two letters in Khmer or Burmese: many languages cannot be
+/// written without them.
+///
+/// Outside plane 0 it is the other way round, because there many old scripts and notations have joiners and
+/// empty places of their own: only the emoji and the Chinese characters are not hidden.
 fn is_hidden(sign: char) -> bool {
+    let listed = matches!(
+        sign,
+        '\u{ad}'
+            | '\u{34f}'
+            | '\u{600}'..='\u{605}'
+            | '\u{61c}'
+            | '\u{6dd}'
+            | '\u{70f}'
+            | '\u{890}'..='\u{891}'
+            | '\u{8e2}'
+            | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}'
+            | '\u{180b}'..='\u{180f}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{2800}'
+            | '\u{2d7f}'
+            | '\u{3164}'
+            | '\u{e000}'..='\u{f8ff}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}'
+            | '\u{ffa0}'
+            | '\u{fff0}'..='\u{fffc}'
+            | '\u{fffe}'..='\u{ffff}'
+    );
+    let shown_outside_plane_0 = matches!(
+        sign,
+        '\u{1f000}'..='\u{1faff}' | '\u{20000}'..='\u{2fffd}' | '\u{30000}'..='\u{3fffd}'
+    );
     sign != ' ' && (sign.is_control() || sign.is_whitespace())
-        || matches!(
-            sign,
-            '\u{ad}'
-                | '\u{34f}'
-                | '\u{600}'..='\u{605}'
-                | '\u{61c}'
-                | '\u{6dd}'
-                | '\u{70f}'
-                | '\u{890}'..='\u{891}'
-                | '\u{8e2}'
-                | '\u{115f}'..='\u{1160}'
-                | '\u{17b4}'..='\u{17b5}'
-                | '\u{180b}'..='\u{180f}'
-                | '\u{200b}'..='\u{200f}'
-                | '\u{202a}'..='\u{202e}'
-                | '\u{2060}'..='\u{206f}'
-                | '\u{2800}'
-                | '\u{2d7f}'
-                | '\u{3164}'
-                | '\u{e000}'..='\u{f8ff}'
-                | '\u{fe00}'..='\u{fe0f}'
-                | '\u{feff}'
-                | '\u{ffa0}'
-                | '\u{fff0}'..='\u{fffc}'
-                | '\u{fffe}'..='\u{ffff}'
-                | '\u{1107f}'
-                | '\u{110bd}'
-                | '\u{110cd}'
-                | '\u{13430}'..='\u{13442}'
-                | '\u{16fe4}'
-                | '\u{1bc9d}'
-                | '\u{1bca0}'..='\u{1bca3}'
-                | '\u{1d159}'
-                | '\u{1d173}'..='\u{1d17a}'
-                | '\u{e0000}'..='\u{e0fff}'
-                | '\u{f0000}'..='\u{10ffff}'
-        )
+        || listed
+        || (sign > '\u{ffff}' && !shown_outside_plane_0)
 }
 
 #[cfg(test)]
@@ -94,7 +92,9 @@ mod tests {
             "\u{301}e",
             "हिन्दी ไทยนี้",
             "עברית العربية",
-            "🔑",
+            "🔑 👍🏽 𠮷",
+            // Words in Khmer and Burmese with the sign that joins two letters.
+            "ខ្មែរ မန္တလေး",
         ] {
             assert_eq!(visible(text), text);
         }
@@ -153,8 +153,9 @@ mod tests {
         }
     }
 
-    /// The first and the last sign of each range of the list, the controls and the spaces. The signs just
-    /// before and just after each range stay, unless they are hidden for another reason.
+    /// The first and the last sign of each range of the list, the controls and the spaces, and signs without a
+    /// shape from many places outside plane 0. The signs just before and just after each range stay, unless
+    /// they are hidden for another reason.
     #[test]
     fn each_kind_of_hidden_sign_is_found_and_its_neighbours_are_not() {
         let controls = ('\0'..='\u{1f}').chain('\u{7f}'..='\u{a0}');
@@ -163,9 +164,10 @@ mod tests {
             "\u{ad}\u{34f}\u{600}\u{605}\u{61c}\u{6dd}\u{70f}\u{890}\u{891}\u{8e2}\u{115f}\
              \u{1160}\u{17b4}\u{17b5}\u{180b}\u{180f}\u{200b}\u{200f}\u{202a}\u{202e}\u{2060}\
              \u{206f}\u{2800}\u{2d7f}\u{3164}\u{e000}\u{f8ff}\u{fe00}\u{fe0f}\u{feff}\u{ffa0}\
-             \u{fff0}\u{fffc}\u{fffe}\u{ffff}\u{1107f}\u{110bd}\u{110cd}\u{13430}\u{13442}\
-             \u{16fe4}\u{1bc9d}\u{1bca0}\u{1bca3}\u{1d159}\u{1d173}\u{1d17a}\u{e0000}\u{e0fff}\
-             \u{f0000}\u{10ffff}"
+             \u{fff0}\u{fffc}\u{fffe}\u{ffff}\u{10000}\u{10a3f}\u{1107f}\u{110bd}\u{113d0}\
+             \u{1193e}\u{11a47}\u{11a99}\u{11f42}\u{13441}\u{16fe4}\u{1bc9d}\u{1bca0}\u{1d159}\
+             \u{1d173}\u{1da9b}\u{1daa1}\u{1efff}\u{1fb00}\u{1ffff}\u{2fffe}\u{2ffff}\u{3fffe}\
+             \u{40000}\u{e0001}\u{e01ef}\u{f0000}\u{10ffff}"
                 .chars();
         for sign in controls.chain(spaces).chain(listed) {
             assert!(is_hidden(sign), "{sign:?}");
@@ -174,10 +176,9 @@ mod tests {
             "\u{a1}\u{ac}\u{ae}\u{34e}\u{350}\u{5ff}\u{606}\u{61b}\u{61d}\u{6dc}\u{6de}\u{70e}\
              \u{710}\u{88f}\u{892}\u{8e1}\u{8e3}\u{115e}\u{1161}\u{167f}\u{1681}\u{17b3}\u{17b6}\
              \u{180a}\u{1810}\u{1fff}\u{2010}\u{2027}\u{2030}\u{205e}\u{2070}\u{27ff}\u{2801}\
-             \u{2d7e}\u{2d80}\u{2fff}\u{3001}\u{3163}\u{3165}\u{f900}\u{fdff}\u{fe10}\u{fefe}\
-             \u{ff00}\u{ff9f}\u{ffa1}\u{ffef}\u{fffd}\u{10000}\u{1107e}\u{11080}\u{110bc}\
-             \u{110be}\u{110cc}\u{110ce}\u{1342f}\u{13443}\u{16fe3}\u{16fe5}\u{1bc9c}\u{1bc9e}\
-             \u{1bc9f}\u{1bca4}\u{1d158}\u{1d15a}\u{1d172}\u{1d17b}\u{dffff}\u{e1000}\u{effff}"
+             \u{2d7e}\u{2d80}\u{2fff}\u{3001}\u{3163}\u{3165}\u{d7ff}\u{f900}\u{fdff}\u{fe10}\
+             \u{fefe}\u{ff00}\u{ff9f}\u{ffa1}\u{ffef}\u{fffd}\u{1f000}\u{1faff}\u{20000}\u{2fffd}\
+             \u{30000}\u{3fffd}"
                 .chars();
         for sign in (' '..='~').chain(neighbours) {
             assert!(!is_hidden(sign), "{sign:?}");

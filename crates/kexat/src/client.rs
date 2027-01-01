@@ -418,10 +418,15 @@ mod tests {
         let first = || vec![(None, open, Ok(part(1..3, true)))];
         assert_eq!(list_from(vec![], closed), Err(Problem::NoList));
         assert_eq!(list_from(first(), closed), Err(Problem::NoList));
-        // The second part starts with the last login of the first one, so this list would never end.
+        // The second part starts with the last login of the first one. Who takes it gets a good end after it.
         let again = move |theirs: &mut UnixStream| {
-            let part = part(2..4, true);
-            write_list_reply(theirs, 3, open, Ok(&part)).unwrap();
+            let (part, last) = (part(2..4, true), part(4..5, false));
+            let mut password = [0; LONGEST_PASSWORD];
+            for (op_id, part) in [(3, part), (4, last)] {
+                if read_request(theirs, op_id, &mut password).is_ok() {
+                    write_list_reply(theirs, op_id, open, Ok(&part)).unwrap();
+                }
+            }
         };
         assert_eq!(list_from(first(), again), Err(Problem::NoList));
     }

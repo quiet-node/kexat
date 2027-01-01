@@ -75,7 +75,8 @@ pub(crate) enum Problem {
     LoginExists,
     /// The login was sent to `kexatd`, and the answer was lost or is `storage_error`.
     SaveUnknown,
-    /// A part of the list did not come, or not as one that `kexatd` may send.
+    /// The list did not come whole: a part is missing or is not one that `kexatd` may send, the answer is
+    /// `storage_error`, or the list has too many parts.
     NoList,
     /// The list is there, and the output of this program did not take all of it.
     NotShown,
