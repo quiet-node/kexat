@@ -49,18 +49,28 @@ PACKAGE_KEYS = {"name", "version", "edition", "rust-version", "publish", "licens
 WAITING_TIME = {"registry": {"global-min-publish-age": "21 days"}}
 PROFILES = ("minimal", "default", "complete")
 PLAIN_NAME = re.compile(r"[a-z0-9_-]+")
-# The versions and checksums that ADR 0013 records in item 1 of its amendment on the SQLCipher pin.
+# The versions and checksums that ADR 0013 records in item 1 of its amendment on the SQLCipher pin, and the full version of `sqlcipher-src` as the record of its files has it, because a lock file holds that one.
 SQLCIPHER = {
     "rusqlite": ("0.44.0", "18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9"),
     "libsqlite3-sys": ("0.41.0", "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"),
-    "sqlcipher-src": ("421.0.0", "dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899"),
+    "sqlcipher-src": ("421.0.0+sqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2", "dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899"),
 }
-# The packages from outside that a manifest may name, by the folder of the manifest and the table of dependencies. The rows of the crates are the rows of ADR 0045 that are accepted (amendment of 2026-12-27, item 1; amendment of 2026-12-30 on admission in groups, items 5 and 8; for `libc` also the amendment of 2026-12-30 on the calls of the secret buffer). The row of the fuzz package has the one crate that its targets call (ADR 0054, "4. Fuzzing"). A folder that is not here names no package from outside.
+# The packages from outside that a manifest may name, by the folder of the manifest and the table of dependencies. The rows of the crates are the rows of ADR 0045 that are accepted (amendment of 2026-12-27, item 1; amendment of 2026-12-30 on admission in groups, items 5 and 8; for `libc` also the amendment of 2026-12-30 on the calls of the secret buffer). `kexat-store` has the one package that its row in IMPLEMENTATION_PLAN section 3.2 names, admitted by ADR 0044, and `kexat-sys` names it too, for the one checked call that starts SQLite (ADR 0013, amendment "a failed first start of SQLCipher is final", point 4). The row of the fuzz package has the one crate that its targets call (ADR 0054, "4. Fuzzing"). A folder that is not here names no package from outside.
 MAY_NAME = {
     "crates/kexat-crypto": {"dependencies": {"chacha20poly1305", "cipher", "getrandom", "hkdf", "hmac", "poly1305", "sha2", "subtle", "zeroize"}},
-    "crates/kexat-sys": {"dependencies": {"libc", "zeroize"}},
+    "crates/kexat-store": {"dependencies": {"rusqlite"}},
+    "crates/kexat-sys": {"dependencies": {"libc", "rusqlite", "zeroize"}},
     "fuzz": {"dependencies": {"libfuzzer-sys"}},
 }
+# The features of `kexat-sys` that a manifest may turn on, by its folder and the table of dependencies; None stands for every one. What is not here turns on none (ADR 0013, amendment "a failed first start of SQLCipher is final", points 4 and 5).
+SYS_FEATURES = {
+    ("crates/kexat-store", "dependencies"): {"sqlite"},
+    ("crates/kexat-store", "build-dependencies"): {"sqlite"},
+    ("crates/kexat-store", "dev-dependencies"): None,
+    ("crates/kexat-core", "dev-dependencies"): {"sqlite-start-seam"},
+}
+# The one thing that each feature of `kexat-sys` turns on, so that `sqlite` brings no test code and neither test feature brings the other (the same amendment, point 5).
+SYS_ITEMS = {"sqlite": "dep:rusqlite", "sqlite-start-seam": "sqlite", "sqlite-test-allocator": "sqlite"}
 OWN_NAME = re.compile(r"kexatd?|kexat-[a-z0-9-]+")
 TREE_LINE = re.compile(r"([A-Za-z0-9_-]+) v([0-9][0-9A-Za-z.+-]*)(?: \(.*\))* \[([A-Za-z0-9_.+,-]*)\](?: \(\*\))?")
 
@@ -192,6 +202,43 @@ def folders_named(manifest, name):
             yield part(value, "path", str, name)
 
 
+def package_named(key, value, shared, name):
+    """Return the name of the package that a dependency takes: its key, or the key `package` beside it or, for a dependency that the workspace describes, there."""
+    if isinstance(value, dict) and value.get("workspace") is True:
+        value = shared.get(key)
+    return part(value, "package", str, name) or key if isinstance(value, dict) else key
+
+
+def check_sqlcipher(root, name):
+    """Yield a line for each way in which a manifest brings in the SQLCipher of `kexat-sys` outside `kexat-store`, or a test feature of `kexat-sys` into a release (ADR 0013, amendment "a failed first start of SQLCipher is final", points 4 and 5). `kexat-sys` holds `rusqlite` as an optional dependency, has no default feature, and each feature that SYS_ITEMS names turns on exactly what stands there. Only `kexat-store` and the tests of `kexat-core` turn on a feature of `kexat-sys`, as SYS_FEATURES says, and no feature of a package passes one on. The resolver of the workspace has to keep the features of tests out of a normal build. This check does not see one thing: a package that depends on `kexat-store` holds SQLCipher too, and is not refused. That needs the dependency graph of each program and comes with the programs."""
+    manifest, folder = toml(root, name), os.path.dirname(name)
+    top = "fuzz/Cargo.toml" if folder == "fuzz" else "Cargo.toml"
+    shared = part(part(toml(root, top), "workspace", dict, top), "dependencies", dict, top)
+    features, keys = part(manifest, "features", dict, name), set()
+    if folder == "crates/kexat-sys" and part(features, "default", list, name):
+        yield f"{name}: it may have no default feature"
+    for feature, item in SYS_ITEMS.items():
+        if folder == "crates/kexat-sys" and feature in features and part(features, feature, list, name) != [item]:
+            yield f"{name}: its feature {feature} must turn on {item} and nothing else"
+    for kind, key, value in (*dependencies(manifest, name), *(("workspace.dependencies", *entry) for entry in shared.items() if name == top)):
+        package, entry = package_named(key, value, shared, name), value if isinstance(value, dict) else {}
+        if folder == "crates/kexat-sys" and package == "rusqlite" and entry.get("optional") is not True:
+            yield f"{name}: rusqlite under {kind} must be optional"
+        if package == "kexat-sys":
+            keys.add(key)
+            turned_on = part(entry, "features", list, name, str)
+            allowed = SYS_FEATURES.get((folder, kind), set())
+            if allowed is not None and set(turned_on) - allowed:
+                yield f"{name}: it may turn on {' '.join(('only the feature', *allowed)) if allowed else 'no feature'} of kexat-sys under {kind}"
+    # Resolver 1, the default of a workspace without a package, gives a normal build the features that only dev-dependencies turn on. Resolver 3, the one of this repository, keeps them apart (Cargo book, "Dependency resolution").
+    if (name == "Cargo.toml" or name == top and keys) and part(manifest, "workspace", dict, name).get("resolver") != "3":
+        yield f'{name}: its workspace must state the resolver "3"'
+    for feature in features:
+        for item in part(features, feature, list, name, str):
+            if "/" in item and item.split("/")[0].removesuffix("?") in keys:
+                yield f"{name}: its feature {feature} may turn on no feature of kexat-sys"
+
+
 def check_package_names(root, name, own):
     """Yield a line for each dependency that a manifest may not name in that table. The folder of the manifest decides, so no package gets the row of another one by taking its name. The name of a package is its key, or the key `package` beside it or, for a dependency that the workspace describes, there. What the workspace describes is for its members, so there each package may stand that one of them may name."""
     manifest, folder = toml(root, name), os.path.dirname(name)
@@ -208,8 +255,7 @@ def check_package_names(root, name, own):
             if value["workspace"] is not True:
                 yield f"{name}: the key workspace of {key} under {kind} may only be true"
                 continue
-            value = shared.get(key)
-        package = part(value, "package", str, name) or key if isinstance(value, dict) else key
+        package = package_named(key, value, shared, name)
         if package not in own.keys() | allowed.get(kind, set()):
             yield f"{name}: it may not name {package} under {kind}"
 
@@ -291,7 +337,7 @@ def check(root, tracked):
     manifests = {"Cargo.toml", *(f"{folder}/Cargo.toml" for folder in own.values())}
     found = [*check_names(root, tracked, manifests)]
     for name in sorted(manifests):
-        found += [*check_manifest(root, name, own.values()), *check_package_names(root, name, own)]
+        found += [*check_manifest(root, name, own.values()), *check_package_names(root, name, own), *check_sqlcipher(root, name)]
     if toml(root, SETTINGS) != WAITING_TIME:
         found.append(f"{SETTINGS}: it holds more or less than the waiting time")
     toolchain = toml(root, TOOLCHAIN)

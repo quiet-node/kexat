@@ -3,6 +3,8 @@
 use std::io;
 use std::os::unix::net::UnixStream;
 
+use crate::private_file::own_account;
+
 /// Why the other side of a local socket is refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeerRefused {
@@ -31,7 +33,7 @@ pub enum PeerRefused {
 /// [`PeerRefused::Unknown`] when the system gives no id. Every system other than macOS gives none
 /// here, so there each peer is refused with [`io::ErrorKind::Unsupported`].
 pub fn check_peer(stream: &UnixStream) -> Result<(), PeerRefused> {
-    decide(peer_uid(stream), own_uid())
+    decide(peer_uid(stream), own_account())
 }
 
 /// Lets a peer pass only when its user id is known and equal to the own one, as in [`check_peer`].
@@ -71,18 +73,6 @@ fn peer_uid(_stream: &UnixStream) -> io::Result<u32> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
-/// Returns the effective user id of this process.
-fn own_uid() -> u32 {
-    #[expect(
-        unsafe_code,
-        reason = "the standard library has no call for the own user id"
-    )]
-    // SAFETY: the call takes nothing, changes nothing and cannot fail.
-    unsafe {
-        libc::geteuid()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,7 +105,7 @@ mod tests {
         let path = path("own");
         let file = std::fs::File::create_new(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
-        assert_eq!(own_uid(), file.metadata().unwrap().uid());
+        assert_eq!(own_account(), file.metadata().unwrap().uid());
     }
 
     #[test]
