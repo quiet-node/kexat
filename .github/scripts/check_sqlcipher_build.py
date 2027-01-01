@@ -18,6 +18,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 # -I keeps the folder of this file off the import path. Appended, so nothing in it hides a standard module.
@@ -43,14 +44,27 @@ def tool_output(*command):
 
 
 def nm(flags, file):
-    """Return what `nm` prints about a file."""
-    return tool_output("/usr/bin/nm", flags, file)
+    """Return what `nm` prints about a file.
+
+    Without `--no-llvm-bc`, `nm` reads the LLVM bitcode that the objects of Rust's standard library carry beside their machine code. The linker takes the machine code, and the `nm` of Xcode cannot read bitcode of the newer LLVM of rustc.
+    """
+    return tool_output("/usr/bin/nm", "--no-llvm-bc", flags, file)
 
 
-def sdk_version():
-    """Return the version of the macOS SDK of this machine, asked in the same way as the crate `cc` does."""
-    [version] = tool_output("/usr/bin/xcrun", "--show-sdk-version", "--sdk", "macosx")
-    return version
+def defined_in(library):
+    """Return the names that the members of a library define. `nm` passes over a member that it does not know, such as one of bitcode alone, so each member has to stand in its output."""
+    lines = nm("-jU", library)
+    read = Counter(line[:-1].removeprefix(f"{library}(").removesuffix(")") for line in lines if line.endswith(":"))
+    unread = Counter(member for member in tool_output("/usr/bin/ar", "-t", library) if not member.startswith("__.SYMDEF")) - read
+    if unread or not read:
+        raise CheckError(f"nm did not read these members of {library}: {sorted(unread)}")
+    return lines
+
+
+def sdk(question):
+    """Return the one line with which `xcrun` answers a question about the macOS SDK of this machine. The crate `cc` and rustc ask `xcrun` too."""
+    [answer] = tool_output("/usr/bin/xcrun", "--sdk", "macosx", question)
+    return answer
 
 
 def read_list(text):
@@ -71,16 +85,15 @@ def compare(top, name, actual, order=list):
     return [f"{name}: {line}" for line in difflib.unified_diff(before, after, "recorded", "this build", lineterm="", n=0)]
 
 
-def with_fixed_names(command, folders, sdk):
-    """Return the words of a command with the fixed names that the recorded lists use."""
+def with_fixed_names(command, folders, machine):
+    """Return the words of a command with the fixed names that the recorded lists use. `machine` holds the one whole word that follows the SDK of the machine, with its fixed form."""
     words = []
     for word in command:
         if "{" in word or len(word.split()) != 1:
             raise CheckError(f"the recorded lists cannot hold the word {word!r}")
         for folder, name in folders.items():
             word = re.sub(re.escape(folder) + "(?=[/:]|$)", lambda _, name=name: name, word)
-        # Only this one place may follow the SDK of the machine, and only with the version that the SDK reports.
-        words.append("-mmacosx-version-min={sdk-version}" if word == f"-mmacosx-version-min={sdk}" else CHOSEN.sub("{hash}", word))
+        words.append(machine.get(word) or CHOSEN.sub("{hash}", word))
     return words
 
 
@@ -93,9 +106,16 @@ def check_symbols(top, built, libraries):
     if not outside or not found or None in found:
         raise CheckError("nm names no outside symbols, or one without its library")
     origin = {match[1]: match[2] for match in found}
-    findings = [f"{file} defines {name}, which SQLCipher takes from outside" for file in [program, *libraries] for name in sorted(set(outside) & set(nm("-jU", file)))]
     print("Libraries that SQLCipher uses:", quoted(" ".join(sorted({origin[name] for name in outside if name in origin}))))
-    return findings + compare(top, "outside-symbols.txt", [sorted(f"{name}={origin.get(name, '-')}" for name in outside)], sorted)
+    findings = compare(top, "outside-symbols.txt", [sorted(f"{name}={origin.get(name, '-')}" for name in outside)], sorted)
+    for file in [program, *libraries]:
+        try:
+            defined = nm("-jU", file) if file == program else defined_in(file)
+        except CheckError as error:  # A finding, so that one run names every library that cannot be read.
+            findings.append(str(error))
+            continue
+        findings += [f"{file} defines {name}, which SQLCipher takes from outside" for name in sorted(set(outside) & set(defined))]
+    return findings
 
 
 def check(top, log, home, toolchain):
@@ -107,9 +127,10 @@ def check(top, log, home, toolchain):
     linked = [shlex.split(line) for line in lines if '"-nodefaultlibs"' in line]
     if len(linked) != 1:
         raise CheckError(f"the output holds {len(linked)} link commands, not one")
-    folders, sdk = {str(top / "target"): "{target}", home: "{cargo-home}", toolchain: "{toolchain}"}, sdk_version()
-    findings = compare(top, "build-commands.txt", [with_fixed_names(command, folders, sdk) for command in compiled])
-    findings += compare(top, "link-command.txt", [with_fixed_names(linked[0], folders, None)])
+    folders = {str(top / "target"): "{target}", home: "{cargo-home}", toolchain: "{toolchain}"}
+    version = {f"-mmacosx-version-min={sdk('--show-sdk-version')}": "-mmacosx-version-min={sdk-version}"}
+    findings = compare(top, "build-commands.txt", [with_fixed_names(command, folders, version) for command in compiled])
+    findings += compare(top, "link-command.txt", [with_fixed_names(linked[0], folders, {f"SDKROOT={sdk('--show-sdk-path')}": "SDKROOT={sdk}"})])
     compilers = [command for command in compiled if "-c" in command]
     path = [word.removeprefix("PATH=") for word in linked[0] if word.startswith("PATH=")]
     if len(compilers) != 1 or len(path) != 1:

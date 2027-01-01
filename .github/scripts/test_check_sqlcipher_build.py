@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_sqlcipher_build as cb  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-SDK = "26.1"
+SDK = {"--show-sdk-version": "26.1", "--show-sdk-path": "/Applications/Xcode.app/SDKs/MacOSX26.1.sdk"}
 SOURCE = b"int sqlite3_open;\n"
 
 
@@ -46,26 +46,37 @@ class Build:
             "    Finished `release` profile [optimized] target(s) in 1m 02s",
         ])
         self.symbols = dict(word.split("=") for word in cb.read_list(lists["outside-symbols.txt"])[0])
-        self.defined = ["_sqlite3_open"]
+        self.members = {"lib.rmeta": [], "one.o": ["_sqlite3_open"]}
+        self.unread = []
+        self.more = []
 
     def real(self, word):
         """Return a recorded word as a build on a machine would print it."""
-        word = word.replace("{target}", f"{self.top}/target").replace("{cargo-home}", self.home).replace("{toolchain}", self.toolchain).replace("{sdk-version}", SDK)
+        word = word.replace("{target}", f"{self.top}/target").replace("{cargo-home}", self.home).replace("{toolchain}", self.toolchain).replace("{sdk-version}", SDK["--show-sdk-version"]).replace("{sdk}", SDK["--show-sdk-path"])
         word = word.replace("rustc{hash}/", "rustcAb12Cd/").replace("{hash}detect", "16828420370690799820detect")
         return re.sub(r"\{hash\}(?=\.rcgu\.o)", "ce8cqvcfcu6z9xvmceawbum3p", word).replace("{hash}", "0123456789abcdef")
 
-    def nm(self, flags, file):
-        """Answer as `nm` does for the files of this build."""
-        if flags == "-ju":
+    def tool(self, *command):
+        """Answer as `xcrun`, `ar` and `nm` of macOS do for the files of this build."""
+        if command[0] == "/usr/bin/xcrun":
+            return [SDK[command[-1]]]
+        file = command[-1]
+        if command[0] == "/usr/bin/ar":
+            return ["__.SYMDEF", *self.members, *self.unread]
+        if file.endswith(".rlib"):
+            if "libstd-" in file and "--no-llvm-bc" not in command:
+                raise cb.CheckError(f"{file}(std.o): Not an int attribute (Producer: 'LLVM23.1.5-rust-1.100.1-stable' Reader: 'LLVM APPLE_1_2100.1.1.101_0')")
+            return [line for member, names in self.members.items() for line in (f"{member}:", *names)]
+        if "-ju" in command:
             return list(self.symbols)
-        if flags == "-jU":
-            return self.defined if file.endswith(".rlib") else ["__mh_execute_header"]
+        if "-jU" in command:
+            return ["__mh_execute_header"]
         return ["0000000100000000 (__TEXT,__text) [referenced dynamically] external __mh_execute_header",
-                *(f"                 (undefined) external {name} (from {library})" for name, library in self.symbols.items() if library != "-")]
+                *(f"(undefined) external {name} (from {library})" for name, library in self.symbols.items() if library != "-"), *self.more]
 
     def check(self, log=None, which="/usr/bin/{}"):
         """Run the check on this build and return what it found."""
-        with mock.patch.object(cb, "nm", self.nm), mock.patch.object(cb, "sdk_version", lambda: SDK), \
+        with mock.patch.object(cb, "tool_output", self.tool), \
                 mock.patch.object(cb.shutil, "which", lambda tool, path: which.format(tool)), contextlib.redirect_stdout(io.StringIO()):
             return cb.check(self.top, self.log if log is None else log, self.home, self.toolchain)
 
@@ -100,7 +111,7 @@ class CheckSqlcipherBuild(unittest.TestCase):
             ('"-DSQLCIPHER_CRYPTO_CC"', '"-DSQLCIPHER_CRYPTO_OPENSSL"', "+-DSQLCIPHER_CRYPTO_OPENSSL"),
             (f'"-c" "{source}', f'"-c" "{self.build.top}/elsewhere', "/elsewhere/sqlcipher-src"),
             (f'"-c" "{source}', f'"-c" "{self.build.home}2', "/cargo-home2/sqlcipher-src"),
-            (f"macosx-version-min={SDK}", "macosx-version-min=10.9", "+-mmacosx-version-min=10.9"),
+            (f"macosx-version-min={SDK['--show-sdk-version']}", "macosx-version-min=10.9", "+-mmacosx-version-min=10.9"),
             ('"-c" "', '"-include" "evil.h" "-c" "', "+evil.h"),
             ('running: "ar" "cq"', 'running: "ar" "cq" "/elsewhere/more.o"', "+/elsewhere/more.o"),
             ('running: "cc" "-O3"', 'running: VAR="1" "cc" "-O3"', "+VAR=1"),
@@ -122,7 +133,9 @@ class CheckSqlcipherBuild(unittest.TestCase):
             ('"-lSystem"', '"-lSystem" "-lcrypto"', "+-lcrypto"),
             ('"-framework" "Security" ', "", "-Security"),
             ("/libsha2-", "/libsha3-", "libsha3-{hash}.rlib"),
-            ("LC_ALL=C", "LC_ALL=C SDKROOT=/elsewhere", "+SDKROOT=/elsewhere"),
+            ("LC_ALL=C", "LC_ALL=C CPATH=/elsewhere", "+CPATH=/elsewhere"),
+            (SDK["--show-sdk-path"], "/elsewhere/MacOSX26.1.sdk", "+SDKROOT=/elsewhere/MacOSX26.1.sdk"),
+            ("-mmacosx-version-min=11.0.0", "-mmacosx-version-min=26.1", "+-mmacosx-version-min=26.1"),
             (":/usr/bin:/bin", ":/opt/homebrew/bin:/usr/bin:/bin", "/opt/homebrew/bin"),
         ):
             with self.subTest(new=new):
@@ -167,13 +180,30 @@ class CheckSqlcipherBuild(unittest.TestCase):
 
     def test_a_name_of_the_provider_in_the_build(self):
         """A library of the build that defines a symbol which SQLCipher takes from outside is refused."""
-        self.build.defined.append("_CCHmacInit")
+        self.build.members["one.o"].append("_CCHmacInit")
         self.assertIn("_CCHmacInit", "\n".join(self.build.check()))
+
+    def test_bitcode_in_the_standard_library(self):
+        """`nm` is told to leave bitcode alone, because the bitcode of Rust's standard library made it fail in the first run on macOS."""
+        self.assertEqual(self.build.check(), [])
+        tool = self.build.tool
+        self.build.tool = lambda *command: tool(*(word for word in command if word != "--no-llvm-bc"))
+        self.assertIn("Not an int attribute", "\n".join(self.build.check()))
+
+    def test_a_library_that_cannot_be_read(self):
+        """A member that `nm` passes over, a second one with a known name, and a library without members are refused, and the symbols are still compared."""
+        for unread in ("bitcode.o", "one.o"):
+            with self.subTest(unread=unread), mock.patch.object(self.build, "unread", [unread]), mock.patch.dict(self.build.symbols, {"_system": "libSystem"}):
+                findings = "\n".join(self.build.check())
+                self.assertIn(f"nm did not read these members of {self.build.toolchain}", findings)
+                self.assertIn(f"['{unread}']", findings)
+                self.assertIn("+_system=libSystem", findings)
+        self.build.members = {}
+        self.assertIn("nm did not read", "\n".join(self.build.check()))
 
     def test_an_undefined_symbol_in_another_form(self):
         """A line about an undefined symbol that names no library stops the check."""
-        nm = self.build.nm
-        self.build.nm = lambda flags, file: [*nm(flags, file), "    (undefined) external _x (dynamically looked up)"] if flags == "-m" else nm(flags, file)
+        self.build.more = ["(undefined) external _x (dynamically looked up)"]
         with self.assertRaises(cb.CheckError):
             self.build.check()
 

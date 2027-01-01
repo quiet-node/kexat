@@ -1,50 +1,51 @@
-# The one command that links `kexatd` for a release (ADR 0013, amendment of 2026-12-24, item 3, Proof), in the form of build-commands.txt. {toolchain} is the folder of the pinned Rust toolchain.
+# The one command that links `kexatd` for a release (ADR 0013, amendment of 2026-12-24, item 3, Proof), in the form of build-commands.txt. {toolchain} is the folder of the pinned Rust toolchain, and {sdk} the folder of the macOS SDK that `xcrun` names on the machine.
 
-# The variables that rustc sets or takes away for the linker. The folders of PATH show which `cc` runs: the one of macOS.
-env -u IPHONEOS_DEPLOYMENT_TARGET -u TVOS_DEPLOYMENT_TARGET -u XROS_DEPLOYMENT_TARGET LC_ALL=C PATH={toolchain}/lib/rustlib/aarch64-apple-darwin/bin:{toolchain}/bin:/usr/bin:/bin VSLANG=1033 ZERO_AR_DATE=1
+# The variables that rustc sets or takes away for the linker. The folders of PATH show which `cc` runs: the one of macOS. rustc asks `xcrun` for the SDK and hands its folder to `cc` in SDKROOT.
+env -u IPHONEOS_DEPLOYMENT_TARGET -u TVOS_DEPLOYMENT_TARGET -u XROS_DEPLOYMENT_TARGET LC_ALL=C PATH={toolchain}/lib/rustlib/aarch64-apple-darwin/bin:{toolchain}/bin:/usr/bin:/bin SDKROOT={sdk} VSLANG=1033 ZERO_AR_DATE=1
 cc
-# The code of `kexatd` itself.
+# The code of `kexatd` itself: a file that rustc writes to keep symbols, the program, and its start of the memory allocator. Cargo gives a program no hash in its name.
 {target}/release/build/kexatd/{hash}/out/rustc{hash}/symbols.o
-{target}/release/build/kexatd/{hash}/out/kexatd-{hash}.kexatd.{hash}-cgu.0.rcgu.o
-{target}/release/build/kexatd/{hash}/out/kexatd-{hash}.{hash}.rcgu.o
-# The libraries of this repository and of the admitted packages. SQLCipher is inside that of libsqlite3-sys.
+{target}/release/build/kexatd/{hash}/out/kexatd.kexatd.{hash}-cgu.0.rcgu.o
+{target}/release/build/kexatd/{hash}/out/kexatd.{hash}.rcgu.o
+# The code that ends the program at a panic, because the release profile sets `panic = "abort"`.
+{toolchain}/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-{hash}.rlib
+# The libraries of this repository and of the admitted packages, each before those that it uses. SQLCipher is inside that of libsqlite3-sys. These are all packages that `kexatd` uses on macOS, without those that only run while it is built.
 {target}/release/build/kexat-store/{hash}/out/libkexat_store-{hash}.rlib
+{target}/release/build/kexat-files/{hash}/out/libkexat_files-{hash}.rlib
+{target}/release/build/kexat-crypto/{hash}/out/libkexat_crypto-{hash}.rlib
+{target}/release/build/getrandom/{hash}/out/libgetrandom-{hash}.rlib
+{target}/release/build/chacha20poly1305/{hash}/out/libchacha20poly1305-{hash}.rlib
+{target}/release/build/chacha20/{hash}/out/libchacha20-{hash}.rlib
+{target}/release/build/poly1305/{hash}/out/libpoly1305-{hash}.rlib
+{target}/release/build/universal-hash/{hash}/out/libuniversal_hash-{hash}.rlib
+{target}/release/build/aead/{hash}/out/libaead-{hash}.rlib
+{target}/release/build/cipher/{hash}/out/libcipher-{hash}.rlib
+{target}/release/build/inout/{hash}/out/libinout-{hash}.rlib
+{target}/release/build/sha2/{hash}/out/libsha2-{hash}.rlib
+{target}/release/build/cpufeatures/{hash}/out/libcpufeatures-{hash}.rlib
+{target}/release/build/cfg-if/{hash}/out/libcfg_if-{hash}.rlib
+{target}/release/build/hkdf/{hash}/out/libhkdf-{hash}.rlib
+{target}/release/build/hmac/{hash}/out/libhmac-{hash}.rlib
+{target}/release/build/digest/{hash}/out/libdigest-{hash}.rlib
+{target}/release/build/ctutils/{hash}/out/libctutils-{hash}.rlib
+{target}/release/build/cmov/{hash}/out/libcmov-{hash}.rlib
+{target}/release/build/crypto-common/{hash}/out/libcrypto_common-{hash}.rlib
+{target}/release/build/block-buffer/{hash}/out/libblock_buffer-{hash}.rlib
+{target}/release/build/hybrid-array/{hash}/out/libhybrid_array-{hash}.rlib
+{target}/release/build/typenum/{hash}/out/libtypenum-{hash}.rlib
+{target}/release/build/kexat-types/{hash}/out/libkexat_types-{hash}.rlib
 {target}/release/build/kexat-sys/{hash}/out/libkexat_sys-{hash}.rlib
 {target}/release/build/rusqlite/{hash}/out/librusqlite-{hash}.rlib
+{target}/release/build/bitflags/{hash}/out/libbitflags-{hash}.rlib
 {target}/release/build/smallvec/{hash}/out/libsmallvec-{hash}.rlib
 {target}/release/build/libsqlite3-sys/{hash}/out/liblibsqlite3_sys-{hash}.rlib
 {target}/release/build/fallible-streaming-iterator/{hash}/out/libfallible_streaming_iterator-{hash}.rlib
 {target}/release/build/fallible-iterator/{hash}/out/libfallible_iterator-{hash}.rlib
-{target}/release/build/bitflags/{hash}/out/libbitflags-{hash}.rlib
-{target}/release/build/kexat-files/{hash}/out/libkexat_files-{hash}.rlib
-{target}/release/build/kexat-crypto/{hash}/out/libkexat_crypto-{hash}.rlib
-{target}/release/build/sha2/{hash}/out/libsha2-{hash}.rlib
-{target}/release/build/kexat-types/{hash}/out/libkexat_types-{hash}.rlib
-{target}/release/build/hkdf/{hash}/out/libhkdf-{hash}.rlib
-{target}/release/build/hmac/{hash}/out/libhmac-{hash}.rlib
-{target}/release/build/digest/{hash}/out/libdigest-{hash}.rlib
-{target}/release/build/getrandom/{hash}/out/libgetrandom-{hash}.rlib
-{target}/release/build/chacha20poly1305/{hash}/out/libchacha20poly1305-{hash}.rlib
-{target}/release/build/poly1305/{hash}/out/libpoly1305-{hash}.rlib
-{target}/release/build/universal-hash/{hash}/out/libuniversal_hash-{hash}.rlib
-{target}/release/build/ctutils/{hash}/out/libctutils-{hash}.rlib
-{target}/release/build/cmov/{hash}/out/libcmov-{hash}.rlib
-{target}/release/build/chacha20/{hash}/out/libchacha20-{hash}.rlib
-{target}/release/build/cpufeatures/{hash}/out/libcpufeatures-{hash}.rlib
-{target}/release/build/libc/{hash}/out/liblibc-{hash}.rlib
-{target}/release/build/cipher/{hash}/out/libcipher-{hash}.rlib
-{target}/release/build/block-buffer/{hash}/out/libblock_buffer-{hash}.rlib
-{target}/release/build/cfg-if/{hash}/out/libcfg_if-{hash}.rlib
-{target}/release/build/aead/{hash}/out/libaead-{hash}.rlib
-{target}/release/build/inout/{hash}/out/libinout-{hash}.rlib
-{target}/release/build/crypto-common/{hash}/out/libcrypto_common-{hash}.rlib
-{target}/release/build/hybrid-array/{hash}/out/libhybrid_array-{hash}.rlib
 {target}/release/build/zeroize/{hash}/out/libzeroize-{hash}.rlib
-{target}/release/build/typenum/{hash}/out/libtypenum-{hash}.rlib
+{target}/release/build/libc/{hash}/out/liblibc-{hash}.rlib
 {target}/release/build/kexat-ipc/{hash}/out/libkexat_ipc-{hash}.rlib
 {target}/release/build/kexat-wire/{hash}/out/libkexat_wire-{hash}.rlib
 # The standard library of Rust.
-{toolchain}/lib/rustlib/aarch64-apple-darwin/lib/libpanic_abort-{hash}.rlib
 {toolchain}/lib/rustlib/aarch64-apple-darwin/lib/libstd-{hash}.rlib
 {toolchain}/lib/rustlib/aarch64-apple-darwin/lib/libobject-{hash}.rlib
 {toolchain}/lib/rustlib/aarch64-apple-darwin/lib/libmemchr-{hash}.rlib
@@ -63,10 +64,15 @@ cc
 {toolchain}/lib/rustlib/aarch64-apple-darwin/lib/liballoc-{hash}.rlib
 {toolchain}/lib/rustlib/aarch64-apple-darwin/lib/libcore-{hash}.rlib
 {toolchain}/lib/rustlib/aarch64-apple-darwin/lib/libcompiler_builtins-{hash}.rlib
-# The two frameworks that the build script of libsqlite3-sys names, and the libraries of macOS that the standard library names.
+# The two frameworks that the build script of libsqlite3-sys names.
 -framework Security -framework CoreFoundation
+# The libraries of macOS that the package libc 0.2.191 names, and then those that the standard library and its own copy of libc name.
+-lc -lm -liconv
 -lSystem -lc -lm
-# The target with the oldest macOS version that rustc itself sets for it, the file to write, and the options of rustc: leave out code that nothing uses, and add no library that is not named here.
+# The target with the oldest macOS version that rustc itself sets for it.
 -arch arm64 -mmacosx-version-min=11.0.0
--o {target}/release/build/kexatd/{hash}/out/kexatd-{hash}
+# The folder in which the build script of libsqlite3-sys wrote the archive of SQLCipher.
+-L {target}/release/build/libsqlite3-sys/{hash}/out
+# The file to write, and the options of rustc: leave out code that nothing uses, and add no library that is not named here.
+-o {target}/release/build/kexatd/{hash}/out/kexatd
 -Wl,-dead_strip -nodefaultlibs
