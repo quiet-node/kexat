@@ -713,6 +713,43 @@ jobs:
       - name: Test
         run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --workspace --locked
 
+  # Installs Kexat as a person does: the real install.sh, with the real address of the release, and then `kexat setup` in a new shell (ADR 0059, amendment of 2027-01-01). A settings file of curl sends that address to a server on this machine and trusts its certificate, so the installer needs no switch for a test. It runs after the job `rust`, which checks the packages and how the run started. A pull request of documents alone waits for no Mac: on Linux the job does nothing.
+  install:
+    needs: [range, rust]
+    runs-on: ${{ needs.range.outputs.docs_only == 'true' && 'ubuntu-24.04' || 'macos-26' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and pack the programs as a release does
+        if: runner.os == 'macOS'
+        run: |
+          rustup toolchain install --profile minimal --no-self-update
+          mkdir "$RUNNER_TEMP/cargo-home" # Cargo does not check again what is already there.
+          bash .github/scripts/start_cargo.sh cargo fetch --locked
+          CARGO_NET_OFFLINE=true bash .github/scripts/start_cargo.sh cargo build --release --locked -p kexat -p kexatd
+          codesign --force --sign - --options runtime target/release/kexat target/release/kexatd
+          version=$(sed -n 's/^VERSION=//p' install.sh)
+          archive=kexat-$version-aarch64-apple-darwin.tar.gz
+          release=$RUNNER_TEMP/www/quiet-node/kexat/releases/download/$version
+          mkdir -p "$release"
+          tar -czf "$release/$archive" -C target/release kexat kexatd
+          cd "$release"
+          shasum -a 256 "$archive" > "$archive.sha256"
+      - name: Install with install.sh and set up a vault
+        if: runner.os == 'macOS'
+        run: |
+          cd "$RUNNER_TEMP"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=github.com -addext subjectAltName=DNS:github.com -keyout key.pem -out cert.pem
+          python3 -I -m http.server 8443 --bind 127.0.0.1 --directory www --tls-cert cert.pem --tls-key key.pem &
+          trap 'kill %1' EXIT
+          mkdir curl
+          printf 'connect-to = "github.com:443:127.0.0.1:8443"\ncacert = "%s"\nretry = 5\nretry-connrefused\n' "$RUNNER_TEMP/cert.pem" > curl/.curlrc
+          export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          CURL_HOME=$RUNNER_TEMP/curl sh < "$GITHUB_WORKSPACE/install.sh"
+          zsh -ic 'kexat setup' # A new shell that reads ~/.zshrc, as a new Terminal window does.
+
   # The check of the two seals of 0.1 with libsodium, a second library (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). It downloads one Ubuntu package, compares its size and SHA-256 before any byte of it is used, unpacks it into a temporary folder and installs nothing. The archive drops a version when a newer one replaces it; the snapshot service keeps it. A new version is a new pin: the values come from the signed index of the archive, and they change here and in that ADR. The script knows the hash of the library file and runs as the base commit has it, so its pull request comes first, and this one right after it: between the two, the check is red everywhere.
   seal-check:
     name: seal-check
@@ -779,7 +816,7 @@ jobs:
   required:
     name: required
     if: always()
-    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust, seal-check]
+    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust, install, seal-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -788,4 +825,4 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 9 and all(. == "success")' <<< "$RESULTS"
+          jq -e 'length == 10 and all(. == "success")' <<< "$RESULTS"

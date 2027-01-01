@@ -1,0 +1,79 @@
+# Builds Kexat 0.0.1, and the builds that correct it, from a pushed tag and publishes the programs as a pre-release (ADR 0059, amendment of 2027-01-01; ADR 0054, amendment of the same day). No secret, no cache, standard runners, actions pinned by full commit SHA. Only the job that publishes may write, and it runs no code of the repository or of a package.
+name: Release
+
+on:
+  push:
+    tags: ['v0.0.*']
+
+permissions:
+  contents: read
+
+cache-mode: none
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the programs
+        run: |
+          rustup toolchain install --profile minimal --no-self-update
+          mkdir "$RUNNER_TEMP/cargo-home" "$RUNNER_TEMP/release" # Cargo does not check again what is already there.
+          bash .github/scripts/start_cargo.sh cargo fetch --locked
+          python3 -I .github/scripts/check_fetched.py "$RUNNER_TEMP"/cargo-home/registry/src/*
+          CARGO_NET_OFFLINE=true bash .github/scripts/start_cargo.sh cargo build --release --locked -p kexat -p kexatd
+      - name: Sign and pack the programs
+        run: |
+          codesign --force --sign - --options runtime target/release/kexat target/release/kexatd
+          archive=kexat-$GITHUB_REF_NAME-aarch64-apple-darwin.tar.gz
+          tar -czf "$RUNNER_TEMP/release/$archive" -C target/release kexat kexatd
+          cd "$RUNNER_TEMP/release"
+          shasum -a 256 "$archive" | tee "$archive.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<END
+          This is a trial version of Kexat. **Made-up secrets only: do not save a real one.** These protections are missing:
+
+          - Every program that runs in your macOS account can read all saved values, and can replace Kexat itself.
+          - The key lies in a file beside the vault. Whoever gets both files, from a Mac without FileVault or from a Time Machine backup, can open the vault.
+          - Kexat does not check whether FileVault is on or automatic login is off.
+          - There is no recovery key and no backup. If the key file is lost or damaged, everything saved is lost.
+          - There is no log, and Kexat does not notice when somebody puts an older or a changed vault in place.
+          - Nothing limits how much a program saves, changes or deletes.
+          - The programs are not notarized by Apple, and macOS does not ask before their first start.
+          - The review of how Kexat encrypts is not finished, and nobody from outside the project has checked Kexat.
+          - Version 0.1 and later do not open this vault.
+
+          It needs a Mac with Apple silicon and macOS 15 or later. Install it with this line in Terminal:
+
+              curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/install.sh | sh
+
+          Kexat is free software under the GNU Affero General Public License, version 3 only. The source of this build: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA
+          END
+          gh release create "$GITHUB_REF_NAME" kexat-* --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "Kexat $GITHUB_REF_NAME (trial, made-up secrets only)" --notes-file "$RUNNER_TEMP/notes.md"

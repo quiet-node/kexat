@@ -500,7 +500,7 @@ SEAL_JOB = (
 REQUIRED_JOB = """\
     name: required
     if: always()
-    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust, seal-check]
+    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust, install, seal-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -509,7 +509,7 @@ REQUIRED_JOB = """\
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 9 and all(. == "success")' <<< "$RESULTS\""""
+          jq -e 'length == 10 and all(. == "success")' <<< "$RESULTS\""""
 
 ENV = hermetic_env()
 
