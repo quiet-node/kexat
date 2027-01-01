@@ -1,0 +1,207 @@
+//! One frame: a header of 16 bytes, then a flat list of fields (ADR 0060 section 1).
+
+use std::io::{self, Read, Write};
+use std::ops::RangeInclusive;
+
+use kexat_wire::{EncodeError, Writer};
+
+use crate::message::Refusal;
+
+/// The one protocol version of 0.0.1.
+const PROTO: u16 = 1;
+/// The length of the longest frame that is written, the reply to the hello.
+const LONGEST_FRAME: usize = 96;
+/// The number of bytes in front of the value of a field: the tag and the length.
+const FIELD_HEAD: u8 = 6;
+/// The tag of the code, in a refusal frame and in every reply.
+pub(crate) const CODE: u16 = 0x0001;
+/// The refusal frame. Its length is always 8, so any other one is refused from the header.
+pub(crate) const REFUSAL: Kind = Kind(0x8000, 8..=8);
+
+/// The number of a kind of message and the lengths that its payload may have, the largest being its
+/// cap (ADR 0060 section 2).
+pub(crate) struct Kind(pub(crate) u16, pub(crate) RangeInclusive<u32>);
+
+/// Why a frame was not read. It holds nothing of the content of the frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameError {
+    /// The stream ended, failed or passed its deadline. The connection is closed without an answer.
+    Stream(io::ErrorKind),
+    /// The sender has another protocol version or another build. `op_id` is the one it sent.
+    Outdated { op_id: u64 },
+    /// The frame breaks `rule`. `op_id` is the one it carries.
+    Invalid { op_id: u64, rule: Rule },
+}
+
+/// The rules of a frame, in the order of their checks (ADR 0060 section 1, decoder order, steps 3 to
+/// 7). Those of the fields are checked for one field after the other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rule {
+    /// The kind is one that is expected now.
+    Kind,
+    /// The length of the payload is one that the kind allows.
+    Length,
+    /// The operation id is the one that is expected now.
+    OperationId,
+    /// The next field has the next tag of the kind, and the payload does not end before it.
+    Tag,
+    /// The length of the field is that of its type and within the payload.
+    FieldLength,
+    /// The value is one that the field can have, alone and beside the other fields.
+    Value,
+    /// Nothing follows the last field of the kind.
+    TrailingBytes,
+}
+
+impl From<io::Error> for FrameError {
+    /// Keeps the kind of the error and drops its text.
+    fn from(error: io::Error) -> Self {
+        Self::Stream(error.kind())
+    }
+}
+
+/// Reads the fields of one frame in the order in which the caller names their tags. Every field of the
+/// hello and setup is required, so an unknown, second or misplaced tag is never the next one.
+pub(crate) struct Fields<'r, R> {
+    reader: &'r mut R,
+    /// The bytes of the payload that are not accounted for yet.
+    left: u32,
+    op_id: u64,
+}
+
+impl<'r, R: Read> Fields<'r, R> {
+    /// Reads the header and checks it in the order of ADR 0060 section 1, steps 2 to 5: the protocol
+    /// version, which is free in a refusal frame, then whether the kind is one of `kinds`, its length
+    /// and the operation id. Returns the number of the kind too. An error leaves the payload unread.
+    pub(crate) fn open(
+        reader: &'r mut R,
+        kinds: &[Kind],
+        op_id: u64,
+    ) -> Result<(u16, Self), FrameError> {
+        let left = u32::from_be_bytes(array(reader)?);
+        let proto = u16::from_be_bytes(array(reader)?);
+        let number = u16::from_be_bytes(array(reader)?);
+        let found = u64::from_be_bytes(array(reader)?);
+        let kind = kinds.iter().find(|kind| kind.0 == number);
+        if proto != PROTO && kind.is_none_or(|kind| kind.0 != REFUSAL.0) {
+            return Err(FrameError::Outdated { op_id: found });
+        }
+        let fields = Self {
+            reader,
+            left,
+            op_id: found,
+        };
+        let Some(Kind(_, lengths)) = kind else {
+            return Err(fields.invalid(Rule::Kind));
+        };
+        if !lengths.contains(&left) {
+            return Err(fields.invalid(Rule::Length));
+        }
+        if found != op_id {
+            return Err(fields.invalid(Rule::OperationId));
+        }
+        Ok((number, fields))
+    }
+
+    /// The error for a frame that breaks `rule`.
+    pub(crate) fn invalid(&self, rule: Rule) -> FrameError {
+        let op_id = self.op_id;
+        FrameError::Invalid { op_id, rule }
+    }
+
+    /// Takes `bytes` off the rest of the payload, or fails with `rule` if fewer are left.
+    fn take(&mut self, bytes: u32, rule: Rule) -> Result<(), FrameError> {
+        self.left = self.left.checked_sub(bytes).ok_or(self.invalid(rule))?;
+        Ok(())
+    }
+
+    /// Reads the next field and gives its value to `decode`, which returns `None` for a value that the
+    /// field cannot have. Another tag than `tag` and another length than `N` are refused before any
+    /// byte of the value is read (ADR 0060 section 1, step 6).
+    pub(crate) fn field<const N: usize, T>(
+        &mut self,
+        tag: u16,
+        decode: impl FnOnce([u8; N]) -> Option<T>,
+    ) -> Result<T, FrameError> {
+        self.take(FIELD_HEAD.into(), Rule::Tag)?;
+        let found = u16::from_be_bytes(array(self.reader)?);
+        let length = u32::from_be_bytes(array(self.reader)?);
+        if found != tag {
+            return Err(self.invalid(Rule::Tag));
+        }
+        if usize::try_from(length).ok() != Some(N) {
+            return Err(self.invalid(Rule::FieldLength));
+        }
+        self.take(length, Rule::FieldLength)?;
+        decode(array(self.reader)?).ok_or(self.invalid(Rule::Value))
+    }
+
+    /// Ends the reading after the last field, or fails if the payload goes on.
+    pub(crate) fn finish(self) -> Result<(), FrameError> {
+        match self.left {
+            0 => Ok(()),
+            _ => Err(self.invalid(Rule::TrailingBytes)),
+        }
+    }
+}
+
+/// Reads exactly `N` bytes, or fails as the stream does.
+fn array<const N: usize>(reader: &mut impl Read) -> Result<[u8; N], FrameError> {
+    let mut bytes = [0; N];
+    reader.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// Writes one frame with one call of `writer`. The caller gives the fields in the order of their tags.
+/// Fields that no message of this crate has, because they are too long, are an
+/// [`io::ErrorKind::InvalidInput`] with nothing written.
+pub(crate) fn write_frame<'a>(
+    writer: &mut impl Write,
+    kind: u16,
+    op_id: u64,
+    fields: impl Iterator<Item = (u16, &'a [u8])> + Clone,
+) -> io::Result<()> {
+    let mut buffer = [0; LONGEST_FRAME];
+    let frame = encode(&mut buffer, kind, op_id, fields);
+    writer.write_all(frame.map_err(|_| io::ErrorKind::InvalidInput)?)
+}
+
+/// Puts the frame into `buffer`, or fails as [`Writer`] does if it does not fit.
+fn encode<'a, 'b>(
+    buffer: &'b mut [u8],
+    kind: u16,
+    op_id: u64,
+    fields: impl Iterator<Item = (u16, &'a [u8])> + Clone,
+) -> Result<&'b [u8], EncodeError> {
+    let lengths = fields.clone().map(|(_, value)| value.len());
+    let length = lengths.fold(0, |sum: usize, length| {
+        sum.saturating_add(length).saturating_add(FIELD_HEAD.into())
+    });
+    let length = u32::try_from(length).map_err(|_| EncodeError::LengthOutOfBounds)?;
+    let mut frame = Writer::new(buffer);
+    frame.array(&length.to_be_bytes())?;
+    frame.array(&PROTO.to_be_bytes())?;
+    frame.array(&kind.to_be_bytes())?;
+    frame.u64(op_id)?;
+    for (tag, value) in fields {
+        frame.array(&tag.to_be_bytes())?;
+        frame.bytes(value, 1..=4)?;
+    }
+    frame.finish()
+}
+
+/// Writes the refusal frame for a frame that was not read (ADR 0060 section 1). For a stream that
+/// ended there is none, and nothing is written. The caller closes the connection in every case.
+///
+/// # Errors
+///
+/// The error of `writer`.
+pub fn write_refusal(writer: &mut impl Write, error: &FrameError) -> io::Result<()> {
+    let (op_id, refusal) = match *error {
+        FrameError::Stream(_) => return Ok(()),
+        FrameError::Outdated { op_id } => (op_id, Refusal::ClientOutdated),
+        FrameError::Invalid { op_id, .. } => (op_id, Refusal::InvalidRequest),
+    };
+    let code: &[u8] = &refusal.number().to_be_bytes();
+    write_frame(writer, REFUSAL.0, op_id, [(CODE, code)].into_iter())
+}
