@@ -463,7 +463,8 @@ PROGRAMS_JOB = (
         if: runner.os == 'macOS'
         run: |
           mkdir -p "$RUNNER_TEMP/home/Library/Application Support"
-          env -i HOME="$RUNNER_TEMP/home" "$RUNNER_TEMP/kexat/release/kexat" setup
+          # The script answers the prompts for a master password. It accepts a setup without a prompt only until the code that asks for one is on main.
+          python3 -I -B .github/scripts/setup_vault.py env -i HOME="$RUNNER_TEMP/home" "$RUNNER_TEMP/kexat/release/kexat" setup
           pkill -x kexatd
       # The tests read programs with the tools of macOS here; the job script-tests runs them on Linux.
       - name: Test the check of the built programs on macOS
@@ -567,9 +568,11 @@ INSTALL_JOB = """\
           python3 -I -m http.server 8443 --bind 127.0.0.1 --directory www --tls-cert cert.pem --tls-key key.pem &
           trap 'kill %1' EXIT
           printf 'connect-to = "github.com:443:127.0.0.1:8443"\\ncacert = "%s"\\nretry = 5\\nretry-connrefused\\n' "$RUNNER_TEMP/cert.pem" > curl/.curlrc
+          python=$(command -v python3) # The shortened PATH below may not hold it.
           export PATH=/usr/bin:/bin:/usr/sbin:/sbin
           SHELL=/bin/zsh CURL_HOME=$RUNNER_TEMP/curl sh < "$GITHUB_WORKSPACE/install.sh" # The machine names bash as its shell.
-          zsh -ic 'kexat setup' # A new shell that reads ~/.zshrc, as a new Terminal window does.
+          # The script answers the prompts for a master password. It accepts a setup without a prompt only until the code that asks for one is on main.
+          "$python" -I -B "$GITHUB_WORKSPACE/.github/scripts/setup_vault.py" zsh -ic 'kexat setup' # A new shell that reads ~/.zshrc, as a new Terminal window does.
           pkill -x kexatd # Fails when none runs."""
 
 # The whole release workflow.
@@ -749,6 +752,8 @@ ROOT_SETTINGS = (
     {"lints": LINTS, "profile": None},
     # The settings of the release build (ADR 0044, the amendment of 2026-12-31 with that name).
     {"lints": LINTS, "profile": {"release": {"opt-level": 3, "debug-assertions": False, "overflow-checks": False, "panic": "abort", "codegen-units": 1}}},
+    # The same, with Argon2id optimised in debug builds too: tests start debug programs, and a slow one could miss the deadline of a reply.
+    {"lints": LINTS, "profile": {"release": {"opt-level": 3, "debug-assertions": False, "overflow-checks": False, "panic": "abort", "codegen-units": 1}, "dev": {"package": {"argon2": {"opt-level": 3}, "blake2": {"opt-level": 3}}}}},
 )
 # The one crate that may hold `unsafe` code (AGENTS.md section 7.1).
 UNSAFE_CRATE = "crates/kexat-sys/Cargo.toml"

@@ -7,7 +7,10 @@ The script `check_allowlist.py` reads these tables (ADR 0054, amendment of 2026-
 | Package | Version | SHA-256 | Key or secret | Reason | Declared licence | Features |
 |---|---|---|---|---|---|---|
 | `aead` | 0.6.1 | `1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99` | yes | Interface of `chacha20poly1305` for sealing and opening | MIT OR Apache-2.0 | alloc |
+| `argon2` | 0.6.0 | `134c52ddac6d63c576bef8168db10c83c49c26444ecbc68060fef078925a901c` | yes | Argon2id, which makes a key from the master password (ADR 0045) | MIT OR Apache-2.0 | zeroize |
+| `base64ct` | 1.8.3 | `2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06` | no | Base64 for a text form of parameters of `argon2` that Kexat does not use. `argon2` always brings it | Apache-2.0 OR MIT | none |
 | `bitflags` | 2.13.2 | `3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06` | no | Sets of flags in the interface of `rusqlite` | MIT OR Apache-2.0 | none |
+| `blake2` | 0.11.0 | `5b5d4d889834ee8ecfc0f8426ad30faf7cdcb10f741a8e6d7224d95325479f6f` | yes | The hash BLAKE2b inside `argon2`. Kexat names it only to switch on the wipe of its state (ADR 0045) | MIT OR Apache-2.0 | zeroize |
 | `block-buffer` | 0.12.2 | `b0f73270c90b44a606fe795a9343b4dcdde2ba004e100a2657480afc6c70dfd7` | yes | Buffer for one block of a hash or a cipher | MIT OR Apache-2.0 | zeroize |
 | `cc` | 1.14.0 | `e2c83b047f9bcb5587644e37662f4d130495e397921920a78a9f7508bb9f9fc9` | no | Starts the C compiler for SQLCipher; build only | MIT OR Apache-2.0 | none |
 | `cfg-if` | 1.0.5 | `4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600` | no | Macro that picks code for the platform at build time | MIT OR Apache-2.0 | none |
@@ -15,7 +18,7 @@ The script `check_allowlist.py` reads these tables (ADR 0054, amendment of 2026-
 | `chacha20poly1305` | 0.11.0 | `9b89e1c441e926b9c82a8d023f6e1b7ae0adcfaa7d621814e4d60789bac751cb` | yes | Value seal: locks and unlocks a stored value (ADR 0013) | Apache-2.0 OR MIT | alloc, zeroize |
 | `cipher` | 0.5.2 | `e8cf2a2c93cd704877c0858356ed03480ff301ee950b43f1cbe4573b088bfa6c` | yes | Interface of `chacha20`; named by Kexat only to switch on its wipe (ADR 0045) | MIT OR Apache-2.0 | block-buffer, stream-wrapper, zeroize |
 | `cmov` | 0.5.4 | `0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a` | yes | Selection and comparison without a branch, for `ctutils` | Apache-2.0 OR MIT | none |
-| `cpufeatures` | 0.3.1 | `5ca28b0ae3115b884660db4118d803791fd6756b6e88f39c0f3f7859060d7566` | no | Asks the system which instructions the processor has, for `sha2` | MIT OR Apache-2.0 | none |
+| `cpufeatures` | 0.3.1 | `5ca28b0ae3115b884660db4118d803791fd6756b6e88f39c0f3f7859060d7566` | no | Asks the system which instructions the processor has, for `sha2` and, on x86_64, for `argon2` | MIT OR Apache-2.0 | none |
 | `crypto-common` | 0.2.2 | `ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453` | yes | Common types for keys and nonces of the packages here | MIT OR Apache-2.0 | zeroize |
 | `ctutils` | 0.4.8 | `261af4dc7a06ea8a527a8717d8cbba3417530d6ea14e1edb3de6b67806be474f` | yes | Comparison in constant time inside `digest` and `universal-hash` | Apache-2.0 OR MIT | none |
 | `digest` | 0.11.3 | `f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2` | yes | Interface of `sha2` and `hmac` | MIT OR Apache-2.0 | block-api, default, mac, zeroize |

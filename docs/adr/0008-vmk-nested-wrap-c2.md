@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (decision panel F1: option C2 with every red-team change). Pending spikes F1/SP-1, F1/SP-3, SA/S-6; internal cryptography review (ADR 0042). Amended 2026-12-07 (REL-01, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment). External review gate superseded by ADR 0042 (2026-12-08, PD-46); the no-custom-cryptography rule stands. Amended 2026-12-08 (PD-47, see Amendment): access group barrier pending F1/SP-14. Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust core; the outer seal has no library in ADR 0045 yet. Amended 2026-12-11 (see Amendment): what the M0 outer-seal decision must record about verification by the core. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the 0.1 key file. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 the key that opens the vault is held in a key file, with no Secure Enclave wrap and no per-unlock inner key rotation. Amended 2026-12-27 (see the note in the amendment on the byte layout of the 0.1 key file; Proposed): the exact permission bits of the key file and the order of its checks. Amended 2026-12-30 (see Amendment, the nonce of the inner layer; PRD PD-180): in 0.2 the inner layer of slot D takes XChaCha20-Poly1305 with a random 24-byte nonce. Amended 2026-12-30 (see Amendment, no access control list on the files that open the vault; accepted 2026-12-31 by the CTO session, PRD PD-112, PD-144): any access control list refuses the key file, an empty one too, the folders `data/` and `g<n>/` are checked for type, owner, permission bits 0700 and such a list, and the message names the way out. A folder is flushed with `F_FULLFSYNC` too; a test on a hosted Mac still has to show that this works. In force only together with the amendment of 2026-12-22 on the key file, which is Proposed.
+Accepted 2026-12-07 (decision panel F1: option C2 with every red-team change). Pending spikes F1/SP-1, F1/SP-3, SA/S-6; internal cryptography review (ADR 0042). Amended 2026-12-07 (REL-01, see Amendment). Amended 2026-12-08 (PD-45, see Amendment). Amended 2026-12-08 (PD-46, see Amendment). External review gate superseded by ADR 0042 (2026-12-08, PD-46); the no-custom-cryptography rule stands. Amended 2026-12-08 (PD-47, see Amendment): access group barrier pending F1/SP-14. Amended 2026-12-09 (PD-50, PD-51, see Amendment): Rust core; the outer seal has no library in ADR 0045 yet. Amended 2026-12-11 (see Amendment): what the M0 outer-seal decision must record about verification by the core. Amended 2026-12-22 (see Amendment; its content is Proposed): byte layout of the 0.1 key file. Amended 2026-12-21 (see Amendment, agent-first 0.1 scope; accepted with ADR 0059 on 2026-12-21): in 0.1 the key that opens the vault is held in a key file, with no Secure Enclave wrap and no per-unlock inner key rotation. Amended 2026-12-27 (see the note in the amendment on the byte layout of the 0.1 key file; Proposed): the exact permission bits of the key file and the order of its checks. Amended 2026-12-30 (see Amendment, the nonce of the inner layer; PRD PD-180): in 0.2 the inner layer of slot D takes XChaCha20-Poly1305 with a random 24-byte nonce. Amended 2026-12-30 (see Amendment, no access control list on the files that open the vault; accepted 2026-12-31 by the CTO session, PRD PD-112, PD-144): any access control list refuses the key file, an empty one too, the folders `data/` and `g<n>/` are checked for type, owner, permission bits 0700 and such a list, and the message names the way out. A folder is flushed with `F_FULLFSYNC` too; a test on a hosted Mac still has to show that this works. In force only together with the amendment of 2026-12-22 on the key file, which is Proposed. Amended 2027-01-01 (see Amendment, the key file under a master password; the master password itself accepted 2027-01-01 by the maintainers' decision of that day, recorded on ticket #744, the rest Proposed until the CTO session's approval comment, PRD PD-112): in 0.0.x the key file has format version 2 and 113 bytes, and holds MK encrypted under a key from Argon2id and HKDF; 0.1 keeps version 1.
 
 ## Date
 
@@ -257,3 +257,101 @@ PRD OQ-109 is answered (PRD PD-180, 2026-12-30): XChaCha20-Poly1305 with a fresh
 **Consequences and accepted compromises.** Software that puts an access control list on `data/`, on `g<n>/`, on `CURRENT` or on `vault.key` stops the vault until the owner removes the list. The check of `g<n>/` adds little while `data/` is sound; it stays because an entry there would be inherited by every file that is created later.
 
 **Revisit conditions.** A version of macOS that gives new files a list by itself; a failed test of the full flush.
+
+## Amendment (2027-01-01): the key file under a master password
+
+**Status of this amendment.** That Kexat 0.0.1 gets a master password, that setup, add and list each ask for it, that nothing stays open between two commands and that a forgotten password means a lost vault is **accepted** 2027-01-01 by the maintainers' decision of that day, recorded on ticket #744. Everything else here is an engineering matter and **Proposed** until the CTO session accepts it under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. It counts only with a cryptography decision that covers it. It holds for 0.0.x (ADR 0059, amendment "a master password in 0.0.1"). Code may follow this layout while the design pass of F5/SP-11 is open: point 6 of the ADR 0059 amendment "a master password in 0.0.1" allows it, accepted 2027-01-01 and recorded on ticket #744. Format version 2 belongs to 0.0.x. 0.1 keeps its key file of 57 bytes, format version 1, as the amendment of 2026-12-22 lays it out.
+
+**Context.** The key file of format version 1 holds MK, the key that opens the vault, in the open. Whoever copies the vault folder can read every saved login. In 0.0.x MK is now encrypted with a key that is made from the master password.
+
+**Options considered.**
+
+1. **Make MK itself from the password.** Not chosen: every later change of the password would then need a new database key and a new seal of every value.
+2. **Use the output of Argon2id directly as the key of the cipher.** Not chosen: a new derivation uses a registered label (AGENTS.md section 3 rule 1), and the vault id would be missing from it. One more HKDF step gives both, with a function that Kexat has already.
+3. **Store the Argon2id parameters in the file.** Not chosen: whoever can write the file could then choose the memory and the time that Kexat spends. The format version fixes them.
+4. **A random MK, encrypted under a key from Argon2id and HKDF.** Chosen.
+
+**Decision.**
+
+1. **Layout.** `vault.key` in format version 2 has exactly 113 bytes. There is no length field, padding or line end.
+
+   | # | Offset | Field | Encoding | Width in bytes |
+   |---|---|---|---|---|
+   | 1 | 0 | Magic | The eight ASCII characters `KEXATKEY` (hex 4B 45 58 41 54 4B 45 59) | 8 |
+   | 2 | 8 | Format version | u8, value 2 | 1 |
+   | 3 | 9 | Vault id | 16 raw bytes, never all zero | 16 |
+   | 4 | 25 | Salt | 16 raw bytes | 16 |
+   | 5 | 41 | Nonce | 24 raw bytes | 24 |
+   | 6 | 65 | Encrypted MK | 32 raw bytes | 32 |
+   | 7 | 97 | Tag | 16 raw bytes | 16 |
+
+2. **The wrapping key, in two steps.**
+   - **P = Argon2id** (RFC 9106), version 0x13, memory 65,536 KiB (64 MiB), 3 passes, 4 lanes, output 32 bytes. The password is the typed ASCII bytes without a line end or a terminating zero. The salt is field 4. The optional secret value and the optional associated data of Argon2 are empty. A program may compute the four lanes one after the other; the result is the same.
+   - **K_file = HKDF-SHA256** (RFC 5869, Extract then Expand) with P as input key, field 3, the vault id, as salt, the encoded label `key-file-wrap/v1` as info (16 ASCII bytes, then 0x00) and 32 bytes of output. K_file has no other use.
+3. **The encryption of MK.** AEAD_XCHACHA20_POLY1305 as the ADR 0013 amendment of 2026-12-30 names it. The key is K_file, the nonce is field 5, the plaintext is the 32 raw bytes of MK. The associated data is always 77 bytes:
+
+   | # | Field | Encoding | Width in bytes |
+   |---|---|---|---|
+   | 1 | Label `key-file/v1` | 11 ASCII bytes, then 0x00 | 12 |
+   | 2 | Fields 1 to 5 of the file | The bytes at offsets 0 to 64, as they are in the file | 65 |
+
+4. **Labels.** Two rows join the registry in SA 5.2. Both labels keep rule 3 of the ADR 0016 amendment of 2026-12-13, and with the 0x00 none is a prefix of another label there.
+
+   | Label | Kind of use | Key | Purpose | Status |
+   |---|---|---|---|---|
+   | `key-file-wrap/v1` | HKDF info | P | Derives K_file | Proposed |
+   | `key-file/v1` | AEAD associated data | K_file | The encryption of MK in the key file | Proposed |
+
+5. **Writing.** Only setup writes the file. The password has to keep the rules of the ADR 0060 amendment "the master password in the messages of 0.0.1".
+   - `kexatd` compares the two typed entries first, before it writes anything and before Argon2id (ADR 0045, amendment "Argon2id for the master password"). Different entries end the setup with code 31, `entries_differ`, and nothing has changed.
+   - The vault id, MK, the salt and the nonce each come fresh from `getrandom`. If one of these calls fails, setup ends with an error. A later version that writes the file again, with the same password too, draws a new salt and a new nonce each time.
+   - The rules of 2026-12-22 and 2026-12-30 on the create, the mode, the access control list and the flush stay.
+   - The check before the commit stays too: setup opens the new vault from the disk by point 6, with the same password, and so runs Argon2id a second time. If this opening fails, for whatever reason, a failed tag included, it is a storage error and the setup leaves no vault.
+6. **Opening.** In this order; the first check that fails ends it:
+   1. The checks of 2026-12-22 and 2026-12-30 on the open file: regular file, owner, permission bits, link count, access control list.
+   2. The read, at most 114 bytes, so a longer file is known without reading it all.
+   3. Fewer than 9 bytes.
+   4. A wrong magic.
+   5. A format version other than 2. Version 1 is refused like every other one.
+   6. A length other than 113 bytes.
+   7. A vault id of 16 zero bytes.
+   8. Argon2id, then HKDF.
+   9. The tag. Only when it is right is there an MK, and nothing decrypted is used before that.
+   10. K_db from MK (ADR 0016), the opening of the database, and the comparison of the vault id with the one in the Vault row, as before.
+7. **What a failure means.**
+   - **Steps 1 to 7** do not depend on the password, so the answer is the same for every password and costs no Argon2id. The result is `degraded` with reason 4 and the detail that the check has today; each check keeps its number.
+   - **Step 8** fails only when the system gives no memory or a package refuses its input. That is an error of the system (ADR 0060), never code 30, and it says nothing about the password.
+   - **Step 9** has one error of its own, code 30 `key_not_opened` (ADR 0060). A wrong password and a changed file give the same failure, and nobody can tell them apart, so one message names both. It does not make the vault `degraded`, and nothing is changed or deleted. The owner can try again.
+   - **Step 10** fails as before.
+8. **Version 1.** A file of format version 1 is not converted. Only trial vaults with made-up secrets have one. The owner moves the vault folder away and runs setup again. Kexat deletes nothing.
+9. **Memory.** The password, P, K_file and MK are in the secret buffer (AGENTS.md section 7.2). The password is wiped as soon as P exists or a step before it fails, P as soon as K_file exists, and K_file after the tag was checked. At setup the password stays until the last opening with it has run Argon2id. MK, K_db and K_val are wiped and the database is closed before `kexatd` takes the next request. The working memory of Argon2id is not locked; the ADR 0045 amendment states what follows from that.
+
+**What replaces older text for 0.0.x.** The layout, the decoder order and the paragraph "No protection inside the file" of the amendment of 2026-12-22. In its "Check before the commit", the previous generation does not exist in 0.0.x (ADR 0016, amendment of 2027-01-01). In point 1 of that ADR 0016 amendment, the sentence that the bytes of the two files stay those of 0.1 holds for the database only.
+
+**Security and operational implications.** No guard is loosened and no claim of SEC section 11 is added. Stated limits:
+
+- **Guessing.** Whoever has a copy of `vault.key` can try passwords without Kexat and without a limit on the number. Each try costs one Argon2id. A weak password is found.
+- **No lock after wrong tries.** Kexat does not count them. Who can ask it can copy the file as well.
+- **A replaced file.** XChaCha20-Poly1305 does not bind a ciphertext to one key: a file can be made on purpose so that more than one password opens it. Whoever can replace `vault.key` and see whether it opens could so test more than one guess at a time. In 0.0.x this gives nothing new: such a program runs in the owner's account, can read the real file and test guesses on it, and can pose as `kexat` and catch the password. Whoever can replace the file without reading it is no case of 0.0.x. By our own reasoning, UNVERIFIED, one file opens under very few passwords only, because all its lengths are fixed.
+- **An older file.** An older `vault.key` of the same vault still opens with the password that it was made with. 0.0.x writes the file once, so there is none.
+- **A lost password.** There is no second way in. The vault cannot be opened again.
+
+**Evidence.**
+
+- VERIFIED 2027-01-01 (RFC 9106, https://www.rfc-editor.org/rfc/rfc9106.txt): section 4 names Argon2id with 3 passes, 4 lanes, 64 MiB, a 128-bit salt and a 256-bit tag as the second recommended option, and section 7.4 suggests it for environments with little memory; section 3.1 lists the inputs and the version number 0x13.
+- VERIFIED 2027-01-01 by reading the accepted text: rule 2 of the ADR 0016 amendment of 2026-12-13 asks for a registered label at the start of every associated data.
+- UNVERIFIED: how long Argon2id takes on a Mac. The pull request with the code measures it on a hosted Mac. Until the first vault of this format exists, the values of point 2 may go up by an amendment; after that, other values take a new format version.
+
+**Vectors and tests, with the code.**
+
+- Argon2id alone: the test vector of RFC 9106 section 5.3, which has a secret value and associated data, and one with the parameters of point 2, checked against a second implementation.
+- The whole file: one vector with a fixed made-up password, vault id, salt, nonce and MK, which gives P, K_file, the 77 bytes and the 113 bytes. An independent implementation written from this text gives the same bytes. Its password has the shortest allowed length; a second vector has one of the longest, with a space and the characters 0x20 and 0x7E at its ends.
+- Refused before Argon2id, which a test shows by the error: 0, 8, 9, 112 and 114 bytes; a wrong magic; versions 0, 1 and 3; a whole file of version 1 with its 57 bytes; an all-zero vault id; and a file with two faults, where the first check in the order gives the reason.
+- Refused with `key_not_opened`: a password that differs in one character, in letter case, or by one character more or less at the end; and one changed bit in each of fields 3 to 7.
+- After a wrong password both files are unchanged byte for byte, and the right password opens the vault.
+- Setup: different entries leave no folder; two setups with the same password give different salts, nonces and files; a key file damaged before the check before the commit leaves no vault and gives the storage error.
+- The decoder joins the fuzz target FZ-11 in place of the one for version 1. The steps after it are not part of it.
+
+**Consequences and accepted compromises.** Every command that needs the vault pays for one Argon2id, and setup for two. Vaults of earlier builds of 0.0.1 do not open any more.
+
+**Revisit conditions.** The vault is to take a real secret, or 0.1 is to get a master password: then a file that binds itself to one key is judged again. A further way in, such as Touch ID or a recovery key, or a change of the password is built. The measurement shows that the values of point 2 are too slow or can go up.

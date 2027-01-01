@@ -428,14 +428,27 @@ class Allowlist(unittest.TestCase):
                     self.red(f"fuzz/Cargo.toml: it may not name {package_name} under dependencies", files)
 
     def test_the_rows_are_those_of_the_records(self):
-        """The rows of ADR 0045 that are accepted: the amendment on admission in groups, items 5 and 8, and for `libc` the amendment on the calls of the secret buffer. `kexat-store` has its row from IMPLEMENTATION_PLAN section 3.2, `kexat-sys` has `rusqlite` from ADR 0013 (amendment "a failed first start of SQLCipher is final", point 4), the fuzz package has its row from ADR 0054."""
-        packages = {"chacha20poly1305", "cipher", "getrandom", "hkdf", "hmac", "poly1305", "sha2", "subtle", "zeroize"}
+        """The rows of ADR 0045 that are accepted: the amendment on admission in groups, items 5 and 8, the amendment on Argon2id, and for `libc` the amendment on the calls of the secret buffer. `kexat-store` has its row from IMPLEMENTATION_PLAN section 3.2, `kexat-sys` has `rusqlite` from ADR 0013 (amendment "a failed first start of SQLCipher is final", point 4), the fuzz package has its row from ADR 0054."""
+        packages = {"argon2", "blake2", "chacha20poly1305", "cipher", "getrandom", "hkdf", "hmac", "poly1305", "sha2", "subtle", "zeroize"}
         self.assertEqual(ca.MAY_NAME, {
             "crates/kexat-crypto": {"dependencies": packages},
             "crates/kexat-store": {"dependencies": {"rusqlite"}},
             "crates/kexat-sys": {"dependencies": {"libc", "rusqlite", "zeroize"}},
             "fuzz": {"dependencies": {"libfuzzer-sys"}},
         })
+
+    def test_only_kexat_crypto_names_the_packages_of_argon2id(self):
+        """ADR 0045, amendment "Argon2id for the master password", item 3. No manifest names `base64ct`."""
+        crates = sorted(path.parent.name for path in Path(__file__).resolve().parents[2].glob("crates/*/Cargo.toml"))
+        self.assertIn("kexat-crypto", crates)
+        for crate in crates:
+            members = {"Cargo.toml": GOOD["Cargo.toml"].replace('["crates/kexat-types"]', f'["crates/{crate}"]'), "Cargo.lock": GOOD["Cargo.lock"].replace('"kexat-types"', f'"{crate}"')}
+            for package_name in ("argon2", "base64ct", "blake2"):
+                with self.subTest(crate=crate, package_name=package_name):
+                    name = f"crates/{crate}/Cargo.toml"
+                    files = members | {name: f'[package]\nname = "{crate}"\n[dependencies]\n{package_name} = "=1.0.0"\n'}
+                    line = f"{name}: it may not name {package_name} under dependencies"
+                    self.assertEqual(line in self.problems(files), crate != "kexat-crypto" or package_name == "base64ct")
 
     def test_lockfiles(self):
         lock = GOOD["Cargo.lock"]

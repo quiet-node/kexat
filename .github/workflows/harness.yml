@@ -871,7 +871,8 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           mkdir -p "$RUNNER_TEMP/home/Library/Application Support"
-          env -i HOME="$RUNNER_TEMP/home" "$RUNNER_TEMP/kexat/release/kexat" setup
+          # The script answers the prompts for a master password. It accepts a setup without a prompt only until the code that asks for one is on main.
+          python3 -I -B .github/scripts/setup_vault.py env -i HOME="$RUNNER_TEMP/home" "$RUNNER_TEMP/kexat/release/kexat" setup
           pkill -x kexatd
       # The tests read programs with the tools of macOS here; the job script-tests runs them on Linux.
       - name: Test the check of the built programs on macOS
@@ -911,9 +912,11 @@ jobs:
           python3 -I -m http.server 8443 --bind 127.0.0.1 --directory www --tls-cert cert.pem --tls-key key.pem &
           trap 'kill %1' EXIT
           printf 'connect-to = "github.com:443:127.0.0.1:8443"\ncacert = "%s"\nretry = 5\nretry-connrefused\n' "$RUNNER_TEMP/cert.pem" > curl/.curlrc
+          python=$(command -v python3) # The shortened PATH below may not hold it.
           export PATH=/usr/bin:/bin:/usr/sbin:/sbin
           SHELL=/bin/zsh CURL_HOME=$RUNNER_TEMP/curl sh < "$GITHUB_WORKSPACE/install.sh" # The machine names bash as its shell.
-          zsh -ic 'kexat setup' # A new shell that reads ~/.zshrc, as a new Terminal window does.
+          # The script answers the prompts for a master password. It accepts a setup without a prompt only until the code that asks for one is on main.
+          "$python" -I -B "$GITHUB_WORKSPACE/.github/scripts/setup_vault.py" zsh -ic 'kexat setup' # A new shell that reads ~/.zshrc, as a new Terminal window does.
           pkill -x kexatd # Fails when none runs.
 
   # The check of the two seals of 0.1 with libsodium, a second library (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). It downloads one Ubuntu package, compares its size and SHA-256 before any byte of it is used, unpacks it into a temporary folder and installs nothing. The archive drops a version when a newer one replaces it; the snapshot service keeps it. A new version is a new pin: the values come from the signed index of the archive, and they change here and in that ADR. The script knows the hash of the library file and runs as the base commit has it, so its pull request comes first, and this one right after it: between the two, the check is red everywhere.
