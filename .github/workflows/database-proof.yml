@@ -66,7 +66,27 @@ jobs:
           "$kexat" stop
           "$kexat" start
           printf made-up | "$kexat" add mail
+          printf made-up-2 | "$kexat" add bank
+          "$kexat" list
+          test "$("$kexat" list | wc -l)" -eq 2
           test "$("$kexat" get mail)" = made-up
+          "$kexat" edit mail --name post --username ana
+          test "$("$kexat" get post)" = made-up
+          # A question is answered on a terminal only, which `script` gives.
+          { sleep 3; printf y; sleep 3; printf 'made-up-3\n'; sleep 3; } | script -q /dev/null "$kexat" set-value post
+          test "$("$kexat" get post)" = made-up-3
+          { sleep 3; printf y; sleep 3; } | script -q /dev/null "$kexat" delete bank
+          test "$("$kexat" list | wc -l)" -eq 1
+          "$kexat" stop
+          "$kexat" start
+          test "$("$kexat" get post)" = made-up-3
+          # A restart of the Mac ends the program without a stop and leaves its socket behind.
+          pkill -9 -x kexatd
+          sleep 1
+          "$kexat" list && exit 1
+          "$kexat" start
+          test "$("$kexat" get post)" = made-up-3
+          test "$("$kexat" list | wc -l)" -eq 1
           "$kexat" stop
       - name: Search the system log for lines of SQLCipher
         if: ${{ !cancelled() && runner.os == 'macOS' }}

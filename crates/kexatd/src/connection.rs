@@ -9,7 +9,7 @@ use kexat_ipc::{
     VaultState, is_password, read_request, write_answer, write_refusal,
 };
 use kexat_sys::SecretBuf;
-use kexat_types::{BorrowedSecret, RecordKind, VersionNumber};
+use kexat_types::BorrowedSecret;
 
 use crate::vault::{Job, Outcome, Task};
 
@@ -72,23 +72,15 @@ fn task(frame: &mut impl Read, op_id: u64, request: Request) -> Result<(Kind, Ta
         Request::Hello { .. } => return Err(invalid),
         Request::Setup => (Kind::Setup, Task::Setup),
         Request::Create {
-            kind,
             name,
             username,
-            website,
             value_length,
         } => {
             let value = password(frame, op_id, value_length)?;
-            let name = text(name)?;
-            let task = match (kind, value) {
-                (RecordKind::Login, password) => Task::AddLogin {
-                    name,
-                    username: text(username)?,
-                    website: text(website)?,
-                    password,
-                },
-                (RecordKind::ApiKey, Some(value)) => Task::AddApiKey { name, value },
-                (RecordKind::ApiKey, None) => return Err(invalid),
+            let task = Task::Add {
+                name: text(name)?,
+                username: text(username)?,
+                value,
             };
             (Kind::Create, task)
         }
@@ -139,22 +131,15 @@ fn task(frame: &mut impl Read, op_id: u64, request: Request) -> Result<(Kind, Ta
     })
 }
 
-/// Reads the password that is still on the stream, if there is one.
-fn password(
-    frame: &mut impl Read,
-    op_id: u64,
-    length: Option<u32>,
-) -> Result<Option<SecretBuf>, FrameError> {
+/// Reads the password that is still on the stream.
+fn password(frame: &mut impl Read, op_id: u64, length: u32) -> Result<SecretBuf, FrameError> {
     let invalid = FrameError::Invalid { op_id };
-    let Some(length) = length else {
-        return Ok(None);
-    };
     let length = usize::try_from(length).map_err(|_| invalid)?;
     let no_memory = FrameError::Stream(io::ErrorKind::OutOfMemory);
     let mut value = SecretBuf::new(length).map_err(|_| no_memory)?;
     frame.read_exact(value.expose_mut())?;
     if is_password(&BorrowedSecret::new(value.expose())) {
-        Ok(Some(value))
+        Ok(value)
     } else {
         Err(invalid)
     }
@@ -179,10 +164,7 @@ fn reply(
 ) -> io::Result<()> {
     let answer = match outcome {
         Outcome::Done => Answer::Done,
-        Outcome::Added(id) => Answer::Created {
-            id: *id,
-            version: VersionNumber::FIRST,
-        },
+        Outcome::Added(id) => Answer::Created { id: *id },
         Outcome::Changed(version) => Answer::Changed { version: *version },
         Outcome::Value(value) => Answer::Value(BorrowedSecret::new(value.expose())),
         Outcome::Rows(rows, more) => Answer::Rows { rows, more: *more },
@@ -274,15 +256,13 @@ mod tests {
     #[test]
     fn a_password_goes_to_the_vault_and_comes_back() {
         let vault = |task| match task {
-            Task::AddLogin {
+            Task::Add {
+                value,
                 name,
                 username,
-                website,
-                password,
             } => {
-                let texts = [name.as_str(), username.as_str(), website.as_str()];
-                assert_eq!(texts, ["mail", "ana", "example.com"]);
-                assert_eq!(password.unwrap().expose(), b"made-up");
+                assert_eq!((name.as_str(), username.as_str()), ("mail", "ana"));
+                assert_eq!(value.expose(), b"made-up");
                 Outcome::Added(id())
             }
             Task::SetValue {
@@ -291,7 +271,7 @@ mod tests {
                 value,
             } => {
                 assert_eq!((login, expected), (id(), VersionNumber::FIRST));
-                assert_eq!(value.unwrap().expose(), b"new-made-up");
+                assert_eq!(value.expose(), b"new-made-up");
                 Outcome::Changed(VersionNumber::new(2).unwrap())
             }
             Task::Reveal(..) => Outcome::Value(secret(b"made-up")),
@@ -300,20 +280,15 @@ mod tests {
         let ended = with(vault, |stream| {
             hello(stream);
             let (name, username) = (text("mail"), text("ana"));
+            let value = BorrowedSecret::new(b"made-up");
             let call = Call::Create {
-                kind: RecordKind::Login,
                 name: &name,
                 username: &username,
-                website: &text("example.com"),
-                value: Some(BorrowedSecret::new(b"made-up")),
+                value,
             };
             write_call(&mut &*stream, 2, &call).unwrap();
             let reply = read_reply(&mut &*stream, 2, Kind::Create);
-            let created = Reply::Created {
-                id: id(),
-                version: VersionNumber::FIRST,
-            };
-            assert_eq!(reply, Ok(created));
+            assert_eq!(reply, Ok(Reply::Created { id: id() }));
             let call = Call::Reveal {
                 id: id(),
                 version: None,
@@ -327,7 +302,7 @@ mod tests {
             let call = Call::SetValue {
                 id: id(),
                 expected: VersionNumber::FIRST,
-                value: Some(BorrowedSecret::new(b"new-made-up")),
+                value: BorrowedSecret::new(b"new-made-up"),
             };
             write_call(&mut &*stream, 4, &call).unwrap();
             let version = VersionNumber::new(2).unwrap();
@@ -355,11 +330,9 @@ mod tests {
             let (name, username) = (text("mail"), text(""));
             let value = BorrowedSecret::new(b"two\nlines");
             let call = Call::Create {
-                kind: RecordKind::Login,
                 name: &name,
                 username: &username,
-                website: &text(""),
-                value: Some(value),
+                value,
             };
             write_call(&mut &*stream, 2, &call).unwrap();
         };
@@ -368,11 +341,9 @@ mod tests {
             let (name, username) = (text("mail"), text(""));
             let value = BorrowedSecret::new(b"made-up");
             let call = Call::Create {
-                kind: RecordKind::Login,
                 name: &name,
                 username: &username,
-                website: &text(""),
-                value: Some(value),
+                value,
             };
             write_call(&mut frame, 2, &call).unwrap();
             let place = frame.windows(4).position(|part| part == b"mail").unwrap();
@@ -390,7 +361,7 @@ mod tests {
             let call = Call::SetValue {
                 id: id(),
                 expected: VersionNumber::FIRST,
-                value: Some(BorrowedSecret::new(b"two\nlines")),
+                value: BorrowedSecret::new(b"two\nlines"),
             };
             write_call(&mut &*stream, 2, &call).unwrap();
         };
@@ -457,11 +428,9 @@ mod tests {
                     &mut frame,
                     2,
                     &Call::Create {
-                        kind: RecordKind::Login,
                         name: &name,
                         username: &username,
-                        website: &text(""),
-                        value: Some(value),
+                        value,
                     },
                 )
                 .unwrap();

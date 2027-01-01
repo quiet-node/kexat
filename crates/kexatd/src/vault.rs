@@ -19,21 +19,12 @@ pub(crate) enum Task {
     /// A new vault.
     Setup,
     /// A new login.
-    AddLogin {
+    Add {
         /// Its name.
         name: Text,
         /// Its username.
         username: Text,
-        /// The host name of its website.
-        website: Text,
-        /// Its password, or `None` for one that the vault makes.
-        password: Option<SecretBuf>,
-    },
-    /// A new API key.
-    AddApiKey {
-        /// Its name.
-        name: Text,
-        /// The key.
+        /// Its password.
         value: SecretBuf,
     },
     /// Another password for a login that has the expected version.
@@ -42,8 +33,8 @@ pub(crate) enum Task {
         id: ItemId,
         /// The version that it must have.
         expected: VersionNumber,
-        /// The new password, or `None` for one that the vault makes.
-        value: Option<SecretBuf>,
+        /// The new password.
+        value: SecretBuf,
     },
     /// Another name, another username or both for a login that has the expected version.
     Edit {
@@ -97,8 +88,7 @@ impl Task {
             | Self::Versions(..)
             | Self::Stop => false,
             Self::Setup
-            | Self::AddLogin { .. }
-            | Self::AddApiKey { .. }
+            | Self::Add { .. }
             | Self::SetValue { .. }
             | Self::Edit { .. }
             | Self::Delete { .. }
@@ -266,25 +256,18 @@ fn act(folder: &Path, held: &mut Held, task: Task) -> Result<Outcome, VaultError
             Ok(Outcome::Done)
         }
         (
-            Task::AddLogin {
+            Task::Add {
                 name,
                 username,
-                website,
-                password,
+                value,
             },
             Held::Open(vault),
         ) => vault
             .add(&New::Login {
                 name: name.as_str(),
                 username: username.as_str(),
-                website: website.as_str(),
-                password: new_value(password.as_ref()),
-            })
-            .map(Outcome::Added),
-        (Task::AddApiKey { name, value }, Held::Open(vault)) => vault
-            .add(&New::ApiKey {
-                name: name.as_str(),
-                value: &value,
+                website: "",
+                password: Value::Given(&value),
             })
             .map(Outcome::Added),
         (
@@ -295,7 +278,7 @@ fn act(folder: &Path, held: &mut Held, task: Task) -> Result<Outcome, VaultError
             },
             Held::Open(vault),
         ) => vault
-            .set_value(id, expected, &new_value(value.as_ref()))
+            .set_value(id, expected, &Value::Given(&value))
             .map(Outcome::Changed),
         (
             Task::Edit {
@@ -354,21 +337,14 @@ fn most() -> u32 {
 
 /// A login as a message carries it. A name or a username that no message can carry was not saved by
 /// `kexatd`, so the record counts as damaged.
-fn row(record: kexat_core::Row) -> Result<Row, VaultError> {
+fn row(login: kexat_core::Row) -> Result<Row, VaultError> {
     let text = |stored: String| Text::new(stored.into_bytes()).map_err(|_| VaultError::Damaged);
     Ok(Row {
-        id: record.id,
-        kind: record.kind,
-        name: text(record.name)?,
-        username: text(record.username)?,
-        website: text(record.website)?,
-        version: record.version,
+        id: login.id,
+        name: text(login.name)?,
+        username: text(login.username)?,
+        version: login.version,
     })
-}
-
-/// Where the core takes a new password from.
-fn new_value(given: Option<&SecretBuf>) -> Value<'_> {
-    given.map_or(Value::Generated, Value::Given)
 }
 
 /// The code that `kexat` gets for an error of the vault.
@@ -376,7 +352,6 @@ const fn refusal(error: VaultError) -> Refusal {
     match error {
         VaultError::Exists | VaultError::Invalid => Refusal::InvalidRequest,
         VaultError::NotFound => Refusal::NothingAvailable,
-        VaultError::BadHost => Refusal::BadHost,
         VaultError::Conflict => Refusal::VersionConflict,
         VaultError::Random => Refusal::RandomError,
         _ => Refusal::StorageError,

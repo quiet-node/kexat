@@ -77,10 +77,6 @@ pub(crate) enum Problem {
     Several,
     /// The name or the username breaks a rule.
     BadText,
-    /// The website is no plain host name.
-    BadHost,
-    /// The command is for a login, and this is an API key.
-    NoLogin,
     /// The password breaks a rule.
     BadPassword,
     /// The password was not read to its end.
@@ -106,8 +102,7 @@ impl Problem {
     /// program knows.
     pub(crate) const fn exit_code(self) -> u8 {
         match self {
-            Self::Usage | Self::BadText | Self::NoLogin | Self::BadPassword | Self::Rejected => 2,
-            Self::BadHost => 13,
+            Self::Usage | Self::BadText | Self::BadPassword | Self::Rejected => 2,
             Self::NotFound | Self::NoVersion => 3,
             Self::Several => 12,
             Self::Busy => 16,
@@ -226,7 +221,7 @@ impl fmt::Display for Problem {
                 "The login was changed in the meantime, so nothing was saved. Run the command again."
             }
             Self::NoTerminal => {
-                "kexat asks before it replaces a password or deletes something, and there is no terminal for the question. Nothing was changed."
+                "kexat asks before it replaces a password or deletes a login, and there is no terminal for the question. Nothing was changed."
             }
             Self::Declined => "Nothing was changed.",
             Self::NoRandom => "macOS gave no random numbers, so nothing was saved. Try again.",
@@ -236,19 +231,13 @@ impl fmt::Display for Problem {
             Self::BadText => {
                 "A name has 1 to 256 bytes, a username at most 256, and neither has control characters."
             }
-            Self::BadHost => {
-                "A website is a plain host name in lowercase letters, digits, hyphens and dots, such as example.com. Nothing was saved."
-            }
-            Self::NoLogin => {
-                "This is an API key. It has no username, and kexat makes no value for it. Nothing was changed."
-            }
             Self::BadPassword => {
-                "A password or API key has 1 to 1024 bytes and no control characters. Nothing was saved."
+                "A password has 1 to 1024 bytes and no control characters. Nothing was saved."
             }
             Self::Terminal => {
                 "The terminal could not be put back. If it does not show what you type, run `stty sane`. Nothing was saved."
             }
-            Self::NotRead => "The password or API key could not be read. Nothing was saved.",
+            Self::NotRead => "The password could not be read. Nothing was saved.",
             Self::Cancelled => "Cancelled. Nothing was saved.",
             Self::Rejected => "kexatd refused the request. Nothing was changed.",
             Self::Storage => "kexatd could not read or write the vault. The disk may be full: make room first. Another program may have the vault open: end that one. Run `kexat stop`, copy the vault with `cp -Rp ~/kexat-demo/data ~/kexat-demo/data.copy`, then run `kexat start`. Look with `kexat list` and `kexat versions` before you repeat a change. If something is missing there, keep the copy: it may still have it.",
@@ -272,16 +261,12 @@ can copy the vault with its key, or ask kexatd for each password.
 
   kexat setup                       make a new vault in ~/kexat-demo
   kexat start                       start kexatd, for example after a restart of the Mac
-  kexat add NAME [--username NAME] [--website HOST] [--generate]
-                                    save a login; the password is asked for or read from a pipe,
-                                    or made of 20 random letters and digits with --generate
-  kexat add NAME --api-key          save an API key, which is asked for or read from a pipe
-  kexat list                        show all logins and API keys without the passwords and keys
-  kexat get LOGIN                   show the password of a login or an API key
+  kexat add NAME [--username NAME]  save a login; the password is asked for or read from a pipe
+  kexat list                        show the id, the name and the username of each login
+  kexat get LOGIN                   show the password of a login
   kexat edit LOGIN [--name NAME] [--username NAME]
                                     change the name or the username
-  kexat set-value LOGIN [--generate]
-                                    replace the password; the old one stays as an earlier version
+  kexat set-value LOGIN             replace the password; the old one stays as an earlier version
   kexat delete LOGIN                delete a login
   kexat list --deleted              show the deleted logins
   kexat versions LOGIN              show the number and the time of each version
@@ -290,7 +275,7 @@ can copy the vault with its key, or ask kexatd for each password.
   kexat restore LOGIN --version N   make a copy of a version the current one
   kexat stop                        end kexatd
 
-LOGIN is the name of a login or of an API key, or its id.";
+LOGIN is the name of a login or its id.";
 
 #[cfg(test)]
 mod tests {

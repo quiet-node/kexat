@@ -18,12 +18,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::{env, panic};
 
-use kexat_ipc::{Call, FOLDER, Kind, LONGEST_HOST, Reply, Row, Text};
-use kexat_types::{BorrowedSecret, ItemId, RecordKind, VersionNumber};
+use kexat_ipc::{Call, FOLDER, Kind, Reply, Row, Text};
+use kexat_types::{BorrowedSecret, ItemId, VersionNumber};
 
 use crate::client::{Client, has_vault};
 use crate::problem::Problem;
-use kexat_sys::SecretBuf;
 
 /// One command with its words.
 #[derive(Debug, PartialEq, Eq)]
@@ -32,19 +31,13 @@ enum Command {
     Setup,
     /// `start`
     Start,
-    /// `add NAME [--username NAME] [--website HOST] [--generate]`
-    AddLogin {
+    /// `add NAME [--username NAME]`
+    Add {
         /// The name of the login.
         name: Text,
         /// The username, which can be empty.
         username: Text,
-        /// The host name of the website, which can be empty.
-        website: Text,
-        /// Whether the vault makes the password.
-        generate: bool,
     },
-    /// `add NAME --api-key`
-    AddApiKey(Text),
     /// `list [--deleted]`
     List {
         /// Whether to show the deleted logins instead of the others.
@@ -61,13 +54,8 @@ enum Command {
         /// The new username.
         username: Option<Text>,
     },
-    /// `set-value LOGIN [--generate]`
-    SetValue {
-        /// The name or the id of the login.
-        login: String,
-        /// Whether the vault makes the password.
-        generate: bool,
-    },
+    /// `set-value LOGIN`
+    SetValue(String),
     /// `delete LOGIN`
     Delete(String),
     /// `versions LOGIN`
@@ -116,14 +104,7 @@ fn parse(words: Vec<OsString>) -> Result<Command, Problem> {
         | ["edit", login, "--username", username, "--name", name] => {
             edited(login, Some(name), Some(username))
         }
-        ["set-value", login] => Ok(Command::SetValue {
-            login: login.to_owned(),
-            generate: false,
-        }),
-        ["set-value", login, "--generate"] => Ok(Command::SetValue {
-            login: login.to_owned(),
-            generate: true,
-        }),
+        ["set-value", login] => Ok(Command::SetValue(login.to_owned())),
         ["delete", login] => Ok(Command::Delete(login.to_owned())),
         ["versions", login] => Ok(Command::Versions(login.to_owned())),
         ["restore", login] => Ok(Command::Restore(login.to_owned(), None)),
@@ -131,51 +112,16 @@ fn parse(words: Vec<OsString>) -> Result<Command, Problem> {
             Ok(Command::Restore(login.to_owned(), Some(version(number)?)))
         }
         ["add", "", ..] => Err(Problem::BadText),
-        ["add", name, "--api-key"] => Ok(Command::AddApiKey(text(name)?)),
-        ["add", name, ref options @ ..] => added(text(name)?, options),
+        ["add", name] => Ok(Command::Add {
+            name: text(name)?,
+            username: text("")?,
+        }),
+        ["add", name, "--username", username] => Ok(Command::Add {
+            name: text(name)?,
+            username: text(username)?,
+        }),
         _ => Err(Problem::Usage),
     }
-}
-
-/// Reads the website of a login. Only `kexatd` checks the form of the host name.
-fn host(word: &str) -> Result<Text, Problem> {
-    match text(word) {
-        Ok(host) if u32::try_from(word.len()).is_ok_and(|length| length <= LONGEST_HOST) => {
-            Ok(host)
-        }
-        Ok(_) | Err(Problem::BadText) => Err(Problem::BadHost),
-        Err(problem) => Err(problem),
-    }
-}
-
-/// Reads the options of `add` for a login, in any order.
-fn added(name: Text, mut options: &[&str]) -> Result<Command, Problem> {
-    let (mut username, mut website, mut generate) = (None, None, false);
-    loop {
-        options = match options {
-            [] => break,
-            ["--username", word, rest @ ..] if username.is_none() => {
-                username = Some(text(word)?);
-                rest
-            }
-            ["--website", word, rest @ ..] if website.is_none() => {
-                website = Some(host(word)?);
-                rest
-            }
-            ["--generate", rest @ ..] if !generate => {
-                generate = true;
-                rest
-            }
-            _ => return Err(Problem::Usage),
-        };
-    }
-    let none = text("")?;
-    Ok(Command::AddLogin {
-        name,
-        username: username.unwrap_or_else(|| none.clone()),
-        website: website.unwrap_or(none),
-        generate,
-    })
 }
 
 /// Reads a name or a username. An option that is misspelled, or that stands where a value is missing,
@@ -215,21 +161,7 @@ fn run(command: Command) -> Result<(), Problem> {
     match command {
         Command::Setup => setup(&home, &folder),
         Command::Start => start(&home, &folder),
-        Command::AddLogin {
-            name,
-            username,
-            website,
-            generate,
-        } => add(
-            &folder,
-            RecordKind::Login,
-            [&name, &username, &website],
-            generate,
-        ),
-        Command::AddApiKey(name) => {
-            let none = text("")?;
-            add(&folder, RecordKind::ApiKey, [&name, &none, &none], false)
-        }
+        Command::Add { name, username } => add(&folder, &name, &username),
         Command::List { deleted } => list(&folder, deleted),
         Command::Get(login, version) => get(&folder, &login, version),
         Command::Edit {
@@ -237,7 +169,7 @@ fn run(command: Command) -> Result<(), Problem> {
             name,
             username,
         } => edit(&folder, &login, name.as_ref(), username.as_ref()),
-        Command::SetValue { login, generate } => set_value(&folder, &login, generate),
+        Command::SetValue(login) => set_value(&folder, &login),
         Command::Delete(login) => delete(&folder, &login),
         Command::Versions(login) => versions(&folder, &login),
         Command::Restore(login, version) => restore(&folder, &login, version),
@@ -292,27 +224,21 @@ fn start(home: &Path, folder: &Path) -> Result<(), Problem> {
     say("kexatd is running.")
 }
 
-/// Saves a login or an API key.
-fn add(
-    folder: &Path,
-    kind: RecordKind,
-    [name, username, website]: [&Text; 3],
-    generate: bool,
-) -> Result<(), Problem> {
+/// Saves a login.
+fn add(folder: &Path, name: &Text, username: &Text) -> Result<(), Problem> {
     // First, so that nobody types a password for a `kexatd` that is not there. The connection ends
     // before the prompt, which has no time limit, because `kexatd` serves only a few at once.
     Client::with_vault(folder)?;
-    let value = new_value(kind, generate)?;
+    let value = password::read()?;
     let mut client = Client::with_vault(folder)?;
+    let value = BorrowedSecret::new(value.expose());
     let call = Call::Create {
-        kind,
         name,
         username,
-        website,
-        value: value.as_ref().map(borrowed),
+        value,
     };
     let id = match client.exchange(Kind::Create, &call) {
-        Ok(Reply::Created { id, .. }) => hex(id),
+        Ok(Reply::Created { id }) => hex(id),
         // A write that failed can still be on the disk, which only the next start of `kexatd` shows.
         Err(Problem::Storage | Problem::Closed | Problem::NoAnswer) | Ok(_) => {
             return Err(Problem::SaveUnknown);
@@ -320,29 +246,18 @@ fn add(
         Err(problem) => return Err(problem),
     };
     say(&format!(
-        "Saved with the id {id}. `kexat get {id}` shows the {} for a check.",
-        password::word(kind)
+        "Saved with the id {id}. `kexat get {id}` shows the password for a check."
     ))
 }
 
-/// Asks for a password or an API key, unless the vault shall make the password.
-fn new_value(kind: RecordKind, generate: bool) -> Result<Option<SecretBuf>, Problem> {
-    (!generate).then(|| password::read(kind)).transpose()
-}
-
-/// The secret as a call takes it.
-fn borrowed(value: &SecretBuf) -> BorrowedSecret<'_> {
-    BorrowedSecret::new(value.expose())
-}
-
-/// Shows all logins and API keys, or all deleted ones, in the order of their names.
+/// Shows all logins, or all deleted ones, in the order of their names.
 fn list(folder: &Path, deleted: bool) -> Result<(), Problem> {
     let mut rows = Client::with_vault(folder)?.logins(deleted)?;
     if rows.is_empty() {
         return say(if deleted {
-            "There are no deleted logins and no deleted API keys."
+            "There are no deleted logins."
         } else {
-            "There are no logins yet and no API keys. Save a login with `kexat add NAME`."
+            "There are no logins yet. Save one with `kexat add NAME`."
         });
     }
     rows.sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
@@ -373,9 +288,6 @@ fn edit(
 ) -> Result<(), Problem> {
     let mut client = Client::with_vault(folder)?;
     let row = find(client.logins(false)?, login)?;
-    if row.kind == RecordKind::ApiKey && username.is_some() {
-        return Err(Problem::NoLogin);
-    }
     let call = Call::Edit {
         id: row.id,
         expected: row.version,
@@ -386,24 +298,19 @@ fn edit(
     say(&format!("Saved as version {}.", version.get()))
 }
 
-/// Replaces the password of a login or an API key.
-fn set_value(folder: &Path, login: &str, generate: bool) -> Result<(), Problem> {
+/// Replaces the password of a login.
+fn set_value(folder: &Path, login: &str) -> Result<(), Problem> {
     let row = find(Client::with_vault(folder)?.logins(false)?, login)?;
-    if row.kind == RecordKind::ApiKey && generate {
-        return Err(Problem::NoLogin);
-    }
     password::confirm(&format!(
-        "Replace the {} of {}{}? The present one stays as version {}.",
-        password::word(row.kind),
+        "Replace the password of {}? The present one stays as version {}.",
         title(&row),
-        if generate { " by a random one" } else { "" },
         row.version.get()
     ))?;
-    let value = new_value(row.kind, generate)?;
+    let value = password::read()?;
     let call = Call::SetValue {
         id: row.id,
         expected: row.version,
-        value: value.as_ref().map(borrowed),
+        value: BorrowedSecret::new(value.expose()),
     };
     let version = Client::with_vault(folder)?.change(Kind::SetValue, &call)?;
     say(&format!("Saved as version {}.", version.get()))
@@ -522,22 +429,17 @@ fn title(row: &Row) -> String {
     }
 }
 
-/// One line for each login or API key: the id, which of both it is, the name, the username and the
-/// website, with a hyphen for one that it does not have. Between them is a tab, which no text can hold,
-/// so no name can look like another column.
+/// One line for each login: the id, the name and the username, or a hyphen without one. Between them
+/// is a tab, which no text can hold, so no name can look like a second column.
 fn lines(rows: &[Row]) -> String {
     let lines: Vec<_> = rows
         .iter()
         .map(|row| {
-            let kind = match row.kind {
-                RecordKind::Login => "login",
-                RecordKind::ApiKey => "API key",
-            };
-            let texts = [&row.name, &row.username, &row.website].map(|text| match text.as_str() {
+            let username = match row.username.as_str() {
                 "" => "-",
-                text => text,
-            });
-            format!("{}\t{kind}\t{}", hex(row.id), texts.join("\t"))
+                username => username,
+            };
+            format!("{}\t{}\t{username}", hex(row.id), row.name.as_str())
         })
         .collect();
     lines.join("\n")
@@ -623,65 +525,15 @@ mod tests {
         ] {
             assert_eq!(read(&words), edit(Some("b"), Some("c")));
         }
-        let add = |username, website, generate| {
-            Ok(Command::AddLogin {
+        let add = |username| {
+            Ok(Command::Add {
                 name: text("mail"),
                 username: text(username),
-                website: text(website),
-                generate,
             })
         };
-        let host = "example.com";
-        assert_eq!(read(&["add", "mail"]), add("", "", false));
-        assert_eq!(
-            read(&["add", "mail", "--username", "ana"]),
-            add("ana", "", false)
-        );
-        assert_eq!(
-            read(&["add", "mail", "--website", host]),
-            add("", host, false)
-        );
-        assert_eq!(read(&["add", "mail", "--generate"]), add("", "", true));
-        for words in [
-            [
-                "add",
-                "mail",
-                "--username",
-                "ana",
-                "--website",
-                host,
-                "--generate",
-            ],
-            [
-                "add",
-                "mail",
-                "--generate",
-                "--website",
-                host,
-                "--username",
-                "ana",
-            ],
-        ] {
-            assert_eq!(read(&words), add("ana", host, true));
-        }
-        assert_eq!(
-            read(&["add", "mail", "--api-key"]),
-            Ok(Command::AddApiKey(text("mail")))
-        );
-        for host in ["a\nb", &"a".repeat(254), &"a".repeat(257)] {
-            let words = ["add", "mail", "--website", host];
-            assert_eq!(read(&words), Err(Problem::BadHost));
-        }
-        assert!(read(&["add", "mail", "--website", &"a".repeat(253)]).is_ok());
-        let set = |generate| {
-            Ok(Command::SetValue {
-                login: "mail".to_owned(),
-                generate,
-            })
-        };
-        assert_eq!(read(&["set-value", "mail"]), set(false));
-        assert_eq!(read(&["set-value", "mail", "--generate"]), set(true));
-        let refused: [&[&str]; 29] = [
+        assert_eq!(read(&["add", "mail"]), add(""));
+        assert_eq!(read(&["add", "mail", "--username", "ana"]), add("ana"));
+        let refused: [&[&str]; 21] = [
             &[],
             &["help"],
             &["setup", "x"],
@@ -693,14 +545,6 @@ mod tests {
             &["add", "mail", "--username", "ana", "x"],
             &["add", "mail", "--username", "--generate"],
             &["add", "mail", "--username", "-u"],
-            &["add", "mail", "--username", "ana", "--username", "ben"],
-            &["add", "mail", "--website"],
-            &["add", "mail", "--website", "--generate"],
-            &["add", "mail", "--website", "a", "--website", "b"],
-            &["add", "mail", "--generate", "--generate"],
-            &["add", "mail", "--api-key", "--generate"],
-            &["add", "mail", "--username", "ana", "--api-key"],
-            &["set-value", "mail", "--api-key"],
             &["edit", "mail"],
             &["edit", "mail", "--name"],
             &["edit", "mail", "--username", "--name"],

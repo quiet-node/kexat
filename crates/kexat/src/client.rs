@@ -152,7 +152,6 @@ impl Client {
                 Refusal::VaultLocked => without_vault(self.state),
                 Refusal::NothingAvailable => Problem::NotFound,
                 Refusal::StorageError => Problem::Storage,
-                Refusal::BadHost => Problem::BadHost,
                 Refusal::VersionConflict => Problem::Changed,
                 Refusal::RandomError => Problem::NoRandom,
             }),

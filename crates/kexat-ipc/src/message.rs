@@ -1,10 +1,10 @@
 use std::io::{self, Read, Write};
 use std::ops::RangeInclusive;
 
-use kexat_types::{BorrowedSecret, ItemId, RecordKind, VersionNumber};
+use kexat_types::{BorrowedSecret, ItemId, VersionNumber};
 
 use crate::frame::{CODE, Fields, FrameError, Header, Payload, REPLY};
-use crate::text::{LONGEST_HOST, LONGEST_PASSWORD, LONGEST_TEXT, Text};
+use crate::text::{LONGEST_PASSWORD, LONGEST_TEXT, Text};
 
 /// The largest number of rows in one answer to [`Call::List`] or [`Call::Versions`].
 pub const MOST_ROWS: usize = 100;
@@ -23,9 +23,8 @@ const TAG_1: u16 = 0x0010;
 const TAG_2: u16 = 0x0011;
 const TAG_3: u16 = 0x0012;
 const TAG_4: u16 = 0x0013;
-const TAG_5: u16 = 0x0014;
-const TAG_6: u16 = 0x0015;
-const TAG_7: u16 = 0x0016;
+const CREATE_VALUE: u16 = 0x0015;
+const ROW_VERSION: u16 = 0x0016;
 
 /// The tags of the state of the vault in every reply, of its reason and of the detail.
 const VAULT_STATE: u16 = 0x0006;
@@ -34,7 +33,6 @@ const STATE_DETAIL: u16 = 0x0008;
 
 const NAME: RangeInclusive<u32> = 1..=LONGEST_TEXT;
 const USERNAME: RangeInclusive<u32> = 0..=LONGEST_TEXT;
-const WEBSITE: RangeInclusive<u32> = 0..=LONGEST_HOST;
 const PASSWORD: RangeInclusive<u32> = 1..=LONGEST_PASSWORD;
 
 /// The kinds of messages.
@@ -42,7 +40,7 @@ const PASSWORD: RangeInclusive<u32> = 1..=LONGEST_PASSWORD;
 pub enum Kind {
     /// The first message of a connection.
     Hello,
-    /// Saves a login or an API key.
+    /// Saves a login.
     Create,
     /// Replaces a password.
     SetValue,
@@ -121,8 +119,6 @@ pub enum Refusal {
     VaultLocked,
     /// There is no such login.
     NothingAvailable,
-    /// The website is no plain host name.
-    BadHost,
     /// The vault could not be read or written.
     StorageError,
     /// The login has another version by now than the request names.
@@ -132,12 +128,11 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 7] = [
         Self::ClientOutdated,
         Self::InvalidRequest,
         Self::VaultLocked,
         Self::NothingAvailable,
-        Self::BadHost,
         Self::StorageError,
         Self::VersionConflict,
         Self::RandomError,
@@ -150,7 +145,6 @@ impl Refusal {
             Self::InvalidRequest => 2,
             Self::VaultLocked => 3,
             Self::NothingAvailable => 4,
-            Self::BadHost => 10,
             Self::StorageError => 17,
             Self::VersionConflict => 18,
             Self::RandomError => 28,
@@ -210,18 +204,14 @@ pub enum Call<'a> {
     },
     /// Creates the vault.
     Setup,
-    /// Saves a login or an API key.
+    /// Saves a login.
     Create {
-        /// Which of both.
-        kind: RecordKind,
         /// The name, which is not empty.
         name: &'a Text,
-        /// The username, which can be empty. An API key has none.
+        /// The username, which can be empty.
         username: &'a Text,
-        /// The host name of the website, which can be empty. An API key has none.
-        website: &'a Text,
-        /// The password or the API key, or `None` if the vault shall make the password of a login.
-        value: Option<BorrowedSecret<'a>>,
+        /// The password.
+        value: BorrowedSecret<'a>,
     },
     /// Replaces the password of a login. The old one stays as an earlier version.
     SetValue {
@@ -229,8 +219,8 @@ pub enum Call<'a> {
         id: ItemId,
         /// The version that it has now. With any other one nothing is saved.
         expected: VersionNumber,
-        /// The new password, or `None` if the vault shall make the password of a login.
-        value: Option<BorrowedSecret<'a>>,
+        /// The new password.
+        value: BorrowedSecret<'a>,
     },
     /// Changes the name, the username or both.
     Edit {
@@ -295,20 +285,15 @@ pub enum Request {
     },
     /// Creates the vault.
     Setup,
-    /// Saves a login or an API key. The password or the key is still on the stream.
+    /// Saves a login. The password is still on the stream.
     Create {
-        /// Which of both.
-        kind: RecordKind,
         /// The name. [`Text::new`] checks it.
         name: Vec<u8>,
-        /// The username, empty for an API key. [`Text::new`] checks it.
+        /// The username. [`Text::new`] checks it.
         username: Vec<u8>,
-        /// The host name of the website, empty for an API key. [`Text::new`] checks it.
-        website: Vec<u8>,
-        /// The length of the password or the key, 1 to [`LONGEST_PASSWORD`]. The caller reads exactly
-        /// that many bytes from the stream before anything else. `None` asks the vault to make the
-        /// password of a login.
-        value_length: Option<u32>,
+        /// The length of the password, 1 to [`LONGEST_PASSWORD`]. The caller reads exactly that many
+        /// bytes from the stream before anything else.
+        value_length: u32,
     },
     /// Replaces the password of a login. The new one is still on the stream.
     SetValue {
@@ -317,7 +302,7 @@ pub enum Request {
         /// The version that the client expects.
         expected: VersionNumber,
         /// The length of the password, as in [`Request::Create`].
-        value_length: Option<u32>,
+        value_length: u32,
     },
     /// Changes the name, the username or both.
     Edit {
@@ -371,19 +356,15 @@ pub enum Request {
     },
 }
 
-/// One login or API key of a list, without the password or the key.
+/// One login of a list, without its password.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
     /// The id.
     pub id: ItemId,
-    /// Which of both.
-    pub kind: RecordKind,
     /// The name.
     pub name: Text,
     /// The username, which can be empty.
     pub username: Text,
-    /// The host name of the website, which can be empty.
-    pub website: Text,
     /// The current version.
     pub version: VersionNumber,
 }
@@ -410,8 +391,6 @@ pub enum Answer<'a> {
     Created {
         /// Its id.
         id: ItemId,
-        /// Its version.
-        version: VersionNumber,
     },
     /// The login was changed, deleted or brought back.
     Changed {
@@ -454,8 +433,6 @@ pub enum Reply {
     Created {
         /// Its id.
         id: ItemId,
-        /// Its version.
-        version: VersionNumber,
     },
     /// The login was changed, deleted or brought back.
     Changed {
@@ -502,22 +479,14 @@ pub fn write_call(writer: &mut impl Write, op_id: u64, call: &Call<'_>) -> io::R
         }
         Call::Setup => Kind::Setup,
         Call::Create {
-            kind,
             name,
             username,
-            website,
             value,
         } => {
             payload.field(TAG_1, name.as_str().as_bytes())?;
             payload.field(TAG_2, username.as_str().as_bytes())?;
-            payload.field(TAG_3, &[kind.number()])?;
-            payload.field(TAG_4, website.as_str().as_bytes())?;
-            if let Some(value) = value {
-                let secret = (TAG_6, value, LONGEST_PASSWORD);
-                return payload.write_with_secret(writer, Kind::Create.number(), op_id, secret);
-            }
-            payload.field(TAG_5, &[1])?;
-            Kind::Create
+            let secret = (CREATE_VALUE, value, LONGEST_PASSWORD);
+            return payload.write_with_secret(writer, Kind::Create.number(), op_id, secret);
         }
         Call::SetValue {
             id,
@@ -526,12 +495,8 @@ pub fn write_call(writer: &mut impl Write, op_id: u64, call: &Call<'_>) -> io::R
         } => {
             payload.field(TAG_1, id.as_bytes())?;
             payload.version(TAG_2, *expected)?;
-            if let Some(value) = value {
-                let secret = (TAG_4, value, LONGEST_PASSWORD);
-                return payload.write_with_secret(writer, Kind::SetValue.number(), op_id, secret);
-            }
-            payload.field(TAG_3, &[1])?;
-            Kind::SetValue
+            let secret = (TAG_4, value, LONGEST_PASSWORD);
+            return payload.write_with_secret(writer, Kind::SetValue.number(), op_id, secret);
         }
         Call::Edit {
             id,
@@ -617,25 +582,16 @@ pub fn read_request(reader: &mut impl Read, op_id: u64) -> Result<Request, Frame
         Kind::Create => {
             let name = fields.bytes(TAG_1, &NAME)?.ok_or(fields.invalid())?;
             let username = fields.bytes(TAG_2, &USERNAME)?.ok_or(fields.invalid())?;
-            let kind = record_kind(&mut fields, TAG_3)?;
-            let website = fields.bytes(TAG_4, &WEBSITE)?.ok_or(fields.invalid())?;
-            let invalid = fields.invalid();
-            let value_length = new_value(fields, TAG_5, TAG_6)?;
-            let is_login = !username.is_empty() || !website.is_empty() || value_length.is_none();
-            if kind == RecordKind::ApiKey && is_login {
-                return Err(invalid);
-            }
+            let value_length = fields.last_value(CREATE_VALUE, &PASSWORD)?;
             return Ok(Request::Create {
-                kind,
                 name,
                 username,
-                website,
                 value_length,
             });
         }
         Kind::SetValue => {
             let (id, expected) = target(&mut fields)?;
-            let value_length = new_value(fields, TAG_3, TAG_4)?;
+            let value_length = fields.last_value(TAG_4, &PASSWORD)?;
             return Ok(Request::SetValue {
                 id,
                 expected,
@@ -694,8 +650,7 @@ fn id<R: Read>(fields: &mut Fields<'_, R>) -> Result<Option<ItemId>, FrameError>
     id.map_err(|_| fields.invalid())
 }
 
-/// Reads the login that a change is about and the version that the client expects, or the login that
-/// was saved and its version.
+/// Reads the login that a change is about and the version that the client expects.
 fn target<R: Read>(fields: &mut Fields<'_, R>) -> Result<(ItemId, VersionNumber), FrameError> {
     let id = id(fields)?.ok_or(fields.invalid())?;
     let expected = version(fields, TAG_2)?.ok_or(fields.invalid())?;
@@ -727,26 +682,6 @@ fn is_set<R: Read>(fields: &mut Fields<'_, R>, tag: u16) -> Result<bool, FrameEr
         None => Ok(false),
         Some([1]) => Ok(true),
         Some(_) => Err(fields.invalid()),
-    }
-}
-
-/// Reads the kind of a record, which comes next.
-fn record_kind<R: Read>(fields: &mut Fields<'_, R>, tag: u16) -> Result<RecordKind, FrameError> {
-    let [number] = fields.required(tag)?;
-    RecordKind::from_number(number).map_err(|_| fields.invalid())
-}
-
-/// Reads the end of a request that saves a password: the wish for one that the vault makes, or the
-/// length of the one that is still on the stream.
-fn new_value<R: Read>(
-    mut fields: Fields<'_, R>,
-    generate: u16,
-    value: u16,
-) -> Result<Option<u32>, FrameError> {
-    if is_set(&mut fields, generate)? {
-        fields.finish().map(|()| None)
-    } else {
-        fields.last_value(value, &PASSWORD).map(Some)
     }
 }
 
@@ -782,10 +717,7 @@ pub fn write_answer(
     match answer {
         Answer::Hello { build } => payload.field(TAG_1, &build.to_be_bytes())?,
         Answer::Done | Answer::Refused(_) => {}
-        Answer::Created { id, version } => {
-            payload.field(TAG_1, id.as_bytes())?;
-            payload.version(TAG_2, *version)?;
-        }
+        Answer::Created { id } => payload.field(TAG_1, id.as_bytes())?,
         Answer::Changed { version } => payload.version(TAG_1, *version)?,
         Answer::Value(value) => {
             let secret = (TAG_1, value, LONGEST_PASSWORD);
@@ -806,13 +738,7 @@ pub fn write_answer(
             }
             payload.field(TAG_4, &[u8::from(*more)])?;
             for row in *rows {
-                payload.field(TAG_5, &[row.kind.number()])?;
-            }
-            for row in *rows {
-                payload.field(TAG_6, row.website.as_str().as_bytes())?;
-            }
-            for row in *rows {
-                payload.version(TAG_7, row.version)?;
+                payload.version(ROW_VERSION, row.version)?;
             }
         }
         Answer::Versions { versions, more } => {
@@ -880,10 +806,9 @@ pub fn read_reply(reader: &mut impl Read, op_id: u64, kind: Kind) -> Result<Repl
             state,
         },
         Kind::Setup | Kind::Stop => Reply::Done,
-        Kind::Create => {
-            let (id, version) = target(&mut fields)?;
-            Reply::Created { id, version }
-        }
+        Kind::Create => Reply::Created {
+            id: id(&mut fields)?.ok_or(fields.invalid())?,
+        },
         Kind::Reveal => {
             let length = fields.last_value(TAG_1, &PASSWORD)?;
             return Ok(Reply::Value { length });
@@ -920,8 +845,7 @@ fn fixed_fields<R: Read>(fields: &mut Fields<'_, R>) -> Result<VaultState, Frame
     VaultState::from_numbers((state, reason, detail)).ok_or(fields.invalid())
 }
 
-/// Reads the rows of a list: all ids, then as many names and usernames, whether more rows follow, and
-/// as many kinds, websites and versions.
+/// Reads the rows of a list: all ids, then as many names, usernames and, at the end, versions.
 fn rows<R: Read>(fields: &mut Fields<'_, R>) -> Result<Reply, FrameError> {
     let mut ids = Vec::new();
     while ids.len() < MOST_ROWS
@@ -938,24 +862,13 @@ fn rows<R: Read>(fields: &mut Fields<'_, R>) -> Result<Reply, FrameError> {
         usernames.push(text(fields, TAG_3, &USERNAME)?);
     }
     let more = flag(fields, TAG_4)?;
-    let mut kinds = Vec::new();
-    for _ in &ids {
-        kinds.push(record_kind(fields, TAG_5)?);
-    }
-    let mut websites = Vec::new();
-    for _ in &ids {
-        websites.push(text(fields, TAG_6, &WEBSITE)?);
-    }
     let mut rows = Vec::new();
-    let texts = names.into_iter().zip(usernames).zip(websites);
-    for ((id, kind), ((name, username), website)) in ids.into_iter().zip(kinds).zip(texts) {
+    for ((id, name), username) in ids.into_iter().zip(names).zip(usernames) {
         rows.push(Row {
             id,
-            kind,
             name,
             username,
-            website,
-            version: version(fields, TAG_7)?.ok_or(fields.invalid())?,
+            version: version(fields, ROW_VERSION)?.ok_or(fields.invalid())?,
         });
     }
     Ok(Reply::Rows { rows, more })

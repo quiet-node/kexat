@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 
 use kexat_ipc::{LONGEST_PASSWORD, is_password};
 use kexat_sys::SecretBuf;
-use kexat_types::{BorrowedSecret, RecordKind};
+use kexat_types::BorrowedSecret;
 
 use crate::problem::Problem;
 
@@ -26,10 +26,10 @@ const BACKSPACE: [u8; 2] = [0x08, 0x7F];
 /// # Errors
 ///
 /// [`Problem::BadPassword`], [`Problem::Cancelled`] or [`Problem::NotRead`].
-pub(crate) fn read(kind: RecordKind) -> Result<SecretBuf, Problem> {
+pub(crate) fn read() -> Result<SecretBuf, Problem> {
     if io::stdin().is_terminal() {
         let tty = OpenOptions::new().read(true).write(true).open("/dev/tty");
-        typed(&tty.map_err(|_| Problem::NotRead)?, kind)
+        typed(&tty.map_err(|_| Problem::NotRead)?)
     } else {
         // The standard reader would keep a copy in memory that nobody wipes.
         let mut pipe = unbuffered(io::stdin().as_fd()).map_err(|_| Problem::NotRead)?;
@@ -80,18 +80,13 @@ fn unbuffered(file: BorrowedFd<'_>) -> io::Result<File> {
     file.try_clone_to_owned().map(File::from)
 }
 
-/// What the secret of a record is called.
-pub(crate) fn word(kind: RecordKind) -> &'static str {
-    match kind {
-        RecordKind::Login => "password",
-        RecordKind::ApiKey => "API key",
-    }
-}
-
-/// Asks for a password or an API key on the terminal.
-fn typed(tty: &File, kind: RecordKind) -> Result<SecretBuf, Problem> {
-    let question = format!("Type the {} (not shown, Ctrl-U clears it): ", word(kind));
-    asked(tty, &question, |terminal| keys(terminal))
+/// Asks for a password on the terminal.
+fn typed(tty: &File) -> Result<SecretBuf, Problem> {
+    asked(
+        tty,
+        "Password (not shown, Ctrl-U clears it): ",
+        |terminal| keys(terminal),
+    )
 }
 
 /// Writes a question on the terminal and reads the answer, whose keys are not shown.
