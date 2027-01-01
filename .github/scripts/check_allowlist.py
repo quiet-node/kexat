@@ -62,6 +62,13 @@ MAY_NAME = {
     "crates/kexat-sys": {"dependencies": {"libc", "rusqlite", "zeroize"}},
     "fuzz": {"dependencies": {"libfuzzer-sys"}},
 }
+# The features of `kexat-sys` that a manifest may turn on, by its folder and the table of dependencies; None stands for every one. What is not here turns on none (ADR 0013, amendment "a failed first start of SQLCipher is final", points 4 and 5).
+SYS_FEATURES = {
+    ("crates/kexat-store", "dependencies"): {"sqlite"},
+    ("crates/kexat-store", "build-dependencies"): {"sqlite"},
+    ("crates/kexat-store", "dev-dependencies"): None,
+    ("crates/kexat-core", "dev-dependencies"): {"sqlite-start-seam"},
+}
 OWN_NAME = re.compile(r"kexatd?|kexat-[a-z0-9-]+")
 TREE_LINE = re.compile(r"([A-Za-z0-9_-]+) v([0-9][0-9A-Za-z.+-]*)(?: \(.*\))* \[([A-Za-z0-9_.+,-]*)\](?: \(\*\))?")
 
@@ -201,21 +208,25 @@ def package_named(key, value, shared, name):
 
 
 def check_sqlcipher(root, name):
-    """Yield a line for each thing in a manifest that could bring SQLCipher into another program than the core (ADR 0013, amendment "a failed first start of SQLCipher is final", point 4). `kexat-sys` holds `rusqlite` as an optional dependency and has no default feature, and only the dependency entries of `kexat-store` turn on a feature of `kexat-sys`. The rules take every feature of `kexat-sys` alike, so none has to follow how one feature turns on another."""
+    """Yield a line for each way in which a manifest brings in the SQLCipher of `kexat-sys` outside `kexat-store`, or a test feature of `kexat-sys` into a release (ADR 0013, amendment "a failed first start of SQLCipher is final", points 4 and 5). `kexat-sys` holds `rusqlite` as an optional dependency, has no default feature, and its feature `sqlite` turns on that dependency alone. Only `kexat-store` and the tests of `kexat-core` turn on a feature of `kexat-sys`, as SYS_FEATURES says, and no feature of a package passes one on. This check does not see one thing: a package that depends on `kexat-store` holds SQLCipher too, and is not refused. That needs the dependency graph of each program and comes with the programs."""
     manifest, folder = toml(root, name), os.path.dirname(name)
     top = "fuzz/Cargo.toml" if folder == "fuzz" else "Cargo.toml"
     shared = part(part(toml(root, top), "workspace", dict, top), "dependencies", dict, top)
     features, keys = part(manifest, "features", dict, name), set()
     if folder == "crates/kexat-sys" and part(features, "default", list, name):
         yield f"{name}: it may have no default feature"
+    if folder == "crates/kexat-sys" and part(features, "sqlite", list, name) not in ([], ["dep:rusqlite"]):
+        yield f"{name}: its feature sqlite may turn on only dep:rusqlite"
     for kind, key, value in (*dependencies(manifest, name), *(("workspace.dependencies", *entry) for entry in shared.items() if name == top)):
         package, entry = package_named(key, value, shared, name), value if isinstance(value, dict) else {}
         if folder == "crates/kexat-sys" and package == "rusqlite" and entry.get("optional") is not True:
             yield f"{name}: rusqlite under {kind} must be optional"
         if package == "kexat-sys":
             keys.add(key)
-            if folder != "crates/kexat-store" and part(entry, "features", list, name):
-                yield f"{name}: it may turn on no feature of kexat-sys under {kind}"
+            turned_on = part(entry, "features", list, name, str)
+            allowed = SYS_FEATURES.get((folder, kind), set())
+            if allowed is not None and set(turned_on) - allowed:
+                yield f"{name}: it may turn on {' '.join(('only the feature', *allowed)) if allowed else 'no feature'} of kexat-sys under {kind}"
     for feature in features:
         for item in part(features, feature, list, name, str):
             if "/" in item and item.split("/")[0].removesuffix("?") in keys:

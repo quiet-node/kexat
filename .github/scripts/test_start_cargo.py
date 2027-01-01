@@ -61,7 +61,12 @@ class StartCargo(unittest.TestCase):
         later = re.findall(rf"[Tt]he (?:recorded )?value of `LIBSQLITE3_FLAGS`[^.`]* also holds {words}", text)
         held, name, value = first[0]
         recorded = [f"-U{name}", f"-D{name}={value}", *" ".join((held, *later)).replace("`", "").replace(" and ", " ").split()]
-        self.assertEqual(sorted(SQLITE_FLAGS.split()), sorted(recorded))
+
+        def name_of(word):
+            return word[2:].split("=")[0]
+
+        # The compiler goes by the last word about a name, so the order counts for the words of one name only. Sorting by name keeps that order.
+        self.assertEqual(sorted(SQLITE_FLAGS.split(), key=name_of), sorted(recorded, key=name_of))
 
     def refused(self, message, *command, **variables):
         """The script stops with the message on the error output. Standard output belongs to the command."""
