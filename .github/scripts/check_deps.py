@@ -31,7 +31,7 @@ ROWS = {
 IN_EVERY_PROGRAM = "kexat-types"
 # ADR 0013, amendment "a failed first start of SQLCipher is final": point 4 for SQLCipher, which only `kexatd` holds, and points 3 and 5 for the features that no program has.
 SQLCIPHER = {"rusqlite", "libsqlite3-sys", "sqlcipher-src"}
-NEVER_ON = {("kexat-sys", "sqlite-start-seam"), ("kexat-sys", "sqlite-test-allocator"), ("rusqlite", "session")}
+NEVER_ON = {("kexat-sys", "sqlite-start-seam"), ("kexat-sys", "sqlite-test-allocator"), ("kexat-store", "plain-logins"), ("rusqlite", "session")}
 ONLY_KEXATD = ("kexat-sys", "sqlite")
 
 # Each list below says how often its words stand in which file. The searches are there to catch mistakes, and review has to find source that is written to get past them (AGENTS.md section 4 says the same of the lint levels): a name that the code puts together, for example, or a rare spelling of a call.
