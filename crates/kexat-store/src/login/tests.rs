@@ -6,7 +6,6 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
-    time::Duration,
 };
 
 use kexat_sys::monotonic_now;
@@ -617,12 +616,13 @@ fn child_saves_until_it_is_killed() {
     }
 }
 
-/// `kill -9` at points that the clock picks. Every login that was confirmed is there, and at most the
-/// one after it, whole. This is one cell of SA/S-23; it also searches the files as the test above does.
+/// `kill -9` at 15 points, spread over the time of one save and a little past its end. Nobody can say
+/// which step each one meets. Every login that was confirmed is there, and at most the one after it,
+/// whole. This is one cell of SA/S-23; it also searches the files as the test above does.
 #[test]
 fn a_kill_at_any_point_loses_no_confirmed_login() {
     let place = Place::with_vault("login-kill");
-    for round in 0..15 {
+    for round in 0_u32..15 {
         let mut child = saving_child("login::tests::child_saves_until_it_is_killed", &place)
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -633,11 +633,17 @@ fn a_kill_at_any_point_loses_no_confirmed_login() {
             let line = line.unwrap();
             line.strip_prefix("saved ")?.parse::<usize>().ok()
         });
-        let first = confirmed.next().unwrap();
-        thread::sleep(Duration::from_micros(700).saturating_mul(round));
+        // A save takes longer on one machine than on another, so each round measures it: the mean of
+        // the four saves after the first confirmed one.
+        confirmed.next().unwrap();
+        let start = monotonic_now().unwrap();
+        let known = confirmed.nth(3).unwrap();
+        let four_saves = monotonic_now().unwrap().saturating_sub(start);
+        // Round 12 waits for one whole save.
+        thread::sleep(four_saves.mul_f64(f64::from(round) / 48.0));
         child.kill().unwrap();
         child.wait().unwrap();
-        let last = confirmed.last().unwrap_or(first);
+        let last = confirmed.last().unwrap_or(known);
 
         assert_no_canary(&place);
         let vault = opened(&place);
