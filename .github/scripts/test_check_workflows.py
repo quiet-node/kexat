@@ -628,6 +628,7 @@ jobs:
           - There is no recovery key and no backup. If the key file is lost or damaged, everything saved is lost.
           - There is no log, and Kexat does not notice when somebody puts an older or a changed vault in place. It does not tell you when a saved value has changed.
           - Nothing limits how much a program saves, changes or deletes.
+          - The website of a login is protected by the encryption of the vault file only.
           - Nothing checks the install script before it runs. The checksum finds a damaged download, not a replaced one, and no signature shows who made these programs.
           - Kexat does not look for updates.
           - The programs are not notarized by Apple, and macOS does not ask before their first start.
