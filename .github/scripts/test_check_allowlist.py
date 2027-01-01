@@ -260,7 +260,7 @@ class Allowlist(unittest.TestCase):
         self.assertEqual(self.problems({name: GOOD[name] + 'libfuzzer-sys = "=0.4.10"\n'}), [])
         for text, kind in (("[dev-dependencies]\n", "dev-dependencies"), ("[build-dependencies]\n", "build-dependencies")):
             self.red(f"{name}: it may not name libfuzzer-sys under {kind}", {name: GOOD[name] + text + 'libfuzzer-sys = "=0.4.10"\n'})
-        for name, allowed in (("kexat-crypto", ca.MAY_NAME["crates/kexat-crypto"]), ("kexat-sys", ca.MAY_NAME["crates/kexat-sys"])):
+        for name, allowed in (("kexat-crypto", ca.MAY_NAME["crates/kexat-crypto"]), ("kexat-store", ca.MAY_NAME["crates/kexat-store"]), ("kexat-sys", ca.MAY_NAME["crates/kexat-sys"])):
             for package_name in sorted(allowed["dependencies"]):
                 with self.subTest(name=name, package_name=package_name):
                     files = {file: GOOD[file].replace("kexat-fuzz", name) for file in ("fuzz/Cargo.toml", "fuzz/Cargo.lock")}
@@ -268,10 +268,11 @@ class Allowlist(unittest.TestCase):
                     self.red(f"fuzz/Cargo.toml: it may not name {package_name} under dependencies", files)
 
     def test_the_rows_are_those_of_the_records(self):
-        """The rows of ADR 0045 that are accepted: the amendment on admission in groups, items 5 and 8, and for `libc` the amendment on the calls of the secret buffer. The fuzz package has its row from ADR 0054."""
+        """The rows of ADR 0045 that are accepted: the amendment on admission in groups, items 5 and 8, and for `libc` the amendment on the calls of the secret buffer. `kexat-store` has its row from IMPLEMENTATION_PLAN section 3.6, the fuzz package has its row from ADR 0054."""
         packages = {"chacha20poly1305", "cipher", "getrandom", "hkdf", "hmac", "poly1305", "sha2", "subtle", "zeroize"}
         self.assertEqual(ca.MAY_NAME, {
             "crates/kexat-crypto": {"dependencies": packages},
+            "crates/kexat-store": {"dependencies": {"rusqlite"}},
             "crates/kexat-sys": {"dependencies": {"libc", "zeroize"}},
             "fuzz": {"dependencies": {"libfuzzer-sys"}},
         })
@@ -379,14 +380,17 @@ class Allowlist(unittest.TestCase):
                 self.assertEqual(self.build(f"{name} v{version} []\n"), [f"{name} {version}: this build needs it, and it has no row under Product"])
 
     def test_the_packages_that_build_sqlcipher(self):
-        record = next(Path(__file__).resolve().parents[2].glob("docs/adr/0013-*.md")).read_text(encoding="utf-8")
+        top = Path(__file__).resolve().parents[2]
+        record = next(top.glob("docs/adr/0013-*.md")).read_text(encoding="utf-8")
+        full, _ = ca.SQLCIPHER["sqlcipher-src"]
+        self.assertIn(f"| Version | `{full}` |\n", (top / "third_party/sqlcipher/FILES.md").read_text(encoding="utf-8"))
         self.assertEqual(set(ca.SQLCIPHER), {"rusqlite", "libsqlite3-sys", "sqlcipher-src"})
         for name, (version, checksum) in ca.SQLCIPHER.items():
-            self.assertRegex(record, rf"(?m)^\| `{name}`[^|]* \| `={version}` \| `{checksum}` \|$")
+            self.assertRegex(record, rf"(?m)^\| `{name}`[^|]* \| `={version.partition('+')[0]}` \| `{checksum}` \|$")
             for lock in ("Cargo.lock", "fuzz/Cargo.lock"):
                 with self.subTest(name=name, lock=lock):
                     self.assertEqual(self.build("kexat-types v0.1.0 []\n", {lock: GOOD[lock] + package(name, version, checksum=checksum)}), [])
-                    for other in (package(name, version), package(name, "9.9.9", checksum=checksum), package(name, "9.9.9"), f'[[package]]\nname = "{name}"\nversion = "9.9.9"\n'):
+                    for other in (package(name, version), package(name, version + "+x", checksum=checksum), package(name, "9.9.9", checksum=checksum), package(name, "9.9.9"), f'[[package]]\nname = "{name}"\nversion = "9.9.9"\n'):
                         found = self.build("kexat-types v0.1.0 []\n", {lock: GOOD[lock] + other})
                         self.assertEqual(len(found), 1)
                         self.assertIn(f"{lock}: {name} ", found[0])

@@ -49,15 +49,16 @@ PACKAGE_KEYS = {"name", "version", "edition", "rust-version", "publish", "licens
 WAITING_TIME = {"registry": {"global-min-publish-age": "21 days"}}
 PROFILES = ("minimal", "default", "complete")
 PLAIN_NAME = re.compile(r"[a-z0-9_-]+")
-# The versions and checksums that ADR 0013 records in item 1 of its amendment on the SQLCipher pin.
+# The versions and checksums that ADR 0013 records in item 1 of its amendment on the SQLCipher pin, and the full version of `sqlcipher-src` as the record of its files has it, because a lock file holds that one.
 SQLCIPHER = {
     "rusqlite": ("0.44.0", "18c59678a9392184cbb205d0b162dd5a96950101ed44679c7afbe676dd6e2cb9"),
     "libsqlite3-sys": ("0.41.0", "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"),
-    "sqlcipher-src": ("421.0.0", "dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899"),
+    "sqlcipher-src": ("421.0.0+sqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2", "dbcf02307df45f68565e0dcba007c21db0973d911f1fd5956b24a2cea3f3f899"),
 }
-# The packages from outside that a manifest may name, by the folder of the manifest and the table of dependencies. The rows of the crates are the rows of ADR 0045 that are accepted (amendment of 2026-12-27, item 1; amendment of 2026-12-30 on admission in groups, items 5 and 8; for `libc` also the amendment of 2026-12-30 on the calls of the secret buffer). The row of the fuzz package has the one crate that its targets call (ADR 0054, "4. Fuzzing"). A folder that is not here names no package from outside.
+# The packages from outside that a manifest may name, by the folder of the manifest and the table of dependencies. The rows of the crates are the rows of ADR 0045 that are accepted (amendment of 2026-12-27, item 1; amendment of 2026-12-30 on admission in groups, items 5 and 8; for `libc` also the amendment of 2026-12-30 on the calls of the secret buffer). `kexat-store` has the one package that its row in IMPLEMENTATION_PLAN section 3.6 names, admitted by ADR 0044. The row of the fuzz package has the one crate that its targets call (ADR 0054, "4. Fuzzing"). A folder that is not here names no package from outside.
 MAY_NAME = {
     "crates/kexat-crypto": {"dependencies": {"chacha20poly1305", "cipher", "getrandom", "hkdf", "hmac", "poly1305", "sha2", "subtle", "zeroize"}},
+    "crates/kexat-store": {"dependencies": {"rusqlite"}},
     "crates/kexat-sys": {"dependencies": {"libc", "zeroize"}},
     "fuzz": {"dependencies": {"libfuzzer-sys"}},
 }
