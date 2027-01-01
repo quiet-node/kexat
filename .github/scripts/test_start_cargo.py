@@ -2,12 +2,14 @@
 
 import itertools
 import os
+import re
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent / "start_cargo.sh"
+ADR_0013 = Path(__file__).resolve().parents[2] / "docs/adr/0013-storage-sqlcipher-value-seal.md"
 SQLITE_FLAGS = (
     "-USQLITE_TEMP_STORE -DSQLITE_TEMP_STORE=3 -DSQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init"
     " -USQLITE_ENABLE_LOAD_EXTENSION -DSQLITE_OMIT_LOAD_EXTENSION -USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS"
@@ -49,6 +51,17 @@ class StartCargo(unittest.TestCase):
             "PWD": str(self.checkout),  # The shell of the stand-in sets this one.
         }, result.stderr)
         self.assertIn("CARGO_NET_OFFLINE=false\n", self.start("cargo", "/usr/bin/env").stdout)
+
+    def test_the_sqlite_flags_are_those_of_the_record(self):
+        """ADR 0013 records the value in one sentence of its item 5, and each amendment that adds to it says what the value "also holds". The setting of SQLITE_TEMP_STORE takes back the one of the build script first, hence its two words."""
+        text = ADR_0013.read_text()
+        words = r"(`-[^`]*`(?: and `-[^`]*`)*)"
+        first = re.findall(rf"The recorded value holds {words}, next to the setting for `(SQLITE_TEMP_STORE)=(3)`\.", text)
+        self.assertEqual(len(first), 1)
+        later = re.findall(rf"[Tt]he (?:recorded )?value of `LIBSQLITE3_FLAGS`[^.`]* also holds {words}", text)
+        held, name, value = first[0]
+        recorded = [f"-U{name}", f"-D{name}={value}", *" ".join((held, *later)).replace("`", "").replace(" and ", " ").split()]
+        self.assertEqual(sorted(SQLITE_FLAGS.split()), sorted(recorded))
 
     def refused(self, message, *command, **variables):
         """The script stops with the message on the error output. Standard output belongs to the command."""

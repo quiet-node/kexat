@@ -237,6 +237,88 @@ class Allowlist(unittest.TestCase):
             self.red(f"{name}: it may not name zeroize under dependencies", {name: GOOD[name] + 'zeroize = "=1.8.1"\n'})
         self.red("fuzz/Cargo.toml: it may not name hmac under dependencies", {"fuzz/Cargo.toml": GOOD["fuzz/Cargo.toml"].replace("[workspace]\n", "[workspace.dependencies]\nz = { package = 'hmac' }\n") + "z.workspace = true\n"})
 
+    def with_members(self, changes):
+        """Return the changes, with the packages that hold SQLCipher as members of the workspace."""
+        top, lock = GOOD["Cargo.toml"].replace("]\nexclude", ', "crates/kexat-store", "crates/kexat-sys"]\nexclude'), GOOD["Cargo.lock"]
+        files = {"Cargo.toml": top + changes.get("Cargo.toml", "")}
+        for name in ("kexat-store", "kexat-sys"):
+            lock += f'[[package]]\nname = "{name}"\nversion = "0.1.0"\n'
+            files[f"crates/{name}/Cargo.toml"] = f'[package]\nname = "{name}"\n' + changes.get(f"crates/{name}/Cargo.toml", "")
+        return files | {"Cargo.lock": lock} | {name: GOOD[name] + text for name, text in changes.items() if name not in files}
+
+    def test_the_manifests_of_the_repository_keep_sqlcipher_in_the_core(self):
+        root = Path(__file__).resolve().parents[2]
+        names = [name for name in ("Cargo.toml", "fuzz/Cargo.toml") if (root / name).exists()] + [f"crates/{path.parent.name}/Cargo.toml" for path in root.glob("crates/*/Cargo.toml")]
+        self.assertIn("crates/kexat-sys/Cargo.toml", names)
+        self.assertEqual([line for name in names for line in ca.check_sqlcipher(root, name)], [])
+
+    def test_kexat_sys_brings_in_sqlcipher_only_by_a_feature(self):
+        crate = "crates/kexat-sys/Cargo.toml"
+        shared = '[workspace.dependencies]\nrusqlite = "=0.44.0"\nr = { package = "rusqlite", version = "=0.44.0" }\n'
+        entry = '[dependencies]\nrusqlite = { version = "=0.44.0", optional = true }\n'
+        for text in (
+            entry,
+            entry + '[features]\nsqlite = ["dep:rusqlite"]\nsqlite-start-seam = ["sqlite"]\n',
+            entry + "[features]\ndefault = []\n",
+            "[dependencies]\nrusqlite = { workspace = true, optional = true }\n",
+            '[dependencies]\nzeroize = "=1.8.1"\n',
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.problems(self.with_members({"Cargo.toml": shared, crate: text})), [])
+        for text in (
+            '[dependencies]\nrusqlite = "=0.44.0"\n',
+            '[dependencies]\nrusqlite = { version = "=0.44.0" }\n',
+            '[dependencies]\nrusqlite = { version = "=0.44.0", optional = false }\n',
+            '[dependencies]\nrusqlite = { version = "=0.44.0", optional = "true" }\n',
+            '[dependencies]\nsql = { package = "rusqlite", version = "=0.44.0" }\n',
+            "[dependencies]\nrusqlite.workspace = true\n",
+            "[dependencies]\nr.workspace = true\n",
+            entry + "[target.'cfg(unix)'.dependencies]\nrusqlite = '=0.44.0'\n",
+        ):
+            with self.subTest(text=text):
+                self.red(f"{crate}: rusqlite under dependencies must be optional", self.with_members({"Cargo.toml": shared, crate: text}))
+        for features in (
+            'default = ["dep:rusqlite"]',
+            'default = ["rusqlite"]',
+            'default = ["rusqlite/hooks"]',
+            'default = ["rusqlite?/hooks"]',
+            'default = ["sqlite"]\nsqlite = ["dep:rusqlite"]',
+            'default = ["a"]\na = ["b"]\nb = ["rusqlite"]',
+        ):
+            with self.subTest(features=features):
+                self.red(f"{crate}: it may have no default feature", self.with_members({crate: f"{entry}[features]\n{features}\n"}))
+
+    def test_only_kexat_store_turns_on_a_feature_of_kexat_sys(self):
+        """Each way in which a manifest turns on a feature of a dependency is refused everywhere else, and so is a feature of its own that passes one on, in `kexat-store` too."""
+        store, other, fuzz, top = "crates/kexat-store/Cargo.toml", "crates/kexat-types/Cargo.toml", "fuzz/Cargo.toml", "Cargo.toml"
+        sys_crate = {"crates/kexat-sys/Cargo.toml": '[dependencies]\nrusqlite = { version = "=0.44.0", optional = true }\n[features]\nsqlite = ["dep:rusqlite"]\n'}
+        shared = '[workspace.dependencies]\nkexat-sys = { path = "crates/kexat-sys" }\ns = { package = "kexat-sys", path = "crates/kexat-sys" }\n'
+        on = 'path = "../kexat-sys", features = ["sqlite"]'
+        kinds = ("dependencies", "dev-dependencies", "build-dependencies", "target.x.dev_dependencies", "target.x.build_dependencies", "target.'cfg(unix)'.dependencies")
+        for kind in kinds:
+            named = kind.split(".")[-1].replace("_", "-")
+            for entry in (f"kexat-sys = {{ {on} }}", f's = {{ package = "kexat-sys", {on} }}', 'kexat-sys = { workspace = true, features = ["sqlite"] }', 's = { workspace = true, features = ["rusqlite"] }'):
+                # The fixture has an empty table of dependencies at its end, so each entry goes into one for another target.
+                table = "target.y.dependencies" if kind == "dependencies" else kind
+                with self.subTest(table=table, entry=entry):
+                    text = f"[{table}]\n{entry}\n"
+                    self.assertEqual(self.problems(self.with_members(sys_crate | {top: shared, store: text})), [])
+                    self.red(f"{other}: it may turn on no feature of kexat-sys under {named}", self.with_members(sys_crate | {top: shared, other: text}))
+                    self.red(f"crates/kexat-sys/Cargo.toml: it may turn on no feature of kexat-sys under {named}", self.with_members({top: shared, "crates/kexat-sys/Cargo.toml": text}))
+                    if "workspace" not in entry:
+                        self.red(f"{fuzz}: it may turn on no feature of kexat-sys under {named}", self.with_members(sys_crate | {fuzz: text}))
+        self.red(f"{fuzz}: it may turn on no feature of kexat-sys under workspace.dependencies", self.with_members(sys_crate | {fuzz: f"[workspace.dependencies]\nkexat-sys = {{ {on} }}\n"}))
+        for key in ("kexat-sys = {", 's = { package = "kexat-sys",'):
+            text = f'[workspace.dependencies]\n{key} path = "crates/kexat-sys", features = ["sqlite"] }}\n'
+            self.red(f"{top}: it may turn on no feature of kexat-sys under workspace.dependencies", self.with_members(sys_crate | {top: text}))
+        plain = "[target.y.dependencies]\nkexat-sys = { path = '../kexat-sys', optional = true }\ns.workspace = true\n[features]\n"
+        for name in (store, other):
+            self.assertEqual(self.problems(self.with_members(sys_crate | {top: shared, name: plain + 'a = ["dep:kexat-sys"]\n'})), [])
+            for item in ("kexat-sys/sqlite", "kexat-sys?/sqlite", "s/sqlite", "s?/rusqlite"):
+                for feature in ("default", "a"):
+                    with self.subTest(name=name, item=item, feature=feature):
+                        self.red(f"{name}: its feature {feature} may turn on no feature of kexat-sys", self.with_members(sys_crate | {top: shared, name: f'{plain}{feature} = ["{item}"]\n'}))
+
     def test_the_packages_that_a_workspace_may_describe(self):
         """The root manifest and that of the fuzz package describe only what a manifest of their own workspace may name."""
         for top, up, fine, wrong in (("Cargo.toml", "", ("libc", "hmac"), ("libfuzzer-sys", "p256")), ("fuzz/Cargo.toml", "../", ("libfuzzer-sys",), ("libc", "hmac", "p256"))):
@@ -268,7 +350,7 @@ class Allowlist(unittest.TestCase):
                     self.red(f"fuzz/Cargo.toml: it may not name {package_name} under dependencies", files)
 
     def test_the_rows_are_those_of_the_records(self):
-        """The rows of ADR 0045 that are accepted: the amendment on admission in groups, items 5 and 8, and for `libc` the amendment on the calls of the secret buffer. `kexat-store` has its row from IMPLEMENTATION_PLAN section 3.6, `kexat-sys` has `rusqlite` from ADR 0013 (amendment "a failed first start of SQLCipher is final", point 4), the fuzz package has its row from ADR 0054."""
+        """The rows of ADR 0045 that are accepted: the amendment on admission in groups, items 5 and 8, and for `libc` the amendment on the calls of the secret buffer. `kexat-store` has its row from IMPLEMENTATION_PLAN section 3.2, `kexat-sys` has `rusqlite` from ADR 0013 (amendment "a failed first start of SQLCipher is final", point 4), the fuzz package has its row from ADR 0054."""
         packages = {"chacha20poly1305", "cipher", "getrandom", "hkdf", "hmac", "poly1305", "sha2", "subtle", "zeroize"}
         self.assertEqual(ca.MAY_NAME, {
             "crates/kexat-crypto": {"dependencies": packages},
