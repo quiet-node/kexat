@@ -395,6 +395,28 @@ mod tests {
         });
     }
 
+    /// The messages and the store have tests of their own, and this one covers the way between them.
+    #[test]
+    fn every_byte_of_a_login_gets_into_the_vault() {
+        beside_a_vault("bytes", |folder, connect| {
+            let (name, username) = ("made-up name", "made-up username");
+            // Made up. Each pair of bytes is there once, so that a cut, a shift or a repeat shows.
+            let password: Vec<u8> = (0x4000_u16..0x4200).flat_map(u16::to_be_bytes).collect();
+            assert_eq!(password.len(), LONGEST_PASSWORD);
+            let stream = connect();
+            set_up(&stream);
+            write_create_secret(&mut &stream, 3, name, username, &password).unwrap();
+            let (saved, _) = read_create_secret_reply(&mut &stream, 3).unwrap();
+            assert!(saved.is_ok());
+
+            // The other thread still has the vault open. That can cost SQLite its locks, which only
+            // matter to another process, and none is here.
+            let opened = kexat_store::open(folder).unwrap();
+            let expected = (name.to_owned(), Some(username.to_owned()), password);
+            assert!(opened.plain_logins() == Ok(vec![expected]));
+        });
+    }
+
     #[test]
     fn of_two_saves_of_one_pair_at_the_same_time_exactly_one_is_done() {
         beside_a_vault("same-time", |_, connect| {

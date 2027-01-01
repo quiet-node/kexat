@@ -55,33 +55,9 @@ fn with_key<T>(vault: &OpenVault, action: impl FnOnce(&ValueKey<'_>) -> T) -> T 
     action(&derive_value_key(&master_key, vault_id, &mut bytes).unwrap())
 }
 
-/// Every saved login, sorted by its name. It opens each one at the place that its row names.
+/// Every saved login, sorted by its name.
 fn saved(vault: &OpenVault) -> Vec<Login> {
-    let database = &vault.store.database;
-    let rows: Vec<([u8; 16], [u8; 16], Vec<u8>)> = database
-        .read(|db| {
-            db.prepare("SELECT item_id, version_id, sealed FROM login")?
-                .query_map((), |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-                .collect()
-        })
-        .unwrap();
-    let mut logins: Vec<Login> = with_key(vault, |key| {
-        rows.into_iter()
-            .map(|(item_id, version_id, mut sealed)| {
-                let place = ValuePlace {
-                    item_id: ItemId::from_bytes(item_id).unwrap(),
-                    version_id: VersionId::from_bytes(version_id).unwrap(),
-                };
-                let opened = open_value(key, &place, &mut sealed).unwrap();
-                let login = LoginPayload::decode(RecordKind::Login, &opened).unwrap();
-                (
-                    login.name.to_owned(),
-                    login.username.map(str::to_owned),
-                    login.password.unwrap().expose().to_vec(),
-                )
-            })
-            .collect()
-    });
+    let mut logins = vault.plain_logins().unwrap();
     logins.sort();
     logins
 }

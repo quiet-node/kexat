@@ -11,3 +11,6 @@ workspace = true
 kexat-ipc = { path = "../kexat-ipc" }
 kexat-store = { path = "../kexat-store" }
 kexat-sys = { path = "../kexat-sys" }
+
+[dev-dependencies]
+kexat-store = { path = "../kexat-store", features = ["plain-logins"] }

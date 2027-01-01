@@ -2,6 +2,10 @@
 //! ADR 0016).
 #![forbid(unsafe_code)]
 
+// Only the tests of `kexatd` turn this feature on. No release may hold a way to read a saved login.
+#[cfg(all(feature = "plain-logins", not(debug_assertions)))]
+compile_error!("the feature `plain-logins` is for tests only, never for a release build");
+
 mod database;
 mod folder;
 mod login;

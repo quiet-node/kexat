@@ -7,6 +7,10 @@ publish = false
 [lints]
 workspace = true
 
+# Only the tests of `kexatd` turn on `plain-logins`, which lets them read a saved login. A release build with it stops with an error.
+[features]
+plain-logins = []
+
 [dependencies]
 kexat-crypto = { path = "../kexat-crypto" }
 kexat-files = { path = "../kexat-files" }
