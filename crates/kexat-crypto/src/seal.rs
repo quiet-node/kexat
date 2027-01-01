@@ -1,3 +1,5 @@
+//! Seals and opens one value in the memory of the caller (ADR 0013).
+
 use chacha20poly1305::aead::inout::InOutBuf;
 use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305};
 use kexat_types::{BorrowedSecret, ItemId, VaultId, VersionId};
@@ -12,8 +14,11 @@ pub const MAX_PLAINTEXT_LENGTH: usize = 1_048_576;
 /// How many bytes a stored form has more than its plaintext: the format byte, the nonce and the tag.
 pub const SEAL_OVERHEAD: usize = 1 + NONCE_LENGTH + TAG_LENGTH;
 
+/// The longest stored form.
 const MAX_STORED_LENGTH: usize = MAX_PLAINTEXT_LENGTH + SEAL_OVERHEAD;
+/// The length of a nonce of XChaCha20-Poly1305.
 const NONCE_LENGTH: usize = 24;
+/// The length of a tag of Poly1305.
 const TAG_LENGTH: usize = 16;
 
 /// The only format of release 0.1: XChaCha20-Poly1305 with a random nonce.
@@ -29,23 +34,17 @@ pub struct ValuePlace {
     pub version_id: VersionId,
 }
 
-/// What the tag covers beside the value (ADR 0013, amendment of 2026-12-22, and PD-180).
-pub(crate) struct AssociatedData(pub(crate) Vec<u8>);
-
-impl AssociatedData {
-    /// Joins the five fields, each of a fixed width, in the order of the record.
-    pub(crate) fn new(vault_id: VaultId, place: &ValuePlace, format: u8) -> Self {
-        Self(
-            [
-                Label::Value.bytes(),
-                vault_id.as_bytes(),
-                place.item_id.as_bytes(),
-                place.version_id.as_bytes(),
-                &[format],
-            ]
-            .concat(),
-        )
-    }
+/// What the tag covers beside the value: five fields, each of a fixed width, in the order of the
+/// record (ADR 0013, amendment of 2026-12-22, and PD-180).
+pub(crate) fn join_associated_data(vault_id: VaultId, place: &ValuePlace) -> Vec<u8> {
+    [
+        Label::Value.bytes(),
+        vault_id.as_bytes(),
+        place.item_id.as_bytes(),
+        place.version_id.as_bytes(),
+        &[FORMAT],
+    ]
+    .concat()
 }
 
 /// The reason why no value was sealed. The buffer is then no stored form, and the plaintext can still
@@ -134,13 +133,13 @@ pub(crate) fn seal_with_nonce(
 ) -> Result<(), SealError> {
     let form = StoredForm::split(buffer)?;
     fill_nonce(form.nonce).map_err(|_| SealError::Random)?;
-    let associated_data = AssociatedData::new(key.vault_id, place, FORMAT);
+    let associated_data = join_associated_data(key.vault_id, place);
     run_and_wipe(|| {
         let cipher = XChaCha20Poly1305::new_from_slice(key.bytes).ok()?;
         let tag = cipher
             .encrypt_inout_detached(
                 (&*form.nonce).into(),
-                &associated_data.0,
+                &associated_data,
                 InOutBuf::from(form.value),
             )
             .ok()?;
@@ -172,18 +171,20 @@ pub fn open_value<'a>(
     if *form.format != FORMAT {
         return Err(OpenError::SealFormat);
     }
-    let associated_data = AssociatedData::new(key.vault_id, place, *form.format);
+    let associated_data = join_associated_data(key.vault_id, place);
     run_and_wipe(|| {
         let cipher = XChaCha20Poly1305::new_from_slice(key.bytes).ok()?;
         cipher
             .decrypt_inout_detached(
                 (&*form.nonce).into(),
-                &associated_data.0,
+                &associated_data,
                 InOutBuf::from(&mut *form.value),
                 (&*form.tag).into(),
             )
             .ok()
     })
     .ok_or(OpenError::Authentication)?;
+    // No format has the number 0, so a buffer that holds a plaintext never passes for a stored form.
+    *form.format = 0;
     Ok(BorrowedSecret::new(form.value))
 }

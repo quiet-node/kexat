@@ -1,3 +1,5 @@
+//! The one source of random bytes: the system.
+
 /// The reason why there are no random bytes. The caller then uses no byte of the buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RandomError {

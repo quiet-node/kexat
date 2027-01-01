@@ -18,8 +18,11 @@ use crate::packages::{
     chacha_open, chacha_seal, hkdf_sha256, hmac_sha256, sha256, xchacha_open, xchacha_seal,
 };
 
+/// The first byte of every stored form.
 const FORMAT_BYTE: u8 = 2;
+/// The length of a nonce of XChaCha20-Poly1305.
 const NONCE_SIZE: usize = 24;
+/// The length of a tag of Poly1305.
 const TAG_SIZE: usize = 16;
 
 /// The largest stored form that `seals.json` gives in full.

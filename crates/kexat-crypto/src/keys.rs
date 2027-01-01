@@ -1,3 +1,5 @@
+//! Derives the keys of a vault from its master key (ADR 0016).
+
 use hkdf::Hkdf;
 use kexat_types::{KEY_LENGTH, MasterKey, VaultId};
 use sha2::Sha256;

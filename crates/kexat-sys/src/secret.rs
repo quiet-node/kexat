@@ -1,3 +1,5 @@
+//! The buffer for a secret: pages of its own that are locked in memory and wiped on drop.
+
 use std::ptr::{self, NonNull};
 use std::slice;
 

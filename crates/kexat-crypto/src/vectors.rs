@@ -6,14 +6,17 @@ use kexat_types::{ItemId, KEY_LENGTH, MasterKey, VaultId, VersionId};
 use sha2::{Digest, Sha256};
 
 use crate::keys::Label;
-use crate::seal::{AssociatedData, StoredForm, seal_with_nonce};
+use crate::seal::{StoredForm, join_associated_data, seal_with_nonce};
 use crate::{
     MAX_PLAINTEXT_LENGTH, OpenError, RandomError, SEAL_OVERHEAD, SealError, ValueKey, ValuePlace,
     derive_database_key, derive_value_key, open_value, plaintext_part, seal_value,
 };
 
+/// The inputs and results of the key schedule.
 const KEYS: &str = include_str!("../../../Vectors/0.1/key-schedule.txt");
+/// The inputs of the seals, and the stored forms that are refused.
 const SEAL_INPUTS: &str = include_str!("../../../Vectors/0.1/value-seal.txt");
+/// The sealed bytes that belong to those inputs.
 const SEALS: &str = include_str!("../../../Vectors/known-answers/seals.json");
 
 /// The bytes that lower-case hexadecimal digits stand for.
@@ -162,11 +165,11 @@ fn refusal(bytes: &[u8; KEY_LENGTH], ids: [[u8; 16]; 3], stored: &[u8]) -> OpenE
 }
 
 /// The vault and the place that finished associated data names.
-fn place_in(associated_data: &[u8]) -> (VaultId, ValuePlace) {
-    let mut parts = associated_data.chunks(16).skip(1);
+fn place_in(expected: &[u8]) -> (VaultId, ValuePlace) {
+    let mut parts = expected.chunks(16).skip(1);
     let mut id = || parts.next().unwrap().try_into().unwrap();
     let (vault_id, place) = place([id(), id(), id()]).unwrap();
-    assert_eq!(AssociatedData::new(vault_id, &place, 2).0, associated_data);
+    assert_eq!(join_associated_data(vault_id, &place), expected);
     (vault_id, place)
 }
 
@@ -189,7 +192,8 @@ fn buffer_with(plaintext: &[u8]) -> Vec<u8> {
     buffer
 }
 
-/// Seals with the inputs of a case, compares the stored form with the sealed bytes and opens it.
+/// Seals with the inputs of a case, compares the stored form with the sealed bytes and opens it. The
+/// opened buffer is no stored form any more.
 fn check_seal(case: &str, key: &str, nonce: &str, associated_data: &str, plaintext: &[u8]) {
     let (bytes, (vault_id, place)) = (&array(key), place_in(&unhex(associated_data)));
     let key = ValueKey { vault_id, bytes };
@@ -206,6 +210,7 @@ fn check_seal(case: &str, key: &str, nonce: &str, associated_data: &str, plainte
     assert!(same, "{case}");
     let opened = open_value(&key, &place, &mut stored).unwrap();
     assert!(opened.expose() == plaintext, "{case}");
+    assert_eq!(stored[0], 0, "{case}");
 }
 
 /// Every line of the file is compared.
@@ -246,7 +251,7 @@ fn every_seal_is_that_of_the_vectors() {
             let place = place([array(vault_id), array(item_id), array(version_id)]);
             assert_eq!(place.is_some(), result == "ok", "{case}");
             if let Some((vault_id, place)) = place {
-                let made = AssociatedData::new(vault_id, &place, 2).0;
+                let made = join_associated_data(vault_id, &place);
                 assert_eq!(made, unhex(bytes), "{case}");
             }
             data += 1;

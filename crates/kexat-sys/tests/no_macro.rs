@@ -1,7 +1,7 @@
 //! The compiler does not report `unsafe` code that a macro of this crate puts into another crate,
 //! and clippy does not check a block that a macro writes. So this crate defines no macro.
 
-/// Searches each source file for the word, which finds every way to define one.
+/// Searches each file directly in `src/` for the word, which is part of every way to define one.
 #[test]
 fn the_crate_defines_no_macro() {
     for file in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {

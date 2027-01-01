@@ -1,3 +1,5 @@
+//! Wipes the stack after a computation on secrets.
+
 use zeroize::zeroize_stack;
 
 /// How many bytes of the stack are wiped (ADR 0045, amendment of 2026-12-31). The deepest
