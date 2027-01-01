@@ -603,11 +603,13 @@ pub(crate) mod tests {
         let home = Home::new("damage");
         let folder = place(&home);
         let mut vault = new_vault(&folder);
-        assert!(save(&mut vault, &folder, "made up", "").0.is_ok());
-        drop(vault);
-        // This open leaves no page of the logins in memory.
-        let mut vault = Vault::open(&folder);
-        assert_eq!(vault.state, VaultState::Unlocked);
+        // The open has left every page in the memory of its connection, where no damage of the file
+        // shows. A save of another connection makes SQLite drop these pages. That save also empties the
+        // write-ahead log, so the next read of a page comes from the file. Two open vaults at once can
+        // cost SQLite its locks, which only matter to another process, and none is here.
+        let mut second = Vault::open(&folder);
+        assert!(save(&mut second, &folder, "made up", "").0.is_ok());
+        drop(second);
         let file = folder.join(DATABASE);
         let whole = fs::read(&file).unwrap();
         let mut damaged = whole.clone();
