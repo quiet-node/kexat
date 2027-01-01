@@ -1,25 +1,38 @@
-//! An allocator for SQLite that refuses one request, so that a test can make the start of SQLCipher
-//! fail (ADR 0044, amendment of 2026-12-26). No release has it. So that a check can find it in one, no
-//! function here is inlined, and the name of this module stands in the symbol of each (ADR 0013,
-//! amendment "a failed first start of SQLCipher is final", point 5).
+//! A layer on the allocator of SQLite that refuses one request, so that a test can make the start of
+//! SQLCipher fail (ADR 0044, amendment of 2026-12-26). No release has it. So that a check can find it
+//! in one, no function here is inlined, and the name of this module stands in the symbol of each (ADR
+//! 0013, amendment "a failed first start of SQLCipher is final", point 5).
+//!
+//! It holds no memory of its own. Every block comes from the allocator that SQLite had before, and
+//! goes back to it, so a block from before the layer and one from after it are the same.
 
 use std::{
-    alloc::{Layout, alloc, dealloc, realloc},
     ffi::{c_int, c_void},
     ptr::null_mut,
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
+    sync::{
+        Mutex, MutexGuard, OnceLock, PoisonError,
+        atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
+    },
 };
 
-use rusqlite::ffi::{SQLITE_CONFIG_MALLOC, SQLITE_OK, sqlite3_config, sqlite3_mem_methods};
+use rusqlite::ffi::{
+    SQLITE_CONFIG_GETMALLOC, SQLITE_CONFIG_MALLOC, SQLITE_OK, sqlite3_config, sqlite3_mem_methods,
+};
 
-/// The bytes before each block, which hold its size. It is also the alignment of each block.
-const HEADER: usize = 16;
 /// The sizes that SQLCipher tries for its private heap, one after the other.
-const PRIVATE_HEAP: [usize; 3] = [49_152, 32_768, 16_384];
+const PRIVATE_HEAP: [c_int; 3] = [49_152, 32_768, 16_384];
 /// The size of the shield mask of SQLCipher.
-const SHIELD_MASK: usize = 32;
+const SHIELD_MASK: c_int = 32;
 
-static IS_INSTALLED: AtomicBool = AtomicBool::new(false);
+/// The two functions of the allocator below that ask for memory.
+struct Below {
+    give: unsafe extern "C" fn(c_int) -> *mut c_void,
+    resize: unsafe extern "C" fn(*mut c_void, c_int) -> *mut c_void,
+}
+
+/// Whether [`install`] or [`start_sqlite`](crate::start_sqlite) has run.
+static IS_TOO_LATE: Mutex<bool> = Mutex::new(false);
+static BELOW: OnceLock<Below> = OnceLock::new();
 static REQUESTS: AtomicUsize = AtomicUsize::new(0);
 static REFUSED: AtomicUsize = AtomicUsize::new(0);
 static HAS_PRIVATE_HEAP: AtomicBool = AtomicBool::new(false);
@@ -27,37 +40,76 @@ static IS_MASK_ASKED: AtomicBool = AtomicBool::new(false);
 static IS_MASK_REFUSED: AtomicBool = AtomicBool::new(false);
 static IS_CLOSED: AtomicBool = AtomicBool::new(false);
 
-/// Gives SQLite this allocator, which refuses the request with the number `refused`, counted from 1,
-/// and none for 0. Says whether SQLite took it.
+/// The lock between [`install`] and a start of SQLite.
+#[inline(never)]
+fn too_late() -> MutexGuard<'static, bool> {
+    IS_TOO_LATE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Puts the layer on the allocator of SQLite. It refuses the request with the number `refused`,
+/// counted from 1, and none for 0. Says whether the layer is there.
 ///
-/// Call it once in a process, before anything else uses SQLite: a block of another allocator must
-/// never reach this one.
+/// It is refused after an earlier call, after [`start_sqlite`](crate::start_sqlite), also a failed
+/// one, and when SQLite is running. This lock does not hold back a thread that calls `rusqlite`
+/// without `start_sqlite`, so a program that uses the layer has none.
 #[must_use]
 #[inline(never)]
 pub fn install(refused: usize) -> bool {
-    if IS_INSTALLED.swap(true, SeqCst) {
+    let mut is_too_late = too_late();
+    if *is_too_late {
         return false;
     }
-    REFUSED.store(refused, SeqCst);
-    let methods = sqlite3_mem_methods {
-        xMalloc: Some(give),
-        xFree: Some(take_back),
-        xRealloc: Some(resize),
-        xSize: Some(size_of_block),
-        xRoundup: Some(round_up),
-        xInit: Some(begin),
-        xShutdown: Some(end),
+    *is_too_late = true;
+    let mut below = sqlite3_mem_methods {
+        xMalloc: None,
+        xFree: None,
+        xRealloc: None,
+        xSize: None,
+        xRoundup: None,
+        xInit: None,
+        xShutdown: None,
         pAppData: null_mut(),
+    };
+    #[expect(
+        unsafe_code,
+        reason = "`rusqlite` has no safe function that reads the allocator"
+    )]
+    // SAFETY: with this option the call takes one pointer to this struct and only fills the struct. A
+    // running SQLite answers with an error and does nothing. The lock is held, so no `start_sqlite`
+    // begins meanwhile.
+    let result = unsafe { sqlite3_config(SQLITE_CONFIG_GETMALLOC, &raw mut below) };
+    let (SQLITE_OK, Some(below_give), Some(below_resize)) = (result, below.xMalloc, below.xRealloc)
+    else {
+        return false;
+    };
+    REFUSED.store(refused, SeqCst);
+    BELOW.get_or_init(|| Below {
+        give: below_give,
+        resize: below_resize,
+    });
+    let layer = sqlite3_mem_methods {
+        xMalloc: Some(give),
+        xRealloc: Some(resize),
+        ..below
     };
     #[expect(
         unsafe_code,
         reason = "`rusqlite` has no safe function that sets the allocator"
     )]
     // SAFETY: with this option the call takes one pointer to this struct and copies the struct before
-    // it returns. The functions in it keep the rules of `sqlite3_mem_methods` and need no lock. As the
-    // documentation above asks, nothing in the process has used SQLite yet.
-    let result = unsafe { sqlite3_config(SQLITE_CONFIG_MALLOC, &raw const methods) };
+    // it returns. `give` and `resize` hand each request on to the functions that were there before or
+    // answer with null, and all others are those functions, so no block ever meets an allocator that
+    // did not make it, one from before this call included. A running SQLite answers with an error and
+    // does nothing. The lock is held, so no `start_sqlite` begins meanwhile.
+    let result = unsafe { sqlite3_config(SQLITE_CONFIG_MALLOC, &raw const layer) };
     result == SQLITE_OK
+}
+
+/// Says that a start of SQLite begins: it waits for the end of a running [`install`], and every later
+/// one is refused.
+#[inline(never)]
+pub(crate) fn start_begins() {
+    *too_late() = true;
 }
 
 /// How many requests there were, the refused one included.
@@ -83,9 +135,9 @@ pub(crate) fn close() {
     IS_CLOSED.store(true, SeqCst);
 }
 
-/// Counts a request and says whether it is served.
+/// Counts a request and gives the allocator that serves it, none when it is refused.
 #[inline(never)]
-fn is_served(size: usize) -> bool {
+fn serving(size: c_int) -> Option<&'static Below> {
     if IS_CLOSED.load(SeqCst) {
         std::process::abort();
     }
@@ -97,82 +149,22 @@ fn is_served(size: usize) -> bool {
     if size == SHIELD_MASK && HAS_PRIVATE_HEAP.load(SeqCst) && !IS_MASK_ASKED.swap(true, SeqCst) {
         IS_MASK_REFUSED.store(is_refused, SeqCst);
     }
-    !is_refused
-}
-
-/// The layout of a block of this size with its header, none for a size that no memory has.
-#[inline(never)]
-fn layout(size: usize) -> Option<Layout> {
-    Layout::from_size_align(size.checked_add(HEADER)?, HEADER).ok()
-}
-
-/// Writes the size into the header and gives the block behind it. No memory stays no memory.
-///
-/// # Safety
-///
-/// `start` is null, or the start of a live allocation with `layout(size)`.
-#[expect(unsafe_code, reason = "an allocator for C works on raw memory")]
-#[inline(never)]
-unsafe fn with_header(start: *mut u8, size: usize) -> *mut c_void {
-    if start.is_null() {
-        return null_mut();
-    }
-    // SAFETY: the allocation has `HEADER` bytes before the block, more than a `usize`, and its
-    // alignment is enough for one.
-    unsafe { start.cast::<usize>().write(size) };
-    // SAFETY: the allocation is at least `HEADER` bytes long.
-    let block = unsafe { start.add(HEADER) };
-    block.cast()
-}
-
-/// The start of the allocation of a block, and the size of the block.
-///
-/// # Safety
-///
-/// `block` is a live block that [`with_header`] gave.
-#[expect(unsafe_code, reason = "an allocator for C works on raw memory")]
-#[inline(never)]
-unsafe fn header(block: *mut c_void) -> (*mut u8, usize) {
-    // SAFETY: the block stands `HEADER` bytes behind the start of its allocation.
-    let start = unsafe { block.cast::<u8>().sub(HEADER) };
-    // SAFETY: `with_header` wrote a `usize` there, and nothing else writes to the header.
-    let size = unsafe { start.cast::<usize>().read() };
-    (start, size)
+    if is_refused { None } else { BELOW.get() }
 }
 
 /// `xMalloc`: a new block, null when there is none.
-#[expect(unsafe_code, reason = "an allocator for C works on raw memory")]
-#[inline(never)]
-extern "C" fn give(size: c_int) -> *mut c_void {
-    let Ok(size) = usize::try_from(size) else {
-        return null_mut();
-    };
-    let Some(layout) = layout(size) else {
-        return null_mut();
-    };
-    if !is_served(size) {
-        return null_mut();
-    }
-    // SAFETY: the layout has at least the `HEADER` bytes, so its size is not zero.
-    let start = unsafe { alloc(layout) };
-    // SAFETY: `start` is null or a new allocation with `layout(size)`.
-    unsafe { with_header(start, size) }
-}
-
-/// `xFree`: takes a block back.
 ///
 /// # Safety
 ///
-/// `block` is a live block of this allocator, as SQLite promises, and nobody uses it after this.
-#[expect(unsafe_code, reason = "an allocator for C works on raw memory")]
+/// Only SQLite calls it, as the documentation of `sqlite3_mem_methods` says.
+#[expect(unsafe_code, reason = "the allocator below is one for C")]
 #[inline(never)]
-unsafe extern "C" fn take_back(block: *mut c_void) {
-    // SAFETY: the promise of this function.
-    let (start, size) = unsafe { header(block) };
-    if let Some(layout) = layout(size) {
-        // SAFETY: the allocation starts there and was made with this layout.
-        unsafe { dealloc(start, layout) };
-    }
+unsafe extern "C" fn give(size: c_int) -> *mut c_void {
+    let Some(below) = serving(size) else {
+        return null_mut();
+    };
+    // SAFETY: this is the `xMalloc` that SQLite had, with the argument that SQLite gave.
+    unsafe { (below.give)(size) }
 }
 
 /// `xRealloc`: a block with the content of the old one and a new size. It is a request like a new
@@ -180,55 +172,14 @@ unsafe extern "C" fn take_back(block: *mut c_void) {
 ///
 /// # Safety
 ///
-/// `block` is a live block of this allocator, as SQLite promises, and after an answer other than null
-/// nobody uses it.
-#[expect(unsafe_code, reason = "an allocator for C works on raw memory")]
+/// Only SQLite calls it, as the documentation of `sqlite3_mem_methods` says, with a live block.
+#[expect(unsafe_code, reason = "the allocator below is one for C")]
 #[inline(never)]
 unsafe extern "C" fn resize(block: *mut c_void, size: c_int) -> *mut c_void {
-    let Ok(size) = usize::try_from(size) else {
+    let Some(below) = serving(size) else {
         return null_mut();
     };
-    // SAFETY: the promise of this function.
-    let (start, old_size) = unsafe { header(block) };
-    let (Some(old), Some(new)) = (layout(old_size), layout(size)) else {
-        return null_mut();
-    };
-    if !is_served(size) {
-        return null_mut();
-    }
-    // SAFETY: the allocation was made with the layout `old`. The size of `new` is not zero, and with
-    // the same alignment it is a valid layout.
-    let start = unsafe { realloc(start, old, new.size()) };
-    // SAFETY: `start` is null or an allocation with `layout(size)`.
-    unsafe { with_header(start, size) }
+    // SAFETY: this is the `xRealloc` that SQLite had, with the arguments that SQLite gave. The block
+    // came from the same allocator, because this layer makes none.
+    unsafe { (below.resize)(block, size) }
 }
-
-/// `xSize`: the size of a block.
-///
-/// # Safety
-///
-/// `block` is a live block of this allocator, as SQLite promises.
-#[expect(unsafe_code, reason = "an allocator for C works on raw memory")]
-#[inline(never)]
-unsafe extern "C" fn size_of_block(block: *mut c_void) -> c_int {
-    // SAFETY: the promise of this function.
-    let (_, size) = unsafe { header(block) };
-    // Every size came from a `c_int`.
-    c_int::try_from(size).unwrap_or(0)
-}
-
-/// `xRoundup`: the next multiple of 8, as the allocator of SQLite itself has it.
-#[inline(never)]
-extern "C" fn round_up(size: c_int) -> c_int {
-    size.checked_add(7).map_or(size, |sum| sum & !7)
-}
-
-/// `xInit`: there is nothing to prepare.
-#[inline(never)]
-extern "C" fn begin(_: *mut c_void) -> c_int {
-    SQLITE_OK
-}
-
-/// `xShutdown`: there is nothing to end.
-#[inline(never)]
-extern "C" fn end(_: *mut c_void) {}

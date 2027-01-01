@@ -288,7 +288,7 @@ class Allowlist(unittest.TestCase):
         entry = '[dependencies]\nrusqlite = { version = "=0.44.0", optional = true }\n'
         for text in (
             entry,
-            entry + '[features]\nsqlite = ["dep:rusqlite"]\nsqlite-start-seam = ["sqlite"]\n',
+            entry + '[features]\nsqlite = ["dep:rusqlite"]\nsqlite-start-seam = ["sqlite"]\nsqlite-test-allocator = ["sqlite"]\n',
             entry + "[features]\ndefault = []\n",
             "[dependencies]\nrusqlite = { workspace = true, optional = true }\n",
             '[dependencies]\nzeroize = "=1.8.1"\n',
@@ -380,11 +380,11 @@ class Allowlist(unittest.TestCase):
                             self.assertEqual(self.problems(changes), [])
                         else:
                             self.red(f"{store}: it may turn on only the feature sqlite of kexat-sys under {table}", changes)
-        for feature, only, wrong in (("sqlite", "dep:rusqlite", "sqlite-start-seam"), ("sqlite-start-seam", "sqlite", "allocator")):
-            for items in (f'"{wrong}"', *(f'"{only}", "{item}"' for item in (wrong, "dep:libc", "rusqlite/hooks", "rusqlite?/hooks"))):
+        for feature, only, wrong in (("sqlite", "dep:rusqlite", "sqlite-start-seam"), ("sqlite-start-seam", "sqlite", "sqlite-test-allocator"), ("sqlite-test-allocator", "sqlite", "sqlite-start-seam")):
+            for items in ("", f'"{wrong}"', *(f'"{only}", "{item}"' for item in (wrong, "dep:libc", "rusqlite/hooks", "rusqlite?/hooks"))):
                 with self.subTest(feature=feature, items=items):
                     text = f'[dependencies]\nrusqlite = {{ version = "=0.44.0", optional = true }}\n[features]\n{feature} = [{items}]\n'
-                    self.red(f"crates/kexat-sys/Cargo.toml: its feature {feature} may turn on only {only}", self.with_members({"crates/kexat-sys/Cargo.toml": text}))
+                    self.red(f"crates/kexat-sys/Cargo.toml: its feature {feature} must turn on {only} and nothing else", self.with_members({"crates/kexat-sys/Cargo.toml": text}))
         for name in (store, "crates/kexat-core/Cargo.toml", other):
             for item in ("1", "true", "{}", "[]"):
                 with self.subTest(name=name, item=item), self.assertRaisesRegex(ca.CheckError, f"^{name}: features holds a value of the wrong kind$"):
