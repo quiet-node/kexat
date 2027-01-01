@@ -2118,6 +2118,8 @@ Accepted by the maintainers (PRD PD-186). It records what the owner decided in c
 
 **Revisit conditions.** The design pass reports a blocking finding; a version after 0.0.1 is to run on the owner's Mac before the postponed rows have passed; or 0.0.1 is to be announced or recommended to anyone.
 
+**Note of 2027-01-01 on item 9.** The ADR 0013 amendment of 2027-01-01 (item 2) adds one condition to that list: before the first real secret, Kexat moves to a SQLCipher with SQLite 3.55.0 or newer.
+
 ## Amendment (2027-01-01): the known-answer tests come with the first code of `kexat-crypto`
 
 Accepted 2027-01-01 by the maintainers. It takes effect with the merge of the pull request that adds it. The earlier text stays and is read together with this section.
