@@ -49,6 +49,12 @@ GOOD = {
 }
 
 
+def shutdown_names(root):
+    """Return the files of the crates of Kexat that hold the name of a function that shuts SQLite or SQLCipher down, in code or anywhere else."""
+    names = (b"sqlite3_shutdown", b"sqlcipher_extra_shutdown")
+    return sorted(path.relative_to(root).as_posix() for path in Path(root, "crates").rglob("*") if path.is_file() and any(name in path.read_bytes() for name in names))
+
+
 class Allowlist(unittest.TestCase):
     def write(self, folder, changes):
         """Write the files into the folder and return their names."""
@@ -251,6 +257,30 @@ class Allowlist(unittest.TestCase):
         names = [name for name in ("Cargo.toml", "fuzz/Cargo.toml") if (root / name).exists()] + [f"crates/{path.parent.name}/Cargo.toml" for path in root.glob("crates/*/Cargo.toml")]
         self.assertIn("crates/kexat-sys/Cargo.toml", names)
         self.assertEqual([line for name in names for line in ca.check_sqlcipher(root, name)], [])
+
+    def test_no_crate_of_kexat_names_a_function_that_shuts_sqlite_down(self):
+        """ADR 0013, amendment "SQLite is never shut down, and the memory setting is read back at every open", point 2, for the source of Kexat. Its part for the crates from outside needs the dependency graph of `kexatd`."""
+        root = Path(__file__).resolve().parents[2]
+        self.assertTrue((root / "crates/kexat-sys/src/lib.rs").exists())
+        self.assertEqual(shutdown_names(root), [])
+        for name in ("sqlite3_shutdown", "sqlcipher_extra_shutdown"):
+            for file, text in (
+                ("src/lib.rs", f"unsafe {{ rusqlite::ffi::{name}() }};"),
+                ("src/a/b.rs", f"use rusqlite::ffi::{name} as stop;"),
+                ("src/lib.rs", f'unsafe extern "C" {{ fn {name}() -> i32; }}'),
+                ("src/lib.rs", f'#[link_name = "{name}"]'),
+                ("src/lib.rs", f"// {name}"),
+                ("tests/a.rs", f"r#{name}();"),
+                ("build.rs", f'println!("{name}");'),
+                ("src/a.c", f"/* \udcff */ {name}();"),
+            ):
+                with self.subTest(file=file, text=text), tempfile.TemporaryDirectory() as folder:
+                    path = Path(folder, "crates/kexat-x", file)
+                    path.parent.mkdir(parents=True)
+                    path.write_bytes(b"fn shutdown() {}")
+                    self.assertEqual(shutdown_names(folder), [])
+                    path.write_bytes(text.encode(errors="surrogateescape"))
+                    self.assertEqual(shutdown_names(folder), [f"crates/kexat-x/{file}"])
 
     def test_kexat_sys_brings_in_sqlcipher_only_by_a_feature(self):
         crate = "crates/kexat-sys/Cargo.toml"
