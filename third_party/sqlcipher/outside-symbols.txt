@@ -116,6 +116,6 @@ ___dso_handle=-
 ___stack_chk_fail=libSystem
 ___stack_chk_guard=libSystem
 _bzero=libSystem
-# Put in by the compiler, calling function not proven: a check that a large stack frame still fits on the stack, and a call that fills an array with a repeated value. Both are in libSystem, and neither opens a library or has a part in the encryption. This covers these two names only.
+# Two names that do not occur in sqlcipher.c, so the compiler put them in. Known: both come from libSystem; the first checks that a large stack frame still fits on the stack, and the second fills memory with a repeated pattern of 16 bytes. Not known: which functions of SQLCipher call them. A function of the encryption can be among them. This covers these two names only.
 ___chkstk_darwin=libSystem
 _memset_pattern16=libSystem

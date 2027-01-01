@@ -1,6 +1,6 @@
 # A database from another build of SQLCipher
 
-`other-build.db` is a small encrypted database that no build of Kexat made. Kexat has to read it, which shows that Kexat encrypts pages in the same way as another build of SQLCipher (ADR 0013, amendment "conditions and checks for the SQLCipher pin", item 9, as point 4 of the amendment of 2026-12-25 corrects it). The test is `crates/kexat-store/src/database/tests/known_answer.rs`. The key and the rows are made up and belong to nothing real.
+`other-build.db` is a small encrypted database that no build of Kexat made. Kexat has to read it, which shows that Kexat decrypts and checks the pages of another build of SQLCipher (ADR 0013, amendment "conditions and checks for the SQLCipher pin", item 9, as point 4 of the amendment of 2026-12-25 corrects it). The test is `crates/kexat-store/src/database/tests/known_answer.rs`. The key and the rows are made up and belong to nothing real.
 
 | | |
 |---|---|
