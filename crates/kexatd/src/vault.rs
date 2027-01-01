@@ -42,7 +42,7 @@ struct Vault {
 type FileId = (u64, u64);
 
 impl Vault {
-    /// Opens the vault in `folder`. This repairs and deletes nothing.
+    /// Opens the vault in `folder`. This repairs no damage and deletes no save.
     fn open(folder: &Path) -> Self {
         // Before the open: if another file takes the place in between, every save is refused, and
         // none goes into a file that nobody finds again.

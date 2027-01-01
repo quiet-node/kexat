@@ -132,7 +132,7 @@ impl Problem {
                 "The program kexatd did not start or ended too early: free some space on the disk, restart your Mac and run the command again, and if this comes back, install Kexat again."
             }
             Self::Folder => {
-                "Kexat cannot use the folder ~/Library/Application Support/kexat: do not delete it, because a vault may be in it, but rename it to kexat-old, keep it, and run kexat setup to start with an empty vault."
+                "Kexat cannot use the folder ~/Library/Application Support/kexat: do not delete it, because a vault may be in it, but rename it to kexat-old, keep it, and run kexat setup again to start with an empty vault."
             }
             Self::OtherUser => {
                 "The program that answered was started by another user of this Mac, for example with sudo, so nothing was sent to it: restart your Mac and run the command again."
