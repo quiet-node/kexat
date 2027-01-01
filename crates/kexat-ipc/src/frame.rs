@@ -7,8 +7,9 @@ use kexat_wire::{EncodeError, Writer};
 
 /// The one protocol version of 0.0.1.
 const PROTO: u16 = 1;
-/// The longest run of bytes that is written at once: a request to save a login up to its password, with
-/// the header, a name and a username of 256 bytes each, and the head of the password.
+/// The most bytes of a frame in front of its secret, or of a whole frame that has none. The longest is a
+/// request to save a login: the header, a name and a username of 256 bytes each, and the head of the
+/// password. The password itself is written on its own after that and can be longer.
 const LONGEST_START: usize = 546;
 /// The number of bytes in front of the value of a field: the tag and the length.
 const FIELD_HEAD: u8 = 6;
