@@ -27,7 +27,7 @@ pub(crate) fn list() -> Result<(), Problem> {
 }
 
 /// Writes the lines of the logins: the name, a tab and the username. They are sorted by the name, then by the
-/// username, and a letter counts the same in upper and in lower case if nothing else differs.
+/// username, and upper and lower case count only when two texts are equal without them.
 ///
 /// # Errors
 ///

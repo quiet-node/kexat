@@ -117,8 +117,9 @@ impl<'r, R: Read> Fields<'r, R> {
     }
 
     /// Whether the next field has the tag `tag`. Reads that tag and nothing else, and not even that when the
-    /// rest of the payload is too short for a field: then the read of the next field or
-    /// [`Fields::finish`] refuses the frame. It fails only with the error of the stream.
+    /// rest of the payload is too short for a field. An empty rest means that no field follows. Any other
+    /// short rest is refused by the read of the next field or by [`Fields::finish`]. This call fails only
+    /// with the error of the stream.
     pub(crate) fn has(&mut self, tag: u16) -> Result<bool, FrameError> {
         if self.left < FIELD_HEAD.into() {
             return Ok(false);
