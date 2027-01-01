@@ -679,7 +679,7 @@ jobs:
           python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*
           for manifest in Cargo.toml fuzz/Cargo.toml; do
             if [ ! -e "$manifest" ]; then continue; fi
-            bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$manifest" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph
+            bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$manifest" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
           done
       # Cargo merges the features of all that it builds together. So each package of Kexat is also checked alone: without its development dependencies, as a program is built (ADR 0013, amendment "a failed first start of SQLCipher is final"), and with them, for a package that holds tests only.
       - name: Refuse a package or a feature that is not admitted
@@ -687,8 +687,9 @@ jobs:
           tree() { bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --locked --prefix none "$@"; }
           compare() { tree --format "{p} [{f}]" "$@" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build; }
           compare --workspace
-          members=$(tree --workspace --depth 0 --format "{p}")
-          for member in $(cut -d " " -f 1 <<< "$members"); do
+          members=$(tree --workspace --depth 0 --format "{p}" | cut -d " " -f 1)
+          test -n "$members"
+          for member in $members; do
             echo "$member alone, without and with its tests:"
             compare --package "$member" --edges no-dev
             compare --package "$member"
