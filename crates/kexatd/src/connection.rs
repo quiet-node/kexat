@@ -431,7 +431,7 @@ mod tests {
     /// Every login has the longest name and the longest username, so each full part is the largest one.
     #[test]
     fn a_long_list_comes_in_parts_and_has_each_login_once() {
-        beside_a_vault("list", vault::run, |_, connect| {
+        beside_a_vault("list-parts", vault::run, |_, connect| {
             let locked = (Err(ListError::VaultLocked), VaultState::Uninitialized);
             assert_eq!(list(&connect(), 2, None), locked);
             set_up(&connect());
