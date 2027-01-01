@@ -1,0 +1,121 @@
+# Every symbol that the object file of SQLCipher in `kexatd` takes from outside, each with the library that gives it to the program (ADR 0013, amendment of 2026-12-24, item 3, Proof). A minus sign stands for a symbol that the finished program takes from no library: the linker filled it in or left its code out.
+
+# CommonCrypto, the provider: AES, HMAC and PBKDF2. It is a part of libSystem.
+_CCCryptorCreate=libSystem
+_CCCryptorFinal=libSystem
+_CCCryptorRelease=libSystem
+_CCCryptorUpdate=libSystem
+_CCHmacFinal=libSystem
+_CCHmacInit=libSystem
+_CCHmacUpdate=libSystem
+_CCKeyDerivationPBKDF=libSystem
+# The random numbers of the provider.
+_SecRandomCopyBytes=Security
+_kSecRandomDefault=Security
+# The version of CommonCrypto, which the provider reads from the information of the Security framework.
+_CFBundleGetBundleWithIdentifier=CoreFoundation
+_CFBundleGetValueForInfoDictionaryKey=CoreFoundation
+_CFStringGetCString=CoreFoundation
+___CFConstantStringClassReference=CoreFoundation
+_kCFBundleVersionKey=CoreFoundation
+# Files, memory, time, locks and text, which the source calls by these names.
+_access=libSystem
+_atexit=libSystem
+_atoi=libSystem
+_close=libSystem
+_fchmod=libSystem
+_fchown=libSystem
+_fclose=libSystem
+_fcntl=libSystem
+_flock=libSystem
+_fopen=libSystem
+_fprintf=libSystem
+_fsctl=libSystem
+_fstat=libSystem
+_fstatfs=libSystem
+_fsync=libSystem
+_ftruncate=libSystem
+_futimes=libSystem
+_getcwd=libSystem
+_getenv=libSystem
+_geteuid=libSystem
+_gethostuuid=libSystem
+_getpid=libSystem
+_gettimeofday=libSystem
+_localtime_r=libSystem
+_lstat=libSystem
+_malloc_create_zone=libSystem
+_malloc_default_zone=libSystem
+_malloc_set_zone_name=libSystem
+_malloc_size=libSystem
+_malloc_zone_free=libSystem
+_malloc_zone_malloc=libSystem
+_malloc_zone_realloc=libSystem
+_memchr=libSystem
+_memcmp=libSystem
+_memcpy=libSystem
+_memmove=libSystem
+_memset=libSystem
+_mkdir=libSystem
+_mlock=libSystem
+_mmap=libSystem
+_munlock=libSystem
+_munmap=libSystem
+_nanosleep=libSystem
+_open=libSystem
+_pread=libSystem
+_pthread_mutex_destroy=libSystem
+_pthread_mutex_init=libSystem
+_pthread_mutex_lock=libSystem
+_pthread_mutex_trylock=libSystem
+_pthread_mutex_unlock=libSystem
+_pthread_mutexattr_destroy=libSystem
+_pthread_mutexattr_init=libSystem
+_pthread_mutexattr_settype=libSystem
+_pwrite=libSystem
+_random=libSystem
+_read=libSystem
+_readlink=libSystem
+_rename=libSystem
+_rmdir=libSystem
+_srandomdev=libSystem
+_stat=libSystem
+_statfs=libSystem
+_strchr=libSystem
+_strcmp=libSystem
+_strcspn=libSystem
+_strftime=libSystem
+_strlen=libSystem
+_strncmp=libSystem
+_strrchr=libSystem
+_strspn=libSystem
+_sysconf=libSystem
+_sysctlbyname=libSystem
+_time=libSystem
+_unlink=libSystem
+_utimes=libSystem
+_write=libSystem
+# The folder for temporary files of the user (sqlcipher.c :48230). Only proxy locking asks for it, which SQLite compiles on macOS by default (:40851-40853). It starts with the flag SQLITE_OPEN_AUTOPROXY, with PRAGMA lock_proxy_file or with the matching file control, and Kexat uses none of them.
+_confstr=libSystem
+# Copies that stop the program when they would write past the end of a target of known size. Apple's compiler asks for these forms by default, and the headers of macOS then put them in place of memcpy (for example :47267), memset (:81433), strlcat and strlcpy (both in the code of proxy locking, :48215-48919).
+___memcpy_chk=libSystem
+___memset_chk=libSystem
+___strlcat_chk=libSystem
+___strlcpy_chk=libSystem
+# The one variable that each thread has for itself: the state of a fast random generator (:111028). SQLCipher overwrites memory with its output: its own new heap, what it frees and the keys of a failed derivation (:111423, :111788, :111858, :111979, :112864). No key is made from it. The compiler puts this name into the description of every such variable.
+__tlv_bootstrap=libSystem
+# What the headers of macOS make of `errno`, `stdout`, `stderr` and `os_log`.
+___error=libSystem
+___stderrp=libSystem
+___stdoutp=libSystem
+__os_log_default=libSystem
+__os_log_impl=libSystem
+_os_log_type_enabled=libSystem
+___dso_handle=-
+# What the compiler adds, without a name in the source: the guard of the stack, and a call that fills memory with zeros.
+___stack_chk_fail=libSystem
+___stack_chk_guard=libSystem
+_bzero=libSystem
+# Two names that do not occur in sqlcipher.c, so the compiler put them in. Known: both come from libSystem; the first checks that a large stack frame still fits on the stack, and the second fills memory with a repeated pattern of 16 bytes. Not known: which functions of SQLCipher call them. A function of the encryption can be among them. This covers these two names only.
+___chkstk_darwin=libSystem
+_memset_pattern16=libSystem

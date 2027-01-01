@@ -82,6 +82,12 @@ impl Fault {
             _ => None,
         }
     }
+
+    /// The number of the reason.
+    #[must_use]
+    pub const fn reason(self) -> u16 {
+        self.reason
+    }
 }
 
 /// Why `kexatd` did not set up a vault. The connection stays open.
@@ -93,10 +99,9 @@ pub enum SetupError {
     /// Something is in the place of the vault, and it does not open. The state beside this
     /// error says why.
     VaultLocked,
-    /// The vault could not be written.
+    /// This setup left no vault that opens, and no other error fits (ADR 0060, amendment of 2027-01-01
+    /// on the first two programs, point 2).
     StorageError,
-    /// The system gave no random bytes.
-    RandomError,
 }
 
 impl SetupError {
@@ -106,7 +111,6 @@ impl SetupError {
             Self::VaultExists => 2,
             Self::VaultLocked => 3,
             Self::StorageError => 17,
-            Self::RandomError => 28,
         }
     }
 
@@ -117,10 +121,24 @@ impl SetupError {
             2 => Some(Err(Self::VaultExists)),
             3 => Some(Err(Self::VaultLocked)),
             17 => Some(Err(Self::StorageError)),
-            28 => Some(Err(Self::RandomError)),
             _ => None,
         }
     }
+}
+
+/// Whether the reply to setup can have `outcome` beside `state`, the state after the call (ADR 0060
+/// section 1, step 7). After a failed write there is no vault, or one that does not open: for a vault
+/// that opens, `kexatd` has repeated the last flush, and setup is done.
+const fn go_together(outcome: Result<(), SetupError>, state: VaultState) -> bool {
+    matches!(
+        (outcome, state),
+        (Ok(()) | Err(SetupError::VaultExists), VaultState::Unlocked)
+            | (Err(SetupError::VaultLocked), VaultState::Degraded(_))
+            | (
+                Err(SetupError::StorageError),
+                VaultState::Uninitialized | VaultState::Degraded(_)
+            )
+    )
 }
 
 /// Why there is no reply to a request.
@@ -222,17 +240,23 @@ pub fn read_setup(reader: &mut impl Read, op_id: u64) -> Result<(), FrameError> 
     fields.finish()
 }
 
-/// Writes the reply to setup. `state` is the state of the vault after it.
+/// Writes the reply to setup. `state` is the state of the vault after it: open after `Ok` and
+/// [`SetupError::VaultExists`], degraded with [`SetupError::VaultLocked`], and none or degraded with
+/// [`SetupError::StorageError`].
 ///
 /// # Errors
 ///
-/// The error of `writer`.
+/// [`io::ErrorKind::InvalidInput`] with nothing written for an `outcome` with another state, which
+/// [`read_setup_reply`] would refuse. Else the error of `writer`.
 pub fn write_setup_reply(
     writer: &mut impl Write,
     op_id: u64,
     state: VaultState,
     outcome: Result<(), SetupError>,
 ) -> io::Result<()> {
+    if !go_together(outcome, state) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     let code = outcome.map_or_else(SetupError::number, |()| 0);
     write_reply(writer, SETUP_REPLY.0, op_id, code, state, &[])
 }
@@ -242,14 +266,17 @@ pub fn write_setup_reply(
 ///
 /// # Errors
 ///
-/// Those of [`read_hello_reply`].
+/// Those of [`read_hello_reply`]. An outcome beside a state that [`write_setup_reply`] does not allow
+/// with it breaks [`Rule::Value`].
 pub fn read_setup_reply(
     reader: &mut impl Read,
     op_id: u64,
 ) -> Result<(Result<(), SetupError>, VaultState), ReplyError> {
     let mut fields = open_reply(reader, SETUP_REPLY, op_id)?;
     let (outcome, state) = common_fields(&mut fields, SetupError::outcome)?;
-    let state = state.ok_or(fields.invalid(Rule::Value))?;
+    let state = state
+        .filter(|state| go_together(outcome, *state))
+        .ok_or(fields.invalid(Rule::Value))?;
     fields.finish()?;
     Ok((outcome, state))
 }

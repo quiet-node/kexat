@@ -95,7 +95,8 @@ impl Reader {
         match self {
             Hello => hello(BUILD, 1),
             Setup => Vec::new(),
-            HelloReply | SetupReply => self.reply(0, [2, 4, 12], BUILD),
+            HelloReply => self.reply(0, [2, 4, 12], BUILD),
+            SetupReply => self.reply(3, [2, 4, 12], BUILD),
         }
     }
 
@@ -170,13 +171,13 @@ fn states() -> Vec<(VaultState, [u32; 3])> {
     states
 }
 
-/// Every result of a setup with its code, from the table of code numbers in section 2.
-const RESULTS: [(Result<(), SetupError>, u32); 5] = [
-    (Ok(()), 0),
-    (Err(SetupError::VaultExists), 2),
-    (Err(SetupError::VaultLocked), 3),
-    (Err(SetupError::StorageError), 17),
-    (Err(SetupError::RandomError), 28),
+/// Every result of a setup with its code, from the table of code numbers in section 2, and the
+/// numbers of the states that can be beside it.
+const RESULTS: [(Result<(), SetupError>, u32, &[u32]); 4] = [
+    (Ok(()), 0, &[6]),
+    (Err(SetupError::VaultExists), 2, &[6]),
+    (Err(SetupError::VaultLocked), 3, &[2]),
+    (Err(SetupError::StorageError), 17, &[1, 2]),
 ];
 
 const REFUSALS: [(ReplyError, u32); 2] = [(ReplyError::Outdated, 1), (ReplyError::Refused, 2)];
@@ -193,8 +194,11 @@ fn valid(reader: Reader) -> Vec<(Vec<u8>, Outcome)> {
         if reader == HelloReply {
             frames.push((frame(0), Ok((Some(state), None))));
         } else {
+            let possible = RESULTS
+                .iter()
+                .filter(|(.., beside)| beside.contains(&numbers[0]));
             frames.extend(
-                RESULTS.map(|(result, code)| (frame(code), Ok((Some(state), Some(result))))),
+                possible.map(|(result, code, _)| (frame(*code), Ok((Some(state), Some(*result))))),
             );
         }
     }
@@ -224,10 +228,17 @@ fn one_example_of_each_message_has_the_bytes_of_the_record() {
     for (state, numbers) in states() {
         let expected = HelloReply.frame(&HelloReply.reply(0, numbers, BUILD));
         assert_eq!(written(|to| write_hello_reply(to, state)), expected);
-        for (result, code) in RESULTS {
-            let expected = SetupReply.frame(&SetupReply.reply(code, numbers, BUILD));
-            let bytes = written(|to| write_setup_reply(to, 2, state, result));
-            assert_eq!(bytes, expected);
+        for (result, code, beside) in RESULTS {
+            let mut bytes = Vec::new();
+            let outcome = write_setup_reply(&mut bytes, 2, state, result);
+            if beside.contains(&numbers[0]) {
+                let expected = SetupReply.frame(&SetupReply.reply(code, numbers, BUILD));
+                assert_eq!((outcome.unwrap(), bytes), ((), expected));
+            } else {
+                // The writer refuses what the reader would refuse, and writes nothing.
+                assert_eq!(outcome.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+                assert_eq!(bytes, []);
+            }
         }
     }
 }
@@ -365,7 +376,10 @@ fn only_the_codes_states_reasons_and_details_of_this_release_are_read() {
             }
         };
         for code in (0..=40).chain([0x0100, 0x0300, 0xFFFF]) {
-            check(&reader.reply(code, [6, 0, 0], BUILD), 8);
+            // A code of setup that cannot be beside this state is refused after the last field.
+            let known = reader == SetupReply && RESULTS.iter().any(|(_, own, _)| *own == code);
+            let most = if known { 70 } else { 8 };
+            check(&reader.reply(code, [6, 0, 0], BUILD), most);
         }
         for state in (0..=7).chain([0x0100, 0xFFFF]) {
             for reason in (0..=14).chain([0x0400, 0xFFFF]) {
@@ -385,6 +399,25 @@ fn only_the_codes_states_reasons_and_details_of_this_release_are_read() {
         check(&[&fields[..], &[vec![0]]].concat(), 81);
         fields.last_mut().unwrap()[2] = 0xFF;
         reader.refuses(&reader.frame(&fields), FieldLength, HEADER + 80);
+    }
+}
+
+#[test]
+fn a_setup_reply_is_refused_when_its_code_and_its_state_contradict_each_other() {
+    for (_, code, beside) in RESULTS {
+        for (_, numbers) in states() {
+            let mut fields = SetupReply.reply(code, numbers, BUILD);
+            if beside.contains(&numbers[0]) {
+                assert!(SetupReply.read(&SetupReply.frame(&fields)).0.is_ok());
+                continue;
+            }
+            SetupReply.refuses(&SetupReply.frame(&fields), Value, HEADER + 70);
+            // Like every rule between two fields: before the bytes left over, after the last field.
+            let longer = [&fields[..], &[vec![0]]].concat();
+            SetupReply.refuses(&SetupReply.frame(&longer), Value, HEADER + 70);
+            fields[8][1] = 0xFF;
+            SetupReply.refuses(&SetupReply.frame(&fields), Tag, HEADER + 69);
+        }
     }
 }
 

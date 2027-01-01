@@ -16,6 +16,37 @@ SQLITE_FLAGS = (
     " -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB"
     " -DSQLCIPHER_OMIT_DEFAULT_LOGGING -DSQLITE_MAX_COLUMN=16 -DSQLITE_MAX_EXPR_DEPTH=16"
 )
+# Each of these variables could change what is built or with what, and each stops the script. Names for one target are here for two targets, and with hyphens where the crate `cc` also reads that spelling.
+PLANTED = (
+    # Programs that Cargo, rustc or `cc` would start.
+    *("RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_RUSTC", "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER"),
+    *("CC_aarch64_apple_darwin", "CC_aarch64-apple-darwin", "CC_x86_64-unknown-linux-gnu", "HOST_CC", "TARGET_CC", "CC_KNOWN_WRAPPER_CUSTOM", "CRATE_CC_NO_DEFAULTS"),
+    *("AR", "AR_aarch64_apple_darwin", "AR_aarch64-apple-darwin", "HOST_AR", "TARGET_AR", "ARFLAGS", "RANLIB", "RANLIB_aarch64-apple-darwin", "RANLIBFLAGS", "CROSS_COMPILE"),
+    *("CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER", "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER", "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER"),
+    *("DEVELOPER_DIR", "TOOLCHAINS", "COMPILER_PATH", "GCC_EXEC_PREFIX"),
+    # Another library than the SQLCipher of the crate, or another provider. The long names are those for one target.
+    *("OPENSSL_DIR", "OPENSSL_LIB_DIR", "OPENSSL_INCLUDE_DIR", "LIBSQLITE3_SYS_USE_PKG_CONFIG"),
+    *("AARCH64_APPLE_DARWIN_OPENSSL_DIR", "AARCH64_APPLE_DARWIN_OPENSSL_LIB_DIR", "AARCH64_APPLE_DARWIN_OPENSSL_INCLUDE_DIR", "X86_64_UNKNOWN_LINUX_GNU_OPENSSL_DIR"),
+    *("LIBRARY_PATH", "LD_LIBRARY_PATH", "LD_DYLD_PATH", "SYSROOT", "DEP_OPENSSL_INCLUDE", "LIBSQLITE3_SYS_BUNDLING"),
+    *("SQLCIPHER_LIB_DIR", "SQLCIPHER_INCLUDE_DIR", "SQLCIPHER_STATIC", "SQLCIPHER_NO_PKG_CONFIG"),
+    *("SQLITE3_LIB_DIR", "SQLITE3_INCLUDE_DIR", "SQLITE3_STATIC", "SQLITE3_NO_PKG_CONFIG"),
+    *("PKG_CONFIG", "PKG_CONFIG_PATH", "PKG_CONFIG_PATH_aarch64_apple_darwin", "PKG_CONFIG_PATH_aarch64-apple-darwin", "HOST_PKG_CONFIG_PATH", "TARGET_PKG_CONFIG_PATH"),
+    # Flags, macros and folders for the C compiler.
+    *("CFLAGS", "CFLAGS_aarch64_apple_darwin", "CFLAGS_aarch64-apple-darwin", "CFLAGS_x86_64-unknown-linux-gnu", "HOST_CFLAGS", "TARGET_CFLAGS"),
+    *("CPPFLAGS", "CPPFLAGS_aarch64_apple_darwin", "CPPFLAGS_aarch64-apple-darwin", "HOST_CPPFLAGS", "TARGET_CPPFLAGS"),
+    *("CXX", "CXX_aarch64-apple-darwin", "CXXFLAGS", "CXXSTDLIB", "CXXSTDLIB_STATIC"),
+    *("SQLITE_MAX_VARIABLE_NUMBER", "SQLITE_MAX_EXPR_DEPTH", "SQLITE_MAX_COLUMN"),
+    *("CPATH", "C_INCLUDE_PATH", "CCC_OVERRIDE_OPTIONS", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET"),
+    *("CPLUS_INCLUDE_PATH", "OBJC_INCLUDE_PATH", "OBJCPLUS_INCLUDE_PATH", "IPHONEOS_DEPLOYMENT_TARGET", "RC_DEBUG_OPTIONS", "SOURCE_DATE_EPOCH"),
+    # Flags for rustc, and a folder with descriptions of targets.
+    *("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS", "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS", "RUST_TARGET_PATH"),
+    # Another form of the crate `libc`.
+    *("LIBC_CI", "RUST_LIBC_UNSTABLE_MUSL_V1_2_3", "RUST_LIBC_UNSTABLE_GNU_TIME_BITS"),
+    # Settings of Cargo that have a variable: where the packages come from, and folders with old files.
+    *("CARGO_SOURCE_CRATES_IO_REPLACE_WITH", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"),
+    # Variables that the script sets itself.
+    *("CC", "CLANG_NO_DEFAULT_CONFIG", "CC_ENABLE_DEBUG_OUTPUT", "LIBSQLITE3_FLAGS", "CARGO", "CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN"),
+)
 
 
 class StartCargo(unittest.TestCase):
@@ -43,14 +74,38 @@ class StartCargo(unittest.TestCase):
         return subprocess.run(["bash", str(SCRIPT), *command], cwd=folder or self.checkout, env=env, capture_output=True, text=True, timeout=60)
 
     def test_only_the_listed_variables_reach_the_command(self):
-        result = self.start("cargo", "/usr/bin/env", RUSTFLAGS="-C x", CARGO_BUILD_RUSTC="x", RUSTC_WRAPPER="x", RUSTUP_TOOLCHAIN="nightly", CARGO_HOME="/x", CARGO_NET_OFFLINE="true", LIBSQLITE3_FLAGS="-DSQLITE_DEBUG")
-        self.assertEqual(dict(line.split("=", 1) for line in result.stdout.splitlines()[1:]), {
+        """This is the recorded list of variables for every build in CI, since both jobs that build start Cargo through this script (ADR 0013, amendment of 2026-12-24, item 3, closed inputs)."""
+        listed = {
             "PATH": f"{self.programs}:/usr/bin:/bin", "HOME": str(self.top), "RUSTUP_HOME": f"{self.top}/.rustup",
             "RUSTUP_TOOLCHAIN": "1.100.1", "CARGO_HOME": f"{self.top}/temp/cargo-home", "CARGO_NET_OFFLINE": "true",
-            "CARGO": f"{self.programs}/cargo", "LIBSQLITE3_FLAGS": SQLITE_FLAGS,
-            "PWD": str(self.checkout),  # The shell of the stand-in sets this one.
-        }, result.stderr)
+            "CARGO": f"{self.programs}/cargo", "LIBSQLITE3_FLAGS": SQLITE_FLAGS, "CC_ENABLE_DEBUG_OUTPUT": "1",
+            "CC": "/usr/bin/cc", "CLANG_NO_DEFAULT_CONFIG": "1",
+        }
+        # Without the script the unknown variable arrives, so its absence below is the work of the script.
+        direct = subprocess.run([self.programs / "cargo", "/usr/bin/env"], env={"UNKNOWN": "/planted"}, capture_output=True, text=True, timeout=60)
+        self.assertIn("UNKNOWN=/planted", direct.stdout.splitlines())
+        result = self.start("cargo", "/usr/bin/env", CARGO_NET_OFFLINE="true", UNKNOWN="/planted")
+        reached = dict(line.split("=", 1) for line in result.stdout.splitlines()[1:])
+        self.assertEqual(reached.pop("PWD"), str(self.checkout))  # The shell of the stand-in sets this one.
+        self.assertEqual(reached, listed, result.stderr)
         self.assertIn("CARGO_NET_OFFLINE=false\n", self.start("cargo", "/usr/bin/env").stdout)
+
+    def test_a_variable_that_could_change_the_build_stops_it(self):
+        """The message holds the name alone, since a value could be private. An empty value counts too: `cc` takes an empty CC as set."""
+        for name, value in itertools.product(PLANTED, ("/planted", "")):
+            with self.subTest(name, value=value):
+                self.refused(f"Cargo does not start, because these variables could change the build: {name}", "cargo", **{name: value})
+
+    def test_all_such_variables_are_named_at_once(self):
+        result = self.start("cargo", CFLAGS="/planted", RUSTFLAGS="/planted")
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertEqual(sorted(result.stderr.split(": ")[1].split()), ["CFLAGS", "RUSTFLAGS"])
+
+    def test_a_line_break_neither_fakes_nor_hides_a_name(self):
+        self.assertEqual(self.start("cargo", UNKNOWN="x\nCFLAGS=1\nCC=2").stdout, "pinned\n")
+        stopped = "Cargo does not start, because these variables could change the build: "
+        self.refused(stopped + "CFLAGS", "cargo", CFLAGS="x\nUNKNOWN=1")
+        self.refused(stopped + "CC_x???notice??y", "cargo", **{"CC_x\n::notice::y": "1"})
 
     def test_the_sqlite_flags_are_those_of_the_record(self):
         """ADR 0013 records the value in one sentence of its item 5, and each amendment that adds to it says what the value "also holds". The setting of SQLITE_TEMP_STORE takes back the one of the build script first, hence its two words."""

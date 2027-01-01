@@ -193,6 +193,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kexat"
+version = "0.0.1"
+dependencies = [
+ "kexat-ipc",
+ "kexat-sys",
+ "kexat-types",
+]
+
+[[package]]
 name = "kexat-crypto"
 version = "0.1.0"
 dependencies = [
@@ -249,6 +258,15 @@ version = "0.1.0"
 [[package]]
 name = "kexat-wire"
 version = "0.1.0"
+
+[[package]]
+name = "kexatd"
+version = "0.0.1"
+dependencies = [
+ "kexat-ipc",
+ "kexat-store",
+ "kexat-sys",
+]
 
 [[package]]
 name = "libc"

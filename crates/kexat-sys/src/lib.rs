@@ -5,6 +5,7 @@
 //! 0044, amendment of 2026-12-26; the second is for one test program only.
 
 mod clock;
+mod core_dump;
 #[cfg(feature = "sqlite-test-allocator")]
 pub mod kexat_sqlite_test_allocator;
 mod peer;
@@ -14,8 +15,9 @@ mod secret;
 mod sqlite;
 
 pub use clock::monotonic_now;
+pub use core_dump::forbid_core_dumps;
 pub use peer::{PeerRefused, check_peer};
-pub use private_file::{NotPrivate, PrivateKind, check_private, open_private};
+pub use private_file::{NotPrivate, PrivateKind, belongs_to_me, check_private, open_private};
 pub use secret::{SecretBuf, SecretBufError};
 #[cfg(feature = "sqlite-start-seam")]
 pub use sqlite::kexat_sqlite_test_start as sqlite_seam;

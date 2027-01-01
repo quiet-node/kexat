@@ -274,8 +274,8 @@ RUST_JOB = """\
     strategy:
       fail-fast: false
       matrix:
-        # Only an answer that reads true, in any letter case, leaves the macOS leg out.
-        include: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '[{"os":"ubuntu-24.04"}]' || '[{"os":"ubuntu-24.04"},{"os":"macos-26","macos":26}]') }}
+        # Only an answer that reads true, in any letter case, leaves the macOS legs out.
+        include: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '[{"os":"ubuntu-24.04"}]' || '[{"os":"ubuntu-24.04"},{"os":"macos-15","macos":15},{"os":"macos-26","macos":26},{"os":"xcode-27","macos":27}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -375,10 +375,80 @@ RUST_JOB = """\
           bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fmt --all --check
       - name: Run clippy
         run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo clippy --workspace --all-targets --locked -- -D warnings
+      # It also puts both programs side by side into target/debug, where the tests of `kexat` start the `kexatd` beside it: Cargo builds the program of a package for the integration tests of that package only.
       - name: Build
         run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --workspace --locked
       - name: Test
         run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --workspace --locked"""
+# Up to its first build the job of the programs is the job `rust`, but for its machine and for the step that takes the scripts.
+PROGRAMS_JOB = (
+    re.sub(r"(?m)^        # Only an answer .*\n        include: .*$", lambda _: """\
+        # As in the job `rust`; on Linux the last steps are left out.
+        include: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '[{"os":"ubuntu-24.04"}]' || '[{"os":"macos-26","macos":26}]') }}""", RUST_JOB)
+    .split("      # Cargo merges the features")[0]
+    .replace("Take the scripts of this job as the base commit has them", "Take the scripts of this job, from the base commit where it has them")
+    .replace("check_allowlist.py check_fetched.py log_text.py", "check_allowlist.py check_deps.py check_fetched.py check_programs.py check_sqlcipher_build.py log_text.py")
+    .replace("""\
+# First introduction.
+""", """\
+# First introduction.
+            if [ "$name" = start_cargo.sh ] && ! git cat-file blob "$from:.github/scripts/$name" | grep CC_ENABLE_DEBUG_OUTPUT=1 > /dev/null; then from=$HEAD; fi
+""")
+    + """\
+      # The graph of each program alone and without its tests, as the next step builds it.
+      - name: Compare what each program is built from with the list of packages
+        run: |
+          for program in kexat kexatd; do
+            bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --package "$program" --locked --prefix none --edges no-dev --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build
+          done
+      - name: Refuse a program with a crate or a use of SQLite that is not recorded
+        run: python3 -I "$RUNNER_TEMP/scripts/check_deps.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+      # A build runs the build scripts and the procedural macros of our own packages, and so code of the pull request in front of the checks that follow it. The lists of packages are about packages from outside and do not refuse these. Cargo names a build script here even if the manifest does not. This step does not stop source that makes the compiler or the linker start a program, for example through the name of a library in an attribute: such source is left to review.
+      - name: Refuse a build script or a procedural macro in a package of Kexat
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --no-deps --locked --format-version 1 | python3 -I -c 'import json, sys; found = {package["name"] for package in json.load(sys.stdin)["packages"] for target in package["targets"] if {"custom-build", "proc-macro"} & set(target["kind"])}; sys.exit(" ".join(["::error::A build would run code of these packages:", *sorted(found)]) if found else 0)'
+      # The option names one more folder in which the compiler looks for its default file, `clang.cfg`. The planted file defines a macro, and the compiler prints every macro that it knows. Without the variable the macro has to be there: a compiler that never reads the file proves nothing.
+      - name: Show that the compiler of macOS follows CLANG_NO_DEFAULT_CONFIG
+        if: runner.os == 'macOS'
+        run: |
+          mkdir "$RUNNER_TEMP/clang"
+          echo "-DPLANTED_BY_A_FILE" > "$RUNNER_TEMP/clang/clang.cfg"
+          macros() { env -i PATH=/usr/bin:/bin "$@" /usr/bin/cc --config-user-dir="$RUNNER_TEMP/clang" -x c -dM -E /dev/null; }
+          without=$(macros)
+          with=$(macros CLANG_NO_DEFAULT_CONFIG=1)
+          grep PLANTED_BY_A_FILE <<< "$without" || { echo "::error::The compiler does not read the planted file even without the variable, so this step cannot show what the variable does."; exit 1; }
+          grep __clang__ <<< "$with" || { echo "::error::With the variable the compiler does not print its macros."; exit 1; }
+          if grep PLANTED_BY_A_FILE <<< "$with"; then echo "::error::The compiler reads the planted file in spite of the variable."; exit 1; fi
+      # `-vv` shows what the build scripts print, the commands of the C compiler among it, and `link-args` the command of the linker.
+      - name: Build each program by a command of its own, in a new folder
+        if: runner.os == 'macOS'
+        run: |
+          mkdir target "$RUNNER_TEMP/kexat"
+          /usr/bin/cc --version
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo rustc --package kexatd --bin kexatd --release --locked -vv -- --print link-args 2>&1 | tee "$RUNNER_TEMP/build.txt"
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --package kexat --bin kexat --release --locked --target-dir "$RUNNER_TEMP/kexat"
+      - name: Compare the build of SQLCipher with its record
+        if: runner.os == 'macOS'
+        run: python3 -I "$RUNNER_TEMP/scripts/check_sqlcipher_build.py" "$RUNNER_TEMP/build.txt" "$RUNNER_TEMP/cargo-home" "$(rustc --print sysroot)"
+      # It builds both programs again, in the folder `target`, which holds SQLCipher already. It is the last check: every step behind it runs code of the pull request as a matter of course, which could change the scripts or the variables of the steps after it.
+      - name: Refuse a program that holds SQLCipher or test code it may not hold
+        if: runner.os == 'macOS'
+        run: python3 -I "$RUNNER_TEMP/scripts/check_programs.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+      # `kexatd` reads the compile options of its SQLCipher whenever it opens the vault, and refuses one that is missing or forbidden (ADR 0013, amendment of 2026-12-24, item 5). The vault is empty, and the last line fails when no `kexatd` runs. Every Mac has the folder `Application Support`, so Kexat does not make it.
+      - name: Make a vault with the two release programs
+        if: runner.os == 'macOS'
+        run: |
+          cp target/release/kexatd "$RUNNER_TEMP/kexat/release/"
+          mkdir -p "$RUNNER_TEMP/home/Library/Application Support"
+          env -i HOME="$RUNNER_TEMP/home" "$RUNNER_TEMP/kexat/release/kexat" setup
+          pkill -x kexatd
+      # The tests read programs with the tools of macOS here; the job script-tests runs them on Linux.
+      - name: Test the check of the built programs on macOS
+        if: runner.os == 'macOS'
+        run: python3 -I -B -m unittest discover -s .github/scripts -p test_check_programs.py
+      - name: Show that wrong programs are refused
+        if: runner.os == 'macOS'
+        run: python3 -I .github/scripts/try_wrong_programs.py bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo"""
+)
 
 
 def hermetic_env():
@@ -500,7 +570,7 @@ SEAL_JOB = (
 REQUIRED_JOB = """\
     name: required
     if: always()
-    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust, seal-check]
+    needs: [range, checks, script-tests, experiment-tests, experiment-crates, experiment-crates-macos, packages, rust, programs, seal-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -509,7 +579,7 @@ REQUIRED_JOB = """\
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          jq -e 'length == 9 and all(. == "success")' <<< "$RESULTS\""""
+          jq -e 'length == 10 and all(. == "success")' <<< "$RESULTS\""""
 
 ENV = hermetic_env()
 
@@ -654,6 +724,39 @@ class Repo:
                 self.stage(path, data)
         tree = self.git("write-tree").decode().strip()
         return self.git("commit-tree", tree, "-m", "fixture").decode().strip()
+
+
+def job_text(harness, job):
+    """Return the lines of one job of the harness workflow without the comments between its steps, and with PIN for the commit of the checkout action, which other tests compare."""
+    lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", harness)
+    return re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", re.split(r"\n  (?=[^\s#])", lines.split(f"\n  {job}:\n")[1])[0])
+
+
+# The steps of the two jobs that build, up to the last check of each, and none of them runs code of the pull request. For a build this rests on the step that refuses build scripts and procedural macros, which the job `rust` does not have.
+SHARED_STEPS = ["name: Check the machine and the start of the run", "uses: actions/checkout@PIN", "name: Assert the python3 version"]
+FETCHED_STEPS = ["name: Install the pinned toolchain", "name: Fetch the packages, before anything compiles", "name: Check the fetched packages"]
+BEFORE_THE_LAST_CHECK = {
+    "rust": [*SHARED_STEPS, "name: Take the scripts of this job as the base commit has them", *FETCHED_STEPS, "name: Refuse a package or a feature that is not admitted", "name: Check the format", "name: Run clippy"],
+    "programs": [
+        *SHARED_STEPS,
+        "name: Take the scripts of this job, from the base commit where it has them",
+        *FETCHED_STEPS,
+        "name: Compare what each program is built from with the list of packages",
+        "name: Refuse a program with a crate or a use of SQLite that is not recorded",
+        "name: Refuse a build script or a procedural macro in a package of Kexat",
+        "name: Show that the compiler of macOS follows CLANG_NO_DEFAULT_CONFIG",
+        "name: Build each program by a command of its own, in a new folder",
+        "name: Compare the build of SQLCipher with its record",
+        "name: Refuse a program that holds SQLCipher or test code it may not hold",
+    ],
+}
+
+
+def steps_up_to_the_last_check(harness, job):
+    """Return the first line of each step of a job up to the last one that checks. A step checks when it uses the folder with the scripts of the base commit for more than the start of Cargo, or when it runs clippy or the format check."""
+    steps = job_text(harness, job).split("\n      - ")[1:]
+    checks = [place for place, step in enumerate(steps) if re.search(r"RUNNER_TEMP\W*scripts(?!/start_cargo\.sh)|cargo (?:clippy|fmt)", step)]
+    return [step.split("\n")[0] for step in steps[: checks[-1] + 1]]
 
 
 def run_check(cwd, *args):
@@ -908,9 +1011,123 @@ class HarnessTest(unittest.TestCase):
                 self.assertEqual(job, expected)
 
     def test_the_job_of_the_rust_checks_holds_these_lines_alone(self):
-        lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
-        job = re.split(r"\n  (?=[^\s#])", lines.split("\n  rust:\n")[1])[0]
-        self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), RUST_JOB)
+        self.assertEqual(job_text(HARNESS.read_text(encoding="utf-8"), "rust"), RUST_JOB)
+
+    def test_the_job_of_the_programs_holds_these_lines_alone(self):
+        """A step less could leave a proof out, and a changed one could build from a folder that is not new or with features that the other program switches on."""
+        self.assertEqual(job_text(HARNESS.read_text(encoding="utf-8"), "programs"), PROGRAMS_JOB)
+
+    def test_the_job_of_the_programs_takes_a_start_script_that_shows_the_compiler(self):
+        """The start script comes from the head commit only while the one of the base commit does not make the crate `cc` print its commands. Every other script follows the rule of the other jobs."""
+        step = HARNESS.read_text(encoding="utf-8").split("      - name: Take the scripts of this job, from the base commit where it has them\n")[1]
+        run = textwrap.dedent(step.split("        run: |\n")[1].split("      - name:")[0])
+        names = re.search(r"for name in (.*); do", run)[1].split()
+        shows = "  CC_ENABLE_DEBUG_OUTPUT=1 \\\n"
+        for missing, old, expected in ((None, shows, "base"), (None, "", "head"), ("start_cargo.sh", "", "head"), ("check_fetched.py", shows, "base")):
+            with self.subTest(missing=missing, old=old), tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as temp:
+                repo = Repo(Path(root))
+                base = repo.build({"README.md": "x\n"} | {f".github/scripts/{name}": "base\n" + old for name in names if name != missing})
+                head = repo.build({f".github/scripts/{name}": "head\n" + shows for name in names})
+                subprocess.run(["bash", "-eo", "pipefail", "-c", run], cwd=root, env=ENV | {"BASE": base, "HEAD": head, "RUNNER_TEMP": temp}, capture_output=True, check=True, timeout=60)
+                taken = {name: Path(temp, "scripts", name).read_text().splitlines()[0] for name in names}
+                self.assertEqual(taken, {name: "head" if name == missing else "base" for name in names} | {"start_cargo.sh": expected})
+
+    def test_another_cargo_command_in_a_job_that_builds_is_noticed(self):
+        """The two texts are the recorded command lines of the two kinds of build that CI has (ADR 0013, amendment of 2026-12-24, item 3, closed inputs). Each row changes one line that starts Cargo as somebody could do it to change what is built, and the comparison with the text has to fail for all of them."""
+        harness = HARNESS.read_text(encoding="utf-8")
+        script = 'bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo '
+        for job, recorded, command in (("rust", RUST_JOB, script + "build --workspace --locked"), ("programs", PROGRAMS_JOB, script + "rustc --package kexatd --bin kexatd --release --locked -vv")):
+            before, marker, after = harness.partition(f"\n  {job}:\n")
+            self.assertEqual(after.count(command + "\n") + after.count(command + " -- "), 1)
+            for other in (
+                command + " --config paths=[\"x\"]",
+                command + " --config source.crates-io.replace-with=\"x\"",
+                command + " --config target.aarch64-apple-darwin.sqlite3.rustc-link-lib=[\"x\"]",
+                command + " --target-dir /x",
+                command.replace(" --locked", ""),
+                command.replace(script, "cargo "),
+                "CFLAGS=-DX " + command,
+            ):
+                with self.subTest(job=job, other=other):
+                    self.assertNotEqual(job_text(before + marker + after.replace(command, other, 1), job), recorded)
+        # What stands after `--` goes to rustc. Only the request to print the command of the linker may stand there.
+        allowed = " -- --print link-args 2>&1"
+        self.assertEqual(harness.count(allowed), 1)
+        for other in (" -- --print link-args -L/x 2>&1", " -- -Clinker=/x --print link-args 2>&1", " -- -L/x 2>&1"):
+            with self.subTest(other=other):
+                self.assertNotEqual(job_text(harness.replace(allowed, other), "programs"), PROGRAMS_JOB)
+
+    def test_the_step_about_the_settings_file_of_the_compiler_passes_for_one_reason_only(self):
+        """The step passes only for a compiler that reads the planted file without the variable and leaves it out with the variable. Each other compiler here stops it."""
+        step = HARNESS.read_text(encoding="utf-8").split("      - name: Show that the compiler of macOS follows CLANG_NO_DEFAULT_CONFIG\n")[1]
+        run = textwrap.dedent(step.split("        run: |\n")[1].split("      #")[0])
+        reads = 'for word; do case $word in --config-user-dir=*) sed "s/^-D/#define /" "${word#*=}/clang.cfg" ;; esac; done\n'
+        follows = f'echo "#define __clang__ 1"\n[ -n "$CLANG_NO_DEFAULT_CONFIG" ] && exit 0\n{reads}'
+        for compiler, message in (
+            (follows, ""),
+            ('echo "#define __clang__ 1"\n', "does not read the planted file even without the variable"),
+            (f'echo "#define __clang__ 1"\n{reads}', "reads the planted file in spite of the variable"),
+            (f'[ -n "$CLANG_NO_DEFAULT_CONFIG" ] && exit 0\n{follows}', "With the variable the compiler does not print its macros"),
+            (f'[ -n "$CLANG_NO_DEFAULT_CONFIG" ] && exit 1\n{follows}', None),
+        ):
+            with self.subTest(compiler=compiler), tempfile.TemporaryDirectory() as temp:
+                program = Path(temp, "cc")
+                program.write_text("#!/bin/sh\n" + compiler, encoding="utf-8")
+                program.chmod(0o755)
+                result = subprocess.run(["bash", "-eo", "pipefail", "-c", run.replace("/usr/bin/cc", str(program))], cwd=temp, env=ENV | {"RUNNER_TEMP": temp}, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 0 if message == "" else 1, result.stdout + result.stderr)
+                self.assertEqual("::error::" in result.stdout, bool(message))
+                self.assertIn(message or "", result.stdout)
+
+    def test_only_these_steps_stand_before_the_last_check(self):
+        """Code of the pull request can replace the scripts of its job, or change the variables and the path of the steps after it. So every step up to the last check is named in this list, and any other step there counts as one that runs such code, in whatever way it is written. The exact texts of the jobs already show each change. This adds the reason: whoever changes a step together with its text still has to say here that it runs no code of the pull request."""
+        harness = HARNESS.read_text(encoding="utf-8")
+        for job, steps in BEFORE_THE_LAST_CHECK.items():
+            with self.subTest(job):
+                self.assertEqual(steps_up_to_the_last_check(harness, job), steps)
+        last, vault = "      - name: Refuse a program that holds SQLCipher", "          pkill -x kexatd\n"
+        for old, new in (
+            (last, "      - run: bash .github/scripts/x.sh\n" + last),
+            (last, "      - name: Refuse a program that holds SQLCipher or test code it may not hold\n        run: target/release/kexatd\n" + last),
+            (vault, vault + '          python3 -I "$RUNNER_TEMP/scripts/check_deps.py"\n'),
+            (vault, vault + '          cd "${RUNNER_TEMP}"/scripts && python3 -I check_deps.py\n'),
+        ):
+            with self.subTest(new=new):
+                self.assertEqual(harness.count(old), 1)
+                self.assertNotEqual(steps_up_to_the_last_check(harness.replace(old, new), "programs"), BEFORE_THE_LAST_CHECK["programs"])
+
+    def test_a_build_script_or_a_procedural_macro_of_kexat_stops_the_programs(self):
+        """Cargo itself says what the package holds, a build script that no manifest names included. An answer that is missing stops the job too."""
+        job = HARNESS.read_text(encoding="utf-8")
+        step = "      - name: Refuse a build script or a procedural macro in a package of Kexat\n"
+        self.assertLess(job.index(step), job.index("      - name: Build each program by a command of its own"))
+        run = job.split(step)[1].split("        run: ")[1].split("\n")[0]
+        manifest = '[package]\nname = "x"\nversion = "0.0.0"\nedition = "2024"\n'
+        for more, files, code in (("", [], 0), ("", ["build.rs"], 1), ('build = "other.rs"\n', ["other.rs"], 1), ("[lib]\nproc-macro = true\n", [], 1), (None, [], 1)):
+            with self.subTest(more=more, files=files), tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as temp:
+                for name, text in {"Cargo.toml": manifest + (more or ""), "src/lib.rs": "", **dict.fromkeys(files, "fn main() {}\n")}.items():
+                    Path(root, name).parent.mkdir(exist_ok=True)
+                    Path(root, name).write_text(text, encoding="utf-8")
+                Path(temp, "scripts").mkdir()
+                Path(temp, "answer").write_text("" if more is None else json.dumps({"packages": members_of_workspace(Path(root))}), encoding="utf-8")
+                Path(temp, "scripts/start_cargo.sh").write_text('cat "$RUNNER_TEMP/answer"\n', encoding="utf-8")
+                result = subprocess.run(["bash", "-eo", "pipefail", "-c", run], cwd=root, env=ENV | {"RUNNER_TEMP": temp}, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(result.stderr == "::error::A build would run code of these packages: x\n", code == 1 and more is not None)
+
+    def test_a_program_that_does_not_build_stops_the_job(self):
+        """The output of one build goes through `tee`, whose success must not hide the failure of Cargo, and a folder that is there already ends the step before any build."""
+        step = HARNESS.read_text(encoding="utf-8").split("      - name: Build each program by a command of its own, in a new folder\n")[1]
+        run = textwrap.dedent(step.split("        run: |\n")[1].split("      - name:")[0])
+        for fails, there, code, built in (("", "", 0, ["kexatd", "kexat"]), ("kexatd", "", 7, ["kexatd"]), ("kexat", "", 7, ["kexatd", "kexat"]), ("", "target", 1, []), ("", "kexat", 1, [])):
+            with self.subTest(fails=fails, there=there), tempfile.TemporaryDirectory() as temp:
+                Path(temp, "scripts").mkdir()
+                Path(temp, "scripts/start_cargo.sh").write_text('echo "built $4"\n[ "$4" != "$FAILS" ] || exit 7\n', encoding="utf-8")
+                if there:
+                    Path(temp, there).mkdir()
+                result = subprocess.run(["bash", "-eo", "pipefail", "-c", run], cwd=temp, env=ENV | {"RUNNER_TEMP": temp, "FAILS": fails}, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                self.assertEqual(re.findall(r"(?m)^built (.*)$", result.stdout), built)
 
     def test_the_job_of_the_package_check_holds_these_lines_alone(self):
         lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
@@ -998,10 +1215,11 @@ class HarnessTest(unittest.TestCase):
                 self.assertEqual(result.returncode, code, result.stdout + result.stderr)
 
     def test_the_fetch_step_fills_an_empty_home_for_each_lockfile(self):
-        """Cargo does not check again what is in its home, so a home that is there stops the step. In the `rust` job only this step lets Cargo use the network."""
+        """Cargo does not check again what is in its home, so a home that is there stops the step. In the jobs `rust` and `programs` only this step lets Cargo use the network."""
         text = HARNESS.read_text(encoding="utf-8")
-        step = textwrap.dedent(text.split("      - name: Fetch the packages, before anything compiles\n        run: |\n")[1].split("      - name:")[0])
-        self.assertEqual(text.count("CARGO_NET_OFFLINE=false"), 1)
+        steps = [part.split("      - name:")[0] for part in text.split("      - name: Fetch the packages, before anything compiles\n        run: |\n")[1:]]
+        self.assertEqual((len(steps), len(set(steps)), text.count("CARGO_NET_OFFLINE=false")), (2, 1, 2))
+        step = textwrap.dedent(steps[0])
         for fuzz, fails, code, calls in ((False, "", 0, 1), (True, "", 0, 2), (True, "Cargo.toml", 7, 1), (True, "fuzz/Cargo.toml", 7, 2)):
             with self.subTest(fuzz=fuzz, fails=fails), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
@@ -1074,13 +1292,15 @@ class HarnessTest(unittest.TestCase):
                 self.assertEqual(subprocess.run(command, cwd=root, env=env | {"BASE": "0" * 39 + "1"}, capture_output=True, timeout=60).returncode, 2)
 
     def test_the_members_are_read_with_nothing_of_the_machine(self):
-        """A Cargo on the path, a Cargo home and a variable of the machine do not reach the question for the members (ADR 0054, amendment of 2026-12-30, item 9)."""
+        """A Cargo on the path does not answer the question for the members (ADR 0054, amendment of 2026-12-30, item 9), and a variable that could change the answer stops it."""
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, "cargo").write_text("#!/bin/sh\nexit 9\n")
             Path(folder, "cargo").chmod(0o755)
-            Path(folder, "config.toml").write_text("no settings file")
-            with unittest.mock.patch.dict(ENV, {"PATH": f"{folder}:{ENV['PATH']}", "CARGO_HOME": folder, "RUSTC_WRAPPER": "x", "RUSTUP_TOOLCHAIN": "x"}):
+            with unittest.mock.patch.dict(ENV, {"PATH": f"{folder}:{ENV['PATH']}"}):
                 self.assertIn("kexat-types", {package["name"] for package in members_of_workspace(HARNESS.parents[2])})
+        for name in ("CARGO_HOME", "RUSTC_WRAPPER", "RUSTUP_TOOLCHAIN"):
+            with self.subTest(name), unittest.mock.patch.dict(ENV, {name: "x"}), self.assertRaises(subprocess.CalledProcessError):
+                members_of_workspace(HARNESS.parents[2])
 
     def test_the_package_check_refuses_a_package_from_elsewhere(self):
         """The step passes packages of the repository and of crates.io, and fails on any other source, a second spelling of crates.io included, and on every other table of a lock file."""
@@ -1133,7 +1353,7 @@ class HarnessTest(unittest.TestCase):
             script = script.replace(real, stand_in)
         mac = "\t<key>ProductBuildVersion</key>\n\t<string>25B1</string>\n\t<key>ProductVersion</key>\n\t<string>26.1</string>\n"
         with tempfile.TemporaryDirectory() as folder:
-            for name, content in (("mac", mac), ("no-version", "<plist/>\n"), ("linux", 'NAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\n'), ("debian", 'VERSION_ID="24.04"\nID=debian\n')):
+            for name, content in (("mac", mac), ("mac-15", mac.replace("26.1", "15.8.3")), ("mac-27", mac.replace("26.1", "27.0.1")), ("no-version", "<plist/>\n"), ("linux", 'NAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\n'), ("debian", 'VERSION_ID="24.04"\nID=debian\n')):
                 Path(folder, name).write_text(content, encoding="utf-8")
             admitted = {"PRIVATE": "false", "EVENT": "pull_request", "BASE": "main", "REF": "refs/pull/1/merge", "MACOS": "26", "RUNNER_OS": "macOS", "LABEL": "macos-26", "PLIST": "mac", "RELEASE": "missing"}
             linux = {"RUNNER_OS": "Linux", "MACOS": "", "LABEL": "ubuntu-24.04", "PLIST": "missing", "RELEASE": "linux"}
@@ -1147,6 +1367,10 @@ class HarnessTest(unittest.TestCase):
                 ({"EVENT": "push", "BASE": "", "REF": "refs/heads/other"}, False),
                 ({"EVENT": "workflow_dispatch", "BASE": "", "REF": "refs/heads/main"}, False),
                 ({"MACOS": "15"}, False),
+                ({"MACOS": "27"}, False),
+                ({"MACOS": "15", "LABEL": "macos-15", "PLIST": "mac-15"}, True),
+                ({"MACOS": "27", "LABEL": "xcode-27", "PLIST": "mac-27"}, True),
+                ({"MACOS": "27", "LABEL": "xcode-27", "PLIST": "mac-15"}, False),
                 ({"MACOS": ""}, False),
                 ({"MACOS": "", "PLIST": "no-version"}, False),
                 ({"PLIST": "missing"}, False),
