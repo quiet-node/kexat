@@ -230,9 +230,9 @@ def check_sqlcipher(root, name):
             allowed = SYS_FEATURES.get((folder, kind), set())
             if allowed is not None and set(turned_on) - allowed:
                 yield f"{name}: it may turn on {' '.join(('only the feature', *allowed)) if allowed else 'no feature'} of kexat-sys under {kind}"
-    # Resolver 1, the default of a workspace without a package, gives a normal build the features that only dev-dependencies turn on. Resolvers 2 and 3 keep them apart (Cargo book, "Dependency resolution").
-    if (name == "Cargo.toml" or name == top and keys) and part(manifest, "workspace", dict, name).get("resolver") not in ("2", "3"):
-        yield f'{name}: its workspace must state the resolver "2" or "3"'
+    # Resolver 1, the default of a workspace without a package, gives a normal build the features that only dev-dependencies turn on. Resolver 3, the one of this repository, keeps them apart (Cargo book, "Dependency resolution").
+    if (name == "Cargo.toml" or name == top and keys) and part(manifest, "workspace", dict, name).get("resolver") != "3":
+        yield f'{name}: its workspace must state the resolver "3"'
     for feature in features:
         for item in part(features, feature, list, name, str):
             if "/" in item and item.split("/")[0].removesuffix("?") in keys:

@@ -341,10 +341,10 @@ class Allowlist(unittest.TestCase):
 
     def test_the_resolver_keeps_the_features_of_tests_out_of_a_release(self):
         fuzz = GOOD["fuzz/Cargo.toml"] + 'kexat-sys = { path = "../crates/kexat-sys" }\n'
-        for line, passes in (('resolver = "3"\n', True), ('resolver = "2"\n', True), ("", False), ('resolver = "1"\n', False), ("resolver = 3\n", False)):
+        for line, passes in (('resolver = "3"\n', True), ('resolver = "2"\n', False), ("", False), ('resolver = "1"\n', False), ("resolver = 3\n", False)):
             for name, members, text in (("Cargo.toml", {}, GOOD["Cargo.toml"].replace('resolver = "3"\n', line)), ("fuzz/Cargo.toml", self.with_members({}), fuzz.replace("[workspace]\n", "[workspace]\n" + line))):
                 with self.subTest(line=line, name=name):
-                    self.assertEqual(self.problems(members | {name: text}), [] if passes else [f'{name}: its workspace must state the resolver "2" or "3"'])
+                    self.assertEqual(self.problems(members | {name: text}), [] if passes else [f'{name}: its workspace must state the resolver "3"'])
 
     def test_a_feature_of_kexat_sys_is_refused_elsewhere(self):
         """Each way in which a manifest turns on a feature of a dependency is refused elsewhere, apart from the seam for the tests of `kexat-core`, and a feature of its own that passes one on is refused everywhere."""
