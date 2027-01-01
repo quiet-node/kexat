@@ -7,12 +7,12 @@ use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 
-use kexat_ipc::message::{LONGEST_PASSWORD, VaultState};
+use kexat_ipc::message::LONGEST_PASSWORD;
 use kexat_ipc::stream::FRAME_TIME;
 use kexat_sys::{HiddenError, LONGEST_HIDDEN, SecretBuf, forbid_core_dumps, read_hidden};
 
 use crate::problem::Problem;
-use crate::{client, daemon, place};
+use crate::{client, open_vault};
 
 /// The options of `kexat add`.
 const NAME: &str = "--name";
@@ -131,7 +131,7 @@ fn add_from_input(login: &Login) -> Result<(), Problem> {
     if input.is_terminal() {
         return Err(Problem::ShownInput);
     }
-    let stream = open_vault()?;
+    let stream = ready_vault()?;
     let (password, length) = read_password(&mut input)?;
     client::save(stream, FRAME_TIME, login, filled(&password, length)?)
 }
@@ -145,7 +145,7 @@ fn add_from_terminal(name: Option<String>, username: Option<String>) -> Result<(
     // First of all, so that without a terminal nothing is started and nothing waits.
     let terminal = File::options().read(true).write(true).open("/dev/tty");
     let terminal = terminal.map_err(|_| Problem::NoTerminal)?;
-    let stream = open_vault()?;
+    let stream = ready_vault()?;
     let ask = |prompt| ask_text(prompt, &terminal, &terminal);
     let login = Login {
         name: name.map_or_else(|| ask("Name: "), Ok)?,
@@ -170,23 +170,17 @@ fn same_password(first: &[u8], second: &[u8]) -> bool {
     first == second
 }
 
-/// Gets this process ready for a secret and returns a connection to a `kexatd` that has an open vault.
+/// Gets this process ready for a secret and returns the connection of [`open_vault`].
 /// It comes before the first byte of a password, so that a `kexatd` that is started here can inherit
 /// none (ADR 0045, amendment of 2027-01-01, points 1 and 2). The connection stays open while the
 /// password is read, so `kexatd` is never started afterwards.
 ///
 /// # Errors
 ///
-/// [`Problem::SystemRefused`] if core dumps cannot be forbidden, the reason why there is no connection,
-/// and the reason why no vault is open.
-fn open_vault() -> Result<UnixStream, Problem> {
+/// [`Problem::SystemRefused`] if core dumps cannot be forbidden, and those of [`open_vault`].
+fn ready_vault() -> Result<UnixStream, Problem> {
     forbid_core_dumps().map_err(|_| Problem::SystemRefused)?;
-    let (home, socket) = place()?;
-    match daemon::reach(&home, &socket)? {
-        (stream, VaultState::Unlocked) => Ok(stream),
-        (_, VaultState::Uninitialized) => Err(Problem::NoVault),
-        (_, VaultState::Degraded(fault)) => Err(Problem::of(fault)),
-    }
+    open_vault()
 }
 
 /// Reads a password up to the end of `input`, and returns its buffer with its length. The bytes go

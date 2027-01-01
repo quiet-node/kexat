@@ -27,7 +27,7 @@ impl Read for Peer<'_> {
     }
 }
 
-/// The six messages of the crate. A request has the operation id 2, since it follows the hello.
+/// The eight messages of the crate. A request has the operation id 2, since it follows the hello.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Reader {
     Hello,
@@ -36,11 +36,22 @@ enum Reader {
     SetupReply,
     Create,
     CreateReply,
+    List,
+    ListReply,
 }
-use Reader::{Create, CreateReply, Hello, HelloReply, Setup, SetupReply};
+use Reader::{Create, CreateReply, Hello, HelloReply, List, ListReply, Setup, SetupReply};
 
-const READERS: [Reader; 6] = [Hello, HelloReply, Setup, SetupReply, Create, CreateReply];
-const REPLIES: [Reader; 3] = [HelloReply, SetupReply, CreateReply];
+const READERS: [Reader; 8] = [
+    Hello,
+    HelloReply,
+    Setup,
+    SetupReply,
+    Create,
+    CreateReply,
+    List,
+    ListReply,
+];
+const REPLIES: [Reader; 4] = [HelloReply, SetupReply, CreateReply, ListReply];
 
 /// The made-up login of these tests, and the id of its record.
 const NAME: &[u8] = b"Made-up mail";
@@ -61,6 +72,9 @@ enum Got {
     /// The name, the username and the password.
     Login(Vec<u8>, Vec<u8>, Vec<u8>),
     Created(Answer, VaultState),
+    /// The id after which the list goes on.
+    After(Option<[u8; 16]>),
+    Listed(Result<ListPart, ListError>, VaultState),
 }
 type Outcome = Result<Got, ReplyError>;
 type Answer = Result<[u8; 16], CreateError>;
@@ -75,6 +89,8 @@ impl Reader {
             SetupReply => (0x8060, 2, 4096),
             Create => (0x0013, 2, 256 * 1024),
             CreateReply => (0x8013, 2, 128 * 1024),
+            List => (0x0061, 2, 4 * 1024),
+            ListReply => (0x8061, 2, 128 * 1024),
         }
     }
 
@@ -82,7 +98,7 @@ impl Reader {
         match self {
             Hello => read_hello(peer).map(|()| Got::Nothing).map_err(Frame),
             HelloReply => read_hello_reply(peer).map(Got::State),
-            Setup | Create => {
+            Setup | Create | List => {
                 let mut password = [UNTOUCHED; LONGEST_PASSWORD];
                 match read_request(peer, 2, &mut password).map_err(Frame)? {
                     Request::Setup => Ok(Got::Nothing),
@@ -91,6 +107,7 @@ impl Reader {
                         assert!(rest.iter().all(|byte| *byte == UNTOUCHED));
                         Ok(Got::Login(login.name, login.username, password.to_vec()))
                     }
+                    Request::List(after) => Ok(Got::After(after)),
                 }
             }
             SetupReply => {
@@ -98,6 +115,9 @@ impl Reader {
             }
             CreateReply => {
                 read_create_secret_reply(peer, 2).map(|(answer, state)| Got::Created(answer, state))
+            }
+            ListReply => {
+                read_list_reply(peer, 2, None).map(|(answer, state)| Got::Listed(answer, state))
             }
         }
     }
@@ -115,8 +135,8 @@ impl Reader {
         frame(1, kind, op_id, &fields.concat())
     }
 
-    /// The fields of a reply: the code, the eight of the fixed lines, then the build in a hello, or the
-    /// item id in the reply to a login that was saved.
+    /// The fields of a reply: the code, the eight of the fixed lines, then the build in a hello, the
+    /// item id in the reply to a login that was saved, or the list of the one made-up login.
     fn reply(self, code: u32, [state, reason, detail]: [u32; 3], build: u32) -> Vec<Vec<u8>> {
         let tags = [1, 4, 5, 6, 7, 8, 9, 10, 11, 16];
         let sizes = [2, 1, 1, 2, 2, 4, 2, 1, 1, 4];
@@ -127,6 +147,9 @@ impl Reader {
         if (self, code) == (CreateReply, 0) {
             fields.push(self::field(0x10, &ID));
         }
+        if (self, code) == (ListReply, 0) {
+            fields.extend(listed(&part(1, false)));
+        }
         fields
     }
 
@@ -136,7 +159,8 @@ impl Reader {
             HelloReply => vec![(0, &[1, 2, 6])],
             SetupReply => RESULTS.map(|(_, code, beside)| (code, beside)).to_vec(),
             CreateReply => ANSWERS.map(|(_, code, beside)| (code, beside)).to_vec(),
-            Hello | Setup | Create => Vec::new(),
+            ListReply => LISTS.map(|(_, code, beside)| (code, beside)).to_vec(),
+            Hello | Setup | Create | List => Vec::new(),
         }
     }
 
@@ -161,7 +185,8 @@ impl Reader {
             HelloReply => self.reply(0, [2, 4, 12], BUILD),
             SetupReply => self.reply(3, [2, 4, 12], BUILD),
             Create => login(NAME, USERNAME, PASSWORD),
-            CreateReply => self.reply(0, [6, 0, 0], BUILD),
+            CreateReply | ListReply => self.reply(0, [6, 0, 0], BUILD),
+            List => vec![field(0x10, &ID)],
         }
     }
 
@@ -216,6 +241,32 @@ fn login(name: &[u8], username: &[u8], password: &[u8]) -> Vec<Vec<u8>> {
     ]
 }
 
+/// A part of the list with `count` logins: made-up ids that rise from the one of these tests.
+fn part(count: u128, more: bool) -> ListPart {
+    let login = |at: u128| ListedLogin {
+        id: u128::from_be_bytes(ID)
+            .checked_add(at)
+            .unwrap()
+            .to_be_bytes(),
+        name: str::from_utf8(NAME).unwrap().to_owned(),
+        username: str::from_utf8(USERNAME).unwrap().to_owned(),
+    };
+    let logins = (0..count).map(login).collect();
+    ListPart { logins, more }
+}
+
+/// The own fields of a part of the list: all ids, all names, all usernames, then whether it goes on.
+fn listed(part: &ListPart) -> Vec<Vec<u8>> {
+    let logins = part.logins.iter();
+    let ids = logins.clone().map(|login| field(0x10, &login.id));
+    let names = logins
+        .clone()
+        .map(|login| field(0x11, login.name.as_bytes()));
+    let usernames = logins.map(|login| field(0x12, login.username.as_bytes()));
+    let more = [field(0x13, &[u8::from(part.more)])];
+    ids.chain(names).chain(usernames).chain(more).collect()
+}
+
 fn refusal(proto: u16, op_id: u64, code: u32) -> Vec<u8> {
     frame(proto, 0x8000, op_id, &number(0x01, 2, code))
 }
@@ -262,6 +313,13 @@ const ANSWERS: [(Answer, u32, &[u32]); 5] = [
     (Err(CreateError::LoginExists), 29, &[6]),
 ];
 
+/// The same for a part of the list, which is that of [`part`] with one login.
+const LISTS: [(Result<(), ListError>, u32, &[u32]); 3] = [
+    (Ok(()), 0, &[6]),
+    (Err(ListError::VaultLocked), 3, &[1, 2]),
+    (Err(ListError::StorageError), 17, &[1, 2, 6]),
+];
+
 const REFUSALS: [(ReplyError, u32); 2] = [(ReplyError::Outdated, 1), (ReplyError::Refused, 2)];
 
 /// Every frame of protocol version 1 that a reader accepts, with what it means. Of the frames with a
@@ -270,6 +328,7 @@ fn valid(reader: Reader) -> Vec<(Vec<u8>, Outcome)> {
     if !REPLIES.contains(&reader) {
         let got = match reader {
             Create => Got::Login(NAME.to_vec(), USERNAME.to_vec(), PASSWORD.to_vec()),
+            List => Got::After(Some(ID)),
             _ => Got::Nothing,
         };
         return vec![(reader.frame(&reader.fields()), Ok(got))];
@@ -288,6 +347,12 @@ fn valid(reader: Reader) -> Vec<(Vec<u8>, Outcome)> {
             SetupReply => {
                 for (result, code, beside) in RESULTS {
                     add(code, beside, Got::Setup(result, state));
+                }
+            }
+            ListReply => {
+                for (outcome, code, beside) in LISTS {
+                    let answer = outcome.map(|()| part(1, false));
+                    add(code, beside, Got::Listed(answer, state));
                 }
             }
             _ => {
@@ -323,6 +388,18 @@ fn one_example_of_each_message_has_the_bytes_of_the_record() {
         0010 00000010 6d6164652d7570206974656d2069642e";
     let saved = |to: &mut Vec<u8>| write_create_secret_reply(to, 2, VaultState::Unlocked, Ok(ID));
     is(written(saved), expected);
+    let expected = "00000000 0001 0061 0000000000000002";
+    is(written(|to| write_list(to, 2, None)), expected);
+    let expected = "00000016 0001 0061 0000000000000002
+        0010 00000010 6d6164652d7570206974656d2069642e";
+    is(written(|to| write_list(to, 2, Some(ID))), expected);
+    let expected = "00000083 0001 8061 0000000000000002 0001 00000002 0000 0004 00000001 00
+        0005 00000001 00 0006 00000002 0006 0007 00000002 0000 0008 00000004 00000000
+        0009 00000002 0000 000a 00000001 00 000b 00000001 00
+        0010 00000010 6d6164652d7570206974656d2069642e 0011 0000000c 4d6164652d7570206d61696c
+        0012 00000008 736f6d65626f6479 0013 00000001 01";
+    let list = |to: &mut Vec<u8>| write_list_reply(to, 2, VaultState::Unlocked, Ok(&part(1, true)));
+    is(written(list), expected);
     let refused = |error| written(|to| write_refusal(to, &error));
     let expected = "00000008 0001 8000 0000000000000001 0001 00000002 0001";
     is(refused(FrameError::Outdated { op_id: 1 }), expected);
@@ -353,6 +430,11 @@ fn one_example_of_each_message_has_the_bytes_of_the_record() {
             let mut bytes = Vec::new();
             let outcome = write_create_secret_reply(&mut bytes, 2, state, answer);
             check(CreateReply, code, beside, outcome, bytes);
+        }
+        for (result, code, beside) in LISTS {
+            let (part, mut bytes) = (part(1, false), Vec::new());
+            let outcome = write_list_reply(&mut bytes, 2, state, result.map(|()| &part));
+            check(ListReply, code, beside, outcome, bytes);
         }
     }
 }
@@ -387,10 +469,10 @@ fn the_header_is_checked_in_the_order_of_the_record() {
             let error = FrameError::Outdated { op_id: 9 };
             reader.fails(&header(at_cap + 1, proto, 0x7777, 9), error, HEADER);
         }
-        // The side that serves requests accepts either request after the hello.
-        let accepted = match reader {
-            Setup | Create => [0x0013, 0x0060],
-            _ => [own, 0x8000],
+        // The side that serves requests accepts each request after the hello.
+        let accepted: &[u16] = match reader {
+            Setup | Create | List => &[0x0013, 0x0060, 0x0061],
+            _ => &[own, 0x8000],
         };
         let refused = |kind: &u16| !accepted.contains(kind);
         for kind in (0..=u16::MAX).filter(refused) {
@@ -519,14 +601,15 @@ fn only_the_codes_states_reasons_and_details_of_this_release_are_read() {
         // A rule between two fields is checked after the last field and before the bytes left over.
         let mut fields = reader.reply(0, [1, 5, 0], BUILD);
         check(&[&fields[..], &[vec![0]]].concat(), whole(&fields));
+        let end = whole(&fields[..fields.len() - 1]) + HEAD;
         fields.last_mut().unwrap()[2] = 0xFF;
-        reader.refuses(&reader.frame(&fields), FieldLength, HEADER + 80);
+        reader.refuses(&reader.frame(&fields), FieldLength, HEADER + end);
     }
 }
 
 #[test]
 fn a_reply_is_refused_when_its_code_and_its_state_contradict_each_other() {
-    for reader in [SetupReply, CreateReply] {
+    for reader in [SetupReply, CreateReply, ListReply] {
         for (code, beside) in reader.codes() {
             for (_, numbers) in states() {
                 let mut fields = reader.reply(code, numbers, BUILD);
@@ -672,6 +755,130 @@ fn the_password_goes_between_the_stream_and_the_memory_of_the_caller_only() {
 }
 
 #[test]
+fn a_part_of_the_list_is_read_at_its_bounds_and_as_it_was_sent() {
+    let unlocked = VaultState::Unlocked;
+    let mut longest = part(100, true);
+    for login in &mut longest.logins {
+        login.name = "\u{e9}".repeat(128);
+        login.username = "\u{202e}x".repeat(64);
+    }
+    let mut shortest = part(1, false);
+    shortest.logins[0].name = "x".to_owned();
+    shortest.logins[0].username = String::new();
+    for part in [longest, shortest, part(0, false), part(100, false)] {
+        let bytes = written(|to| write_list_reply(to, 2, unlocked, Ok(&part)));
+        let common = &ListReply.reply(3, [6, 0, 0], BUILD)[1..];
+        let expected = [&[number(0x01, 2, 0)], common, &listed(&part)].concat();
+        assert!(bytes == ListReply.frame(&expected));
+        // The largest one still fits into the cap of the table.
+        assert!(bytes.len() <= HEADER + ListReply.numbers().2);
+        let length = bytes.len();
+        assert!(ListReply.read(&bytes) == (Ok(Got::Listed(Ok(part), unlocked)), length));
+    }
+    let bytes = written(|to| write_list(to, 2, None));
+    assert_eq!(List.read(&bytes), (Ok(Got::After(None)), HEADER));
+}
+
+#[test]
+fn a_request_for_the_list_has_one_id_or_nothing() {
+    let id = || field(0x10, &ID);
+    for (fields, rule) in [
+        (vec![field(0x11, &ID)], TrailingBytes),
+        (vec![id(), id()], TrailingBytes),
+        (vec![vec![0]], TrailingBytes),
+        (vec![vec![0, 0x10, 0, 0, 0]], TrailingBytes),
+        (vec![field(0x10, &ID[1..])], FieldLength),
+        (vec![field(0x10, &[])], FieldLength),
+        (vec![id()[..21].to_vec()], FieldLength),
+    ] {
+        let bytes = List.frame(&fields);
+        List.refuses(&bytes, rule, bytes.len());
+    }
+}
+
+/// Each change breaks one rule of a part with three logins, the first of which has the id of these tests.
+#[test]
+fn a_part_of_the_list_that_breaks_a_rule_is_refused() {
+    let common = ListReply.reply(3, [6, 0, 0], BUILD)[1..].to_vec();
+    let refused = |own: &[Vec<u8>], rule| {
+        let fields = [&[number(0x01, 2, 0)], &common[..], own].concat();
+        let bytes = ListReply.frame(&fields);
+        ListReply.refuses(&bytes, rule, bytes.len());
+    };
+    let whole = listed(&part(3, true));
+    // The places of the first id, name and username, and of the last field.
+    for (place, missing) in [(0, Tag), (3, Tag), (6, Tag), (9, Tag)] {
+        let mut own = whole.clone();
+        own.remove(place);
+        refused(&own, missing);
+        let mut own = whole.clone();
+        own.insert(place, whole[place].clone());
+        refused(&own, if place == 9 { TrailingBytes } else { Tag });
+    }
+    for (place, value, rule) in [
+        (0, field(0x10, &ID[1..]), FieldLength),
+        (3, field(0x11, b""), FieldLength),
+        (3, field(0x11, &[b'x'; 257]), FieldLength),
+        (3, field(0x11, b"\xff"), Value),
+        (6, field(0x12, &[b'x'; 257]), FieldLength),
+        (6, field(0x12, b"\xc3"), Value),
+        (9, field(0x13, &[2]), Value),
+        (9, field(0x13, &[0, 1]), FieldLength),
+        // An id twice, and one that is lower than the one before.
+        (1, whole[0].clone(), Value),
+        (2, whole[0].clone(), Value),
+        (0, whole[2].clone(), Value),
+    ] {
+        let mut own = whole.clone();
+        own[place] = value;
+        refused(&own, rule);
+    }
+    // A list cannot go on from nothing, and a part has at most 100 logins.
+    refused(&listed(&part(0, true)), Value);
+    refused(&listed(&part(101, false)), Tag);
+}
+
+#[test]
+fn a_part_of_the_list_comes_after_the_login_that_was_named() {
+    let (bytes, first) = (
+        ListReply.frame(&ListReply.fields()),
+        u128::from_be_bytes(ID),
+    );
+    let read = |after: u128| read_list_reply(&mut &bytes[..], 2, Some(after.to_be_bytes()));
+    assert!(read(first - 1).is_ok());
+    let refused = Frame(FrameError::Invalid {
+        op_id: 2,
+        rule: Value,
+    });
+    for after in [first, first + 1, u128::MAX] {
+        assert_eq!(read(after), Err(refused));
+    }
+}
+
+#[test]
+fn a_part_of_the_list_that_would_be_refused_is_not_written() {
+    let with = |change: fn(&mut ListPart)| {
+        let mut part = part(2, false);
+        change(&mut part);
+        part
+    };
+    for part in [
+        part(0, true),
+        part(101, false),
+        with(|part| part.logins.swap(0, 1)),
+        with(|part| part.logins[1].id = ID),
+        with(|part| part.logins[1].name.clear()),
+        with(|part| part.logins[1].name = "x".repeat(257)),
+        with(|part| part.logins[1].username = "x".repeat(257)),
+    ] {
+        let mut bytes = Vec::new();
+        let outcome = write_list_reply(&mut bytes, 2, VaultState::Unlocked, Ok(&part));
+        assert_eq!(outcome.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(bytes, []);
+    }
+}
+
+#[test]
 fn a_valid_message_is_read_whole_and_a_cut_one_is_an_error_of_the_stream() {
     for reader in READERS {
         for (bytes, outcome) in valid(reader) {
@@ -705,7 +912,7 @@ fn a_changed_byte_gives_another_valid_message_or_an_error() {
                 let end = HEADER + usize::try_from(length).unwrap();
                 assert!(taken <= end, "{taken} of {end}: {input:02x?}");
                 let expected = match &outcome {
-                    // A login and an item id can have other bytes: then these are what was read.
+                    // A login, an item id and a list can have other bytes: then these are what was read.
                     Ok(Got::Login(name, username, password)) => {
                         reader.frame(&login(name, username, password))
                     }
@@ -714,13 +921,17 @@ fn a_changed_byte_gives_another_valid_message_or_an_error() {
                         fields[9] = field(0x10, id);
                         reader.frame(&fields)
                     }
+                    Ok(Got::After(after)) => written(|to| write_list(to, 2, *after)),
+                    Ok(Got::Listed(Ok(part), state)) => {
+                        written(|to| write_list_reply(to, 2, *state, Ok(part)))
+                    }
                     Ok(_) => {
                         assert!(valid.contains(&(input, outcome)));
                         continue;
                     }
                     Err(_) => continue,
                 };
-                assert_eq!(input, expected);
+                assert_eq!(input[..taken], expected);
             }
         }
     }

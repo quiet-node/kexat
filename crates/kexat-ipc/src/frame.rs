@@ -8,9 +8,10 @@ use kexat_wire::{EncodeError, Writer};
 /// The one protocol version of 0.0.1.
 const PROTO: u16 = 1;
 /// The most bytes of a frame in front of its secret, or of a whole frame that has none. The longest is a
-/// request to save a login: the header, a name and a username of 256 bytes each, and the head of the
-/// password. The password itself is written on its own after that and can be longer.
-const LONGEST_START: usize = 546;
+/// part of the list with 100 logins: the header, 70 bytes for the code and the eight fields of every
+/// reply, for each login an id, a name and a username of 256 bytes each with their heads, and the field
+/// that says whether the list goes on.
+const LONGEST_START: usize = 16 + 70 + 100 * (22 + 262 + 262) + 7;
 /// The number of bytes in front of the value of a field: the tag and the length.
 const FIELD_HEAD: u8 = 6;
 /// The tag of the code, in a refusal frame and in every reply.
@@ -56,13 +57,16 @@ pub enum Rule {
     TrailingBytes,
 }
 
-/// Reads the fields of one frame in the order in which the caller names their tags. No field of this
-/// crate is optional, so an unknown, second or misplaced tag is never the next one.
+/// Reads the fields of one frame in the order in which the caller names their tags, so an unknown, second
+/// or misplaced tag is never the next one. Before a field that can be absent or repeated, the caller asks
+/// for it with [`Fields::has`].
 pub(crate) struct Fields<'r, R> {
     reader: &'r mut R,
     /// The bytes of the payload that are not accounted for yet.
     left: u32,
     op_id: u64,
+    /// The tag of the next field, if [`Fields::has`] has read it already.
+    next_tag: Option<u16>,
 }
 
 impl<'r, R: Read> Fields<'r, R> {
@@ -86,6 +90,7 @@ impl<'r, R: Read> Fields<'r, R> {
             reader,
             left,
             op_id: found,
+            next_tag: None,
         };
         let Some(Kind(_, lengths)) = kind else {
             return Err(fields.invalid(Rule::Kind));
@@ -111,12 +116,32 @@ impl<'r, R: Read> Fields<'r, R> {
         Ok(())
     }
 
+    /// Whether the next field has the tag `tag`. Reads that tag and nothing else, and not even that when the
+    /// rest of the payload is too short for a field: then the read of the next field or
+    /// [`Fields::finish`] refuses the frame. It fails only with the error of the stream.
+    pub(crate) fn has(&mut self, tag: u16) -> Result<bool, FrameError> {
+        if self.left < FIELD_HEAD.into() {
+            return Ok(false);
+        }
+        let next = self.tag()?;
+        self.next_tag = Some(next);
+        Ok(next == tag)
+    }
+
+    /// The tag of the next field, from the stream or from an earlier [`Fields::has`].
+    fn tag(&mut self) -> Result<u16, FrameError> {
+        match self.next_tag.take() {
+            Some(tag) => Ok(tag),
+            None => Ok(u16::from_be_bytes(array(self.reader)?)),
+        }
+    }
+
     /// Reads the tag and the length of the next field and returns the length. Another tag than `tag`, a
     /// length outside `lengths` and one that goes past the payload are refused here, before the caller
     /// makes room for the value or reads a byte of it (ADR 0060 section 1, step 6).
     fn head(&mut self, tag: u16, lengths: RangeInclusive<usize>) -> Result<usize, FrameError> {
         self.take(FIELD_HEAD.into(), Rule::Tag)?;
-        let found = u16::from_be_bytes(array(self.reader)?);
+        let found = self.tag()?;
         let length = u32::from_be_bytes(array(self.reader)?);
         if found != tag {
             return Err(self.invalid(Rule::Tag));
@@ -224,7 +249,7 @@ fn write_start<'a>(
     fields: impl Iterator<Item = (u16, &'a [u8])> + Clone,
     secret: Option<(u16, usize)>,
 ) -> io::Result<()> {
-    let mut buffer = [0; LONGEST_START];
+    let mut buffer = vec![0; LONGEST_START];
     let start = encode(&mut buffer, kind, op_id, fields, secret);
     writer.write_all(start.map_err(|_| io::ErrorKind::InvalidInput)?)
 }

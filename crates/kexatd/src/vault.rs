@@ -5,8 +5,11 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, SyncSender};
 
-use kexat_ipc::message::{CreateError, Fault, NewLogin, SetupError, VaultState};
-use kexat_store::{DATABASE, ItemId, KEY_FILE, OpenVault, StoreError};
+use kexat_ipc::message::{
+    CreateError, Fault, ListError, ListPart, ListedLogin, MOST_LISTED, NewLogin, SetupError,
+    VaultState,
+};
+use kexat_store::{DATABASE, ItemId, KEY_FILE, LoginEntry, OpenVault, StoreError};
 use kexat_sys::SecretBuf;
 
 /// The folder of the vault in the folder of Kexat. Only `kexat_store::create` makes it.
@@ -17,6 +20,9 @@ const OTHER: Fault = Fault::new(12, 0).unwrap();
 
 /// The answer to a save: the 16 bytes of the new item id, or the code for the reply.
 pub(crate) type Saved = Result<[u8; 16], CreateError>;
+
+/// The answer to a request for the list: a part of it, or the code for the reply.
+pub(crate) type Listed = Result<ListPart, ListError>;
 
 /// The step that saves a name, a username and a password: [`OpenVault::add_login`], or a test in front of
 /// it that sees what it gets.
@@ -31,6 +37,9 @@ pub(crate) enum Job {
     /// A new login, with its password in the locked buffer that the connection has read it into. The
     /// answer is the outcome, and the state after it.
     Save(NewLogin, SecretBuf, SyncSender<(Saved, VaultState)>),
+    /// The part of the list after the login with this item id, or the first one. The answer is the outcome,
+    /// and the state after it.
+    List(Option<[u8; 16]>, SyncSender<(Listed, VaultState)>),
     /// The end of the process, because no connection can come any more.
     End,
 }
@@ -148,19 +157,63 @@ impl Vault {
         match in_place(folder, place, || add(vault, name, username, password)) {
             Ok(id) => Ok(*id.as_bytes()),
             Err(StoreError::LoginExists) => Err(CreateError::LoginExists),
-            Err(StoreError::Storage) => {
-                // It is closed first: a process opens a vault once at a time (`kexat_store::open`).
-                self.open = None;
-                *self = Self::open(folder);
-                Err(CreateError::StorageError)
-            }
-            // This came after the open, which checks every page, or it is a login with a wrong seal. A
-            // new open opens no seal of a login, so it would not see the second one.
             Err(error) => {
-                *self = Self::refused(error);
-                Err(CreateError::VaultLocked)
+                self.close_after(folder, error);
+                Err(match error {
+                    StoreError::Storage => CreateError::StorageError,
+                    _ => CreateError::VaultLocked,
+                })
             }
         }
+    }
+
+    /// The part of the list of the open vault in `folder` after the login with the item id `after`, or the
+    /// first one. The read stands between two looks ([`in_place`]), so nobody gets the list of a vault
+    /// that is no longer there.
+    ///
+    /// # Errors
+    ///
+    /// The code for the reply, with the state beside it that this call leaves:
+    ///
+    /// - [`ListError::VaultLocked`] when no vault is open, and when the store finds this one damaged, which
+    ///   closes it.
+    /// - [`ListError::StorageError`] when a read failed or the vault is not in its place. The vault is
+    ///   opened again, which shows its state.
+    fn list(&mut self, folder: &Path, after: Option<[u8; 16]>) -> Listed {
+        let Some((vault, place)) = &self.open else {
+            return Err(ListError::VaultLocked);
+        };
+        match in_place(folder, place, || vault.list_logins(after, MOST_LISTED)) {
+            Ok((entries, more)) => {
+                let listed = |entry: LoginEntry| ListedLogin {
+                    id: *entry.item_id.as_bytes(),
+                    name: entry.name,
+                    username: entry.username,
+                };
+                let logins = entries.into_iter().map(listed).collect();
+                Ok(ListPart { logins, more })
+            }
+            Err(error) => {
+                self.close_after(folder, error);
+                Err(match error {
+                    StoreError::Storage => ListError::StorageError,
+                    _ => ListError::VaultLocked,
+                })
+            }
+        }
+    }
+
+    /// Closes the vault after this error of a call on it. After [`StoreError::Storage`] it opens the one in
+    /// `folder` again.
+    fn close_after(&mut self, folder: &Path, error: StoreError) {
+        // It is closed first: a process opens a vault once at a time (`kexat_store::open`).
+        self.open = None;
+        *self = match error {
+            StoreError::Storage => Self::open(folder),
+            // This came after the open, which checks every page, or it is a login with a wrong seal. A
+            // new open opens no seal of a login, so it would not see the second one.
+            _ => Self::refused(error),
+        };
     }
 }
 
@@ -183,25 +236,25 @@ fn place_of(folder: &Path) -> Option<Place> {
     })
 }
 
-/// Does a write only if the vault in `folder` is still in this place, and looks again after it. If the
-/// vault goes right after the second look, the result is still that of the write.
+/// Does a call on the vault only if the one in `folder` is still in this place, and looks again after it.
+/// If the vault goes right after the second look, the result is still that of the call.
 ///
 /// # Errors
 ///
-/// [`StoreError::Storage`] when a look finds something else, else the error of the write.
+/// [`StoreError::Storage`] when a look finds something else, else the error of the call.
 fn in_place<T>(
     folder: &Path,
     place: &Place,
-    write: impl FnOnce() -> Result<T, StoreError>,
+    call: impl FnOnce() -> Result<T, StoreError>,
 ) -> Result<T, StoreError> {
     let look = || match place_of(folder) {
         Some(found) if found == *place => Ok(()),
         _ => Err(StoreError::Storage),
     };
     look()?;
-    let written = write()?;
+    let result = call()?;
     look()?;
-    Ok(written)
+    Ok(result)
 }
 
 /// Whether nothing has this name. A link has it, also one to nothing.
@@ -283,6 +336,10 @@ pub(crate) fn run_with(folder: &Path, jobs: &Receiver<Job>, add: AddLogin) {
                 let outcome = vault.save(folder, &login, &password, add);
                 // This wipes the password, before anybody has the answer.
                 drop(password);
+                let _ = answer.send((outcome, vault.state));
+            }
+            Job::List(after, answer) => {
+                let outcome = vault.list(folder, after);
                 let _ = answer.send((outcome, vault.state));
             }
             Job::End => break,
@@ -616,18 +673,73 @@ pub(crate) mod tests {
         assert_eq!(refused, Err(StoreError::Storage));
     }
 
-    /// The damage comes after the open, which checks every page, so the save has to find it.
+    /// The list of a whole vault with few logins: the name and the username of each, sorted, and the state
+    /// beside it.
+    fn list(
+        vault: &mut Vault,
+        folder: &Path,
+    ) -> (Result<Vec<(String, String)>, ListError>, VaultState) {
+        let answer = vault.list(folder, None).map(|part| {
+            assert!(!part.more);
+            let texts = part
+                .logins
+                .into_iter()
+                .map(|login| (login.name, login.username));
+            let mut texts: Vec<_> = texts.collect();
+            texts.sort_unstable();
+            texts
+        });
+        (answer, vault.state)
+    }
+
     #[test]
-    fn a_save_that_finds_damage_closes_the_vault() {
-        let home = Home::new("damage");
+    fn the_list_has_every_login_of_the_open_vault() {
+        let home = Home::new("list");
+        let folder = place(&home);
+        let mut vault = Vault::open(&folder);
+        let locked = Err(ListError::VaultLocked);
+        assert_eq!(
+            list(&mut vault, &folder),
+            (locked, VaultState::Uninitialized)
+        );
+        let mut vault = new_vault(&folder);
+        assert_eq!(
+            list(&mut vault, &folder),
+            (Ok(vec![]), VaultState::Unlocked)
+        );
+        let logins = [("made up", ""), ("made up", "me"), ("made up too", "me")];
+        for (name, username) in logins {
+            assert!(save(&mut vault, &folder, name, username).0.is_ok());
+        }
+        let logins = logins.map(|(name, username)| (name.to_owned(), username.to_owned()));
+        let all = (Ok(logins.to_vec()), VaultState::Unlocked);
+        assert_eq!(list(&mut vault, &folder), all);
+        drop(vault);
+        assert_eq!(list(&mut Vault::open(&folder), &folder), all);
+    }
+
+    #[test]
+    fn the_list_of_a_deleted_vault_is_an_error() {
+        let home = Home::new("list-deleted");
         let folder = place(&home);
         let mut vault = new_vault(&folder);
+        assert!(save(&mut vault, &folder, "made up", "").0.is_ok());
+        fs::remove_dir_all(&folder).unwrap();
+        for error in [ListError::StorageError, ListError::VaultLocked] {
+            let refused = (Err(error), VaultState::Uninitialized);
+            assert_eq!(list(&mut vault, &folder), refused);
+        }
+    }
+
+    /// An open vault with one login, and a damaged page in its file. Gives back the whole file too.
+    fn damaged_vault(folder: &Path) -> (Vault, Vec<u8>) {
+        let vault = new_vault(folder);
         // The open has left every page in the memory of its connection, where no damage of the file
         // shows. A save of another connection makes SQLite drop these pages. That save also empties the
         // write-ahead log, so the next read of a page comes from the file. Two open vaults at once can
         // cost SQLite its locks, which only matter to another process, and none is here.
-        let mut second = Vault::open(&folder);
-        assert!(save(&mut second, &folder, "made up", "").0.is_ok());
+        let mut second = Vault::open(folder);
+        assert!(save(&mut second, folder, "made up", "").0.is_ok());
         drop(second);
         let file = folder.join(DATABASE);
         let whole = fs::read(&file).unwrap();
@@ -636,11 +748,33 @@ pub(crate) mod tests {
         let place = damaged.len().checked_sub(2_000).unwrap();
         damaged[place] ^= 1;
         fs::write(&file, &damaged).unwrap();
+        (vault, whole)
+    }
+
+    /// The damage comes after the open, which checks every page, so the list has to find it.
+    #[test]
+    fn a_list_that_finds_damage_closes_the_vault() {
+        let home = Home::new("list-damage");
+        let folder = place(&home);
+        let (mut vault, whole) = damaged_vault(&folder);
+        let refused = (Err(ListError::VaultLocked), degraded(5, 0));
+        assert_eq!(list(&mut vault, &folder), refused);
+        // The vault stays closed, also when its file is whole again.
+        fs::write(folder.join(DATABASE), whole).unwrap();
+        assert_eq!(list(&mut vault, &folder), refused);
+    }
+
+    /// The same for a save.
+    #[test]
+    fn a_save_that_finds_damage_closes_the_vault() {
+        let home = Home::new("damage");
+        let folder = place(&home);
+        let (mut vault, whole) = damaged_vault(&folder);
         let refused = (Err(CreateError::VaultLocked), degraded(5, 0));
         assert_eq!(save(&mut vault, &folder, "other", ""), refused);
 
         // The vault stays closed, also when its file is whole again.
-        fs::write(&file, &whole).unwrap();
+        fs::write(folder.join(DATABASE), &whole).unwrap();
         assert_eq!(save(&mut vault, &folder, "other", ""), refused);
         assert_eq!(vault.setup(&folder), Err(SetupError::VaultLocked));
         // The refused saves left nothing.

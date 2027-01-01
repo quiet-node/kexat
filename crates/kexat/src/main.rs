@@ -1,15 +1,18 @@
 #![forbid(unsafe_code)]
-//! `kexat` of version 0.0.1 and its two commands, `kexat setup` and `kexat add` (ADR 0059, amendment of
-//! 2026-12-31). It never opens the vault: it starts `kexatd` and asks it over the socket in the folder of
+//! `kexat` of version 0.0.1 and its three commands, `kexat setup`, `kexat add` and `kexat list` (ADR 0059,
+//! amendment of 2026-12-31). It never opens the vault: it starts `kexatd` and asks it over the socket in the folder of
 //! Kexat.
 
 mod add;
 mod client;
 mod daemon;
+mod list;
 mod problem;
+mod visible;
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::{env, fs};
@@ -38,16 +41,14 @@ enum Command {
     Setup,
     /// Save a login.
     Add(Add),
+    /// Show the saved logins.
+    List,
 }
 
 /// Runs the command, and turns its result into a sentence and an exit code.
 fn main() -> ExitCode {
     match run(env::args_os().skip(1)) {
-        Ok(done) => {
-            // What was asked for is done also when nobody can read this, so the exit code stays 0.
-            let _ = writeln!(io::stdout(), "{done}");
-            ExitCode::SUCCESS
-        }
+        Ok(()) => ExitCode::SUCCESS,
         Err(problem) => {
             // Nobody is left to tell when this fails as well. The exit code still says it.
             let _ = writeln!(io::stderr(), "{}", problem.sentence());
@@ -56,16 +57,20 @@ fn main() -> ExitCode {
     }
 }
 
-/// Does what the words after `kexat` ask for, and returns the sentence for it.
+/// Does what the words after `kexat` ask for, and tells the person so.
 ///
 /// # Errors
 ///
 /// The problem of the words or of the command.
-fn run(words: impl Iterator<Item = OsString>) -> Result<&'static str, Problem> {
-    match command(words)? {
+fn run(words: impl Iterator<Item = OsString>) -> Result<(), Problem> {
+    let done = match command(words)? {
         Command::Setup => setup().map(|()| READY),
         Command::Add(what) => add::add(what).map(|()| SAVED),
-    }
+        Command::List => return list::list(),
+    }?;
+    // What was asked for is done also when nobody can read this, so the exit code stays 0.
+    let _ = writeln!(io::stdout(), "{done}");
+    Ok(())
 }
 
 /// Reads the words after `kexat`.
@@ -76,6 +81,7 @@ fn run(words: impl Iterator<Item = OsString>) -> Result<&'static str, Problem> {
 fn command(mut words: impl Iterator<Item = OsString>) -> Result<Command, Problem> {
     match words.next().as_deref().and_then(OsStr::to_str) {
         Some("setup") if words.next().is_none() => Ok(Command::Setup),
+        Some("list") if words.next().is_none() => Ok(Command::List),
         Some("add") => add::options(words).map(Command::Add),
         _ => Err(Problem::Usage),
     }
@@ -91,6 +97,20 @@ fn setup() -> Result<(), Problem> {
             Err(after_lost_answer(state))
         }
         result => result,
+    }
+}
+
+/// Returns a connection to a `kexatd` that has an open vault.
+///
+/// # Errors
+///
+/// Those of [`place`] and [`daemon::reach`], and the reason why no vault is open.
+fn open_vault() -> Result<UnixStream, Problem> {
+    let (home, socket) = place()?;
+    match daemon::reach(&home, &socket)? {
+        (stream, VaultState::Unlocked) => Ok(stream),
+        (_, VaultState::Uninitialized) => Err(Problem::NoVault),
+        (_, VaultState::Degraded(fault)) => Err(Problem::of(fault)),
     }
 }
 
@@ -152,10 +172,11 @@ mod tests {
     }
 
     #[test]
-    fn only_the_two_words_are_commands() {
+    fn only_the_three_words_are_commands() {
         assert_eq!(read(&["setup"]), Ok(Command::Setup));
         assert!(matches!(read(&["add"]), Ok(Command::Add(_))));
-        let others: [&[&str]; 10] = [
+        assert_eq!(read(&["list"]), Ok(Command::List));
+        let others: [&[&str]; 13] = [
             &[],
             &[""],
             &["Setup"],
@@ -166,6 +187,9 @@ mod tests {
             &["start"],
             &["add", "setup"],
             &["setup", "add"],
+            &["List"],
+            &["list", ""],
+            &["list", "--json"],
         ];
         for words in others {
             assert_eq!(read(words), Err(Problem::Usage), "{words:?}");

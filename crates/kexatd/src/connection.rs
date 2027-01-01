@@ -10,7 +10,7 @@ use std::thread;
 use kexat_ipc::frame::{FrameError, write_refusal};
 use kexat_ipc::message::{
     LONGEST_PASSWORD, Request, read_hello, read_request, write_create_secret_reply,
-    write_hello_reply, write_setup_reply,
+    write_hello_reply, write_list_reply, write_setup_reply,
 };
 use kexat_ipc::stream::{FRAME_TIME, HELLO_TIME, TimedStream};
 use kexat_sys::{SecretBuf, check_peer, monotonic_now};
@@ -111,6 +111,11 @@ fn requests(
                 let (outcome, state) = ask(jobs, |answer| Job::Save(login, password, answer))?;
                 write_create_secret_reply(&mut limited(stream)?, op_id, state, outcome)
             }
+            Request::List(after) => {
+                let (outcome, state) = ask(jobs, |answer| Job::List(after, answer))?;
+                let outcome = outcome.as_ref().map_err(|error| *error);
+                write_list_reply(&mut limited(stream)?, op_id, state, outcome)
+            }
         }
         .map_err(ended)?;
     }
@@ -184,13 +189,14 @@ mod tests {
     use std::{env, fs};
 
     use kexat_ipc::message::{
-        CreateError, ReplyError, SetupError, VaultState, read_create_secret_reply,
-        read_hello_reply, read_setup_reply, write_create_secret, write_hello, write_setup,
+        CreateError, ListError, ListedLogin, ReplyError, SetupError, VaultState,
+        read_create_secret_reply, read_hello_reply, read_list_reply, read_setup_reply,
+        write_create_secret, write_hello, write_list, write_setup,
     };
 
     use super::*;
     use crate::run_folder::tests::Home;
-    use crate::vault::{self, Saved, tests::place};
+    use crate::vault::{self, Listed, Saved, tests::place};
 
     /// Long enough for every answer, so that a test fails instead of waiting for ever.
     const PATIENCE: Duration = Duration::from_secs(20);
@@ -215,6 +221,10 @@ mod tests {
                 Job::Save(_, _, answer) => {
                     requests = requests.saturating_add(1);
                     answer.send((Err(CreateError::VaultLocked), state)).unwrap();
+                }
+                Job::List(_, answer) => {
+                    requests = requests.saturating_add(1);
+                    answer.send((Err(ListError::VaultLocked), state)).unwrap();
                 }
                 Job::End => break,
             }
@@ -399,6 +409,52 @@ mod tests {
             let invalid = (Err(CreateError::InvalidRequest), VaultState::Unlocked);
             assert_eq!(save(&second, 4, "made\nup"), invalid);
             assert!(save(&second, 5, "made up last").0.is_ok());
+        });
+    }
+
+    /// A made-up password that no name has.
+    const CANARY: &[u8] = b"made-up canary password;";
+
+    /// Asks for a part of the list. No byte of the reply is from [`CANARY`].
+    fn list(mut stream: &UnixStream, op_id: u64, after: Option<[u8; 16]>) -> (Listed, VaultState) {
+        write_list(&mut stream, op_id, after).unwrap();
+        let mut frame = vec![0; 16];
+        stream.read_exact(&mut frame).unwrap();
+        let length = u32::from_be_bytes(frame[..4].try_into().unwrap());
+        let mut payload = vec![0; usize::try_from(length).unwrap()];
+        stream.read_exact(&mut payload).unwrap();
+        assert!(!payload.windows(CANARY.len()).any(|part| part == CANARY));
+        frame.extend(payload);
+        read_list_reply(&mut &frame[..], op_id, after).unwrap()
+    }
+
+    /// Every login has the longest name and the longest username, so each full part is the largest one.
+    #[test]
+    fn a_long_list_comes_in_parts_and_has_each_login_once() {
+        beside_a_vault("list", vault::run, |_, connect| {
+            let locked = (Err(ListError::VaultLocked), VaultState::Uninitialized);
+            assert_eq!(list(&connect(), 2, None), locked);
+            set_up(&connect());
+            let (stream, username) = (connect(), "u".repeat(256));
+            let names: Vec<String> = (0..201).map(|number| format!("{number:0>256}")).collect();
+            for (name, op_id) in names.iter().zip(2..) {
+                write_create_secret(&mut &stream, op_id, name, &username, CANARY).unwrap();
+                let (saved, _) = read_create_secret_reply(&mut &stream, op_id).unwrap();
+                assert!(saved.is_ok());
+            }
+            let (stream, mut logins) = (connect(), Vec::new());
+            for (op_id, count, more) in [(2, 100, true), (3, 100, true), (4, 1, false)] {
+                let after = logins.last().map(|login: &ListedLogin| login.id);
+                let (part, state) = list(&stream, op_id, after);
+                let part = part.unwrap();
+                let found = (part.logins.len(), part.more, state);
+                assert_eq!(found, (count, more, VaultState::Unlocked));
+                logins.extend(part.logins);
+            }
+            assert!(logins.iter().all(|login| login.username == username));
+            let mut listed: Vec<String> = logins.into_iter().map(|login| login.name).collect();
+            listed.sort_unstable();
+            assert!(listed == names);
         });
     }
 

@@ -1,4 +1,4 @@
-//! `kexat add` with the real programs `kexat` and `kexatd`. Every vault and every password is made up.
+//! `kexat add` and `kexat list` with the real programs `kexat` and `kexatd`. Every vault and every password is made up.
 //!
 //! They run on macOS only, and after `cargo build --workspace`, for the reasons that `setup.rs` gives.
 //! Each output is compared as a whole with a fixed text, so no password can be in it.
@@ -7,7 +7,7 @@
 #![cfg(test)]
 
 use std::fs::{self, DirBuilder, File};
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
@@ -24,10 +24,12 @@ use kexat_ipc::place::{FOLDER, socket_path};
 
 const READY: &str = "Your vault is ready. Save made-up secrets only.";
 const SAVED: &str = "The login is saved.";
-const USAGE: &str = "The commands are kexat setup, kexat add [--name <name>] [--username <username>], which asks in the terminal for the password and for what is not given, and kexat add --name <name> [--username <username>] --password-stdin, which reads the password from standard input: a program that hands over a password has seen it.";
+const USAGE: &str = "The commands are kexat setup, kexat add [--name <name>] [--username <username>], which asks in the terminal for the password and for what is not given, and kexat add --name <name> [--username <username>] --password-stdin, which reads the password from standard input: a program that hands over a password has seen it. kexat list shows the names and the usernames of the saved logins.";
 const NO_TERMINAL: &str = "Kexat asks only in a terminal on macOS and has none here, so nothing was saved: use kexat add --name <name> [--username <username>] --password-stdin, with the password on standard input.";
 const SHOWN_INPUT: &str = "With --password-stdin, the terminal would show the password that you type, so nothing was saved: leave --password-stdin out, and Kexat asks for the password.";
-const NO_VAULT: &str = "There is no vault yet, so nothing was saved: run kexat setup first.";
+const NO_VAULT: &str = "There is no vault yet: run kexat setup first.";
+const NO_LIST: &str = "The list of your logins did not arrive whole, so none of it is shown: run the command again, and if this comes back, free some space on the disk and restart your Mac.";
+const NOT_SHOWN: &str = "The list of your logins could not be written in full, so do not rely on what is there: run the command again.";
 const LOGIN_EXISTS: &str = "A login with this name and this username is there already, so nothing was changed: its password may not be the one that you gave now.";
 const EMPTY_PASSWORD: &str = "The password is empty, so nothing was saved.";
 const LONG_TYPED: &str = "A password typed in the terminal has at most 1,000 bytes, so nothing was saved: hand over a longer one with --password-stdin.";
@@ -211,6 +213,56 @@ fn a_name_and_a_username_are_saved_together_once() {
     assert_eq!(home.add("site", "", &line), done(SAVED));
 }
 
+/// Runs `kexat list`.
+fn list(home: &Home) -> End {
+    end(start(&mut home.kexat(&["list"])))
+}
+
+/// What `kexat list` shows is compared as a whole, so no password is in it.
+#[test]
+fn the_list_shows_each_login_on_one_line() {
+    let home = Home::new("list");
+    assert_eq!(list(&home), problem(1, NO_VAULT));
+    assert_eq!(end(start(&mut home.kexat(&["setup"]))), done(READY));
+    let empty = (Some(0), String::new(), "No secrets saved yet.\n".to_owned());
+    assert_eq!(list(&home), empty);
+    for (name, username) in [
+        ("site", "zoe"),
+        ("Mail", "me@example.com"),
+        ("site", ""),
+        ("bank\u{202e}", "\u{200b}me"),
+        ("site", "anna"),
+    ] {
+        assert_eq!(home.add(name, username, PASSWORD), done(SAVED));
+    }
+    let lines = [
+        "bank\\u{202e}\t\\u{200b}me",
+        "Mail\tme@example.com",
+        "site\t",
+        "site\tanna",
+        "site\tzoe",
+    ]
+    .join("\n");
+    assert_eq!(list(&home), done(&lines));
+    assert!(!holds_password(&home.folder()));
+    // A `kexatd` that `kexat list` starts itself knows the logins too.
+    home.kill();
+    assert_eq!(list(&home), done(&lines));
+    assert!(!holds_password(&home.folder()));
+}
+
+#[test]
+fn a_list_that_nobody_can_read_is_a_problem() {
+    let home = Home::with_vault("list-closed");
+    assert_eq!(home.add("site", "me", PASSWORD), done(SAVED));
+    let (reader, writer) = io::pipe().unwrap();
+    drop(reader);
+    let mut command = home.kexat(&["list"]);
+    command.stdin(Stdio::null()).stdout(writer);
+    let child = command.stderr(Stdio::piped()).spawn().unwrap();
+    assert_eq!(end(child), problem(1, NOT_SHOWN));
+}
+
 #[test]
 fn nothing_is_saved_without_a_vault_or_a_password() {
     let home = Home::new("none");
@@ -295,6 +347,8 @@ fn a_lost_answer_is_named_and_the_login_is_not_sent_again() {
     );
     // `kexat` has ended, so a second login would be there by now.
     assert!(logins.recv_timeout(Duration::from_secs(1)).is_err());
+    // It closes the connection of a list without an answer too.
+    assert_eq!(list(&home), problem(1, NO_LIST));
 }
 
 /// The input stays open, so a program that reads it would wait.

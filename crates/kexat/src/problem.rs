@@ -2,7 +2,7 @@
 
 use kexat_ipc::message::Fault;
 
-/// Why there is no new vault or no saved login, or why it is not known. It holds nothing from outside this
+/// Why there is no new vault, no saved login or no list, or why it is not known. It holds nothing from outside this
 /// program, so no foreign text or system error can reach the terminal (AGENTS.md section 7.4).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Problem {
@@ -69,12 +69,16 @@ pub(crate) enum Problem {
     NoInput,
     /// macOS refused the limit for core dumps or the locked memory, so no password may be read.
     SystemRefused,
-    /// There is no vault to save a login in.
+    /// There is no vault to save a login in or to list.
     NoVault,
     /// A login with this name and this username was there before.
     LoginExists,
     /// The login was sent to `kexatd`, and the answer was lost or is `storage_error`.
     SaveUnknown,
+    /// A part of the list did not come, or not as one that `kexatd` may send.
+    NoList,
+    /// The list is there, and the output of this program did not take all of it.
+    NotShown,
 }
 
 impl Problem {
@@ -106,7 +110,7 @@ impl Problem {
     pub(crate) const fn sentence(self) -> &'static str {
         match self {
             Self::Usage => {
-                "The commands are kexat setup, kexat add [--name <name>] [--username <username>], which asks in the terminal for the password and for what is not given, and kexat add --name <name> [--username <username>] --password-stdin, which reads the password from standard input: a program that hands over a password has seen it."
+                "The commands are kexat setup, kexat add [--name <name>] [--username <username>], which asks in the terminal for the password and for what is not given, and kexat add --name <name> [--username <username>] --password-stdin, which reads the password from standard input: a program that hands over a password has seen it. kexat list shows the names and the usernames of the saved logins."
             }
             Self::NoTerminal => {
                 "Kexat asks only in a terminal on macOS and has none here, so nothing was saved: use kexat add --name <name> [--username <username>] --password-stdin, with the password on standard input."
@@ -187,12 +191,18 @@ impl Problem {
             Self::SystemRefused => {
                 "macOS did not give Kexat what it needs before it reads a password, so nothing was saved: close other programs, restart your Mac and run the command again."
             }
-            Self::NoVault => "There is no vault yet, so nothing was saved: run kexat setup first.",
+            Self::NoVault => "There is no vault yet: run kexat setup first.",
             Self::LoginExists => {
                 "A login with this name and this username is there already, so nothing was changed: its password may not be the one that you gave now."
             }
             Self::SaveUnknown => {
                 "It is not known whether the login was saved: run the same command again with the same password, not a new one, which is safe, because Kexat never saves the same name and username twice, and if this comes back, free some space on the disk and restart your Mac."
+            }
+            Self::NoList => {
+                "The list of your logins did not arrive whole, so none of it is shown: run the command again, and if this comes back, free some space on the disk and restart your Mac."
+            }
+            Self::NotShown => {
+                "The list of your logins could not be written in full, so do not rely on what is there: run the command again."
             }
         }
     }
@@ -231,6 +241,8 @@ mod tests {
             (Problem::LoginExists, 3),
             (Problem::SaveUnknown, 4),
             (Problem::NoVault, 1),
+            (Problem::NoList, 1),
+            (Problem::NotShown, 1),
             (Problem::Damaged, 1),
             (Problem::NoAnswer, 1),
         ] {
