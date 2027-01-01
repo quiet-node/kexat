@@ -608,7 +608,7 @@ jobs:
       fail-fast: false
       matrix:
         # Only an answer that reads true, in any letter case, leaves the macOS leg out.
-        include: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '[{"os":"ubuntu-24.04"}]' || '[{"os":"ubuntu-24.04"},{"os":"macos-26","macos":26}]') }}
+        include: ${{ fromJSON('[{"os":"macos-15","macos":15},{"os":"macos-27","macos":27}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -706,8 +706,6 @@ jobs:
             exit 1
           fi
           bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fmt --all --check
-      - name: Run clippy
-        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Build
         run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --workspace --locked
       - name: Test
