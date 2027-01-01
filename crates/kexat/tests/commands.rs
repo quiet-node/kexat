@@ -460,7 +460,7 @@ fn a_changed_login_keeps_its_earlier_versions() {
     let words = ["edit", "mail", "--name", "post", "--username", ""];
     assert_eq!(home.works(&words, ""), "Saved as version 3.\n");
     assert!(home.fails(3, &["get", "mail"], "").contains("No login"));
-    assert!(home.works(&["list"], "").ends_with("  post  \n"));
+    assert!(home.works(&["list"], "").ends_with("\tpost\t-\n"));
     assert_eq!(home.works(&["get", "post"], ""), "another-made-up");
 
     let versions = home.works(&["versions", "post"], "");
