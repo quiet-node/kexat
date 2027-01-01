@@ -6,7 +6,17 @@ Kexat is the agent vault only. The owner keeps their existing password manager f
 
 ## Status
 
-**The design is complete. Nothing is built, there is no release, and Kexat is not usable yet.** The repository holds the design documents and the engineering rules. Building of release 0.1 may start before all of the design's gate experiments have passed; no real secret goes into Kexat before the experiments that PD-174 (e) of the [PRD](docs/product/PRD.md) lists have passed.
+**The design of release 0.1 is complete, and 0.1 is not built yet.** There is only a trial version, Kexat 0.0.1, for made-up secrets only. The repository holds the design documents and the engineering rules. Building of release 0.1 may start before all of the design's gate experiments have passed; no real secret goes into Kexat before the experiments that PD-174 (e) of the [PRD](docs/product/PRD.md) lists have passed.
+
+## Install the trial version
+
+Made-up secrets only: the [release page](https://github.com/quiet-node/kexat/releases) lists the protections that are missing. On a Mac with Apple silicon and macOS 15 or later, paste this line into Terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/quiet-node/kexat/main/install.sh | sh
+```
+
+Then open a new Terminal window and type `kexat setup`. If it is not found, type `~/.local/bin/kexat setup`.
 
 ## Not independently audited, no warranty
 
