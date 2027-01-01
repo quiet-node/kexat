@@ -51,9 +51,9 @@ const WAIT_FOR_OTHERS: Duration = Duration::from_millis(200);
 
 /// The settings of every connection, each with the answer that proves it. The first one caps the
 /// memory of SQLite, so that a file with a huge value ends in an error; no value of a vault comes
-/// near it. It stands before `synchronous`, the first that reads the file. `journal_mode` can write
-/// the file, so it comes last, when all others hold.
-const SETTINGS: [(&str, &str, &str); 6] = [
+/// near it. It stands before `synchronous`, the first that reads the file. None of them writes the
+/// file; `journal_mode`, which can, is set in [`Database::connect`].
+const SETTINGS: [(&str, &str, &str); 5] = [
     (
         "PRAGMA hard_heap_limit = 67108864",
         "PRAGMA hard_heap_limit",
@@ -63,7 +63,6 @@ const SETTINGS: [(&str, &str, &str); 6] = [
     ("PRAGMA fullfsync = ON", "PRAGMA fullfsync", "1"),
     ("PRAGMA secure_delete = ON", "PRAGMA secure_delete", "1"),
     ("PRAGMA foreign_keys = ON", "PRAGMA foreign_keys", "1"),
-    ("PRAGMA journal_mode = WAL", "PRAGMA journal_mode", "wal"),
 ];
 /// The switches of every connection, each of which answers with its new state.
 const SWITCHES: [(DbConfig, bool); 4] = [
@@ -110,12 +109,14 @@ impl Database {
         Self::connect(path, key)
     }
 
-    /// Open the file at an absolute path, check the build, give the key and read the first page.
+    /// Open the file at an absolute path, check the build, give the key, read the first page and
+    /// turn the write-ahead log on.
     ///
-    /// The file has to keep its texts in UTF-8. SQLite converts every text of another encoding, and
-    /// `rusqlite` panics when there is no memory for that. It also has to be without auto-vacuum,
-    /// where SQLCipher takes a page of zero bytes for a good one (ADR 0013, amendment "a read counts
-    /// only after the page checks of SQLCipher have passed", point 3). Kexat creates no other file.
+    /// Kexat creates no database in another encoding than UTF-8, so such a file is refused before a
+    /// text of it is read. It also creates none with auto-vacuum, where SQLCipher takes a page of
+    /// zero bytes for a good one (ADR 0013, amendment "a read counts only after the page checks of
+    /// SQLCipher have passed", point 3). The log comes last, because turning it on can write the
+    /// file, and a refused file stays as it is.
     ///
     /// # Errors
     /// As [`Database::open`], and [`StoreError::NotStarted`] when SQLCipher did not start.
@@ -147,10 +148,17 @@ impl Database {
             db.query_one("SELECT count(*) FROM sqlite_schema", (), |_| Ok(()))?;
             Ok(answers(db, "PRAGMA encoding", "UTF-8")? && answers(db, "PRAGMA auto_vacuum", "0")?)
         })?;
-        if is_expected {
+        if !is_expected {
+            return Err(StoreError::Damaged);
+        }
+        let has_log = database.read(|db| {
+            db.execute_batch("PRAGMA journal_mode = WAL")?;
+            answers(db, "PRAGMA journal_mode", "wal")
+        })?;
+        if has_log {
             Ok(database)
         } else {
-            Err(StoreError::Damaged)
+            Err(StoreError::Storage)
         }
     }
 
@@ -378,7 +386,7 @@ fn set_switch(db: &Connection, switch: DbConfig, on: bool) -> Result<(), StoreEr
     }
 }
 
-/// Set and read back every setting of a connection that has its key.
+/// Set and read back every switch and every one of [`SETTINGS`] on a connection that has its key.
 ///
 /// # Errors
 /// [`StoreError::Storage`] when a setting does not hold, [`StoreError::Damaged`] when the first read

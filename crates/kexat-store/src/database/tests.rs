@@ -337,7 +337,7 @@ fn every_setting_holds_on_an_open_database() {
     database
         .execute_batch(
             "PRAGMA synchronous = OFF; PRAGMA fullfsync = OFF; PRAGMA secure_delete = OFF;
-            PRAGMA foreign_keys = OFF; PRAGMA journal_mode = DELETE",
+            PRAGMA foreign_keys = OFF",
         )
         .unwrap();
     configure(&database).unwrap();
@@ -367,7 +367,8 @@ fn no_memory_for_the_check_says_nothing_about_the_build() {
     );
 }
 
-/// The file has the right key, so only the one setting that it was made with is refused.
+/// The one setting that the file was made with is refused. Its journal mode is not the one of Kexat,
+/// and only an open that is not refused changes that.
 #[test]
 fn a_database_of_another_encoding_or_with_auto_vacuum_is_damage() {
     start().unwrap();
@@ -386,7 +387,12 @@ fn a_database_of_another_encoding_or_with_auto_vacuum_is_damage() {
         ))
         .unwrap();
         db.close().unwrap();
+        let before = place.content();
+        let wrong_key = Database::open(&place.file(), &secret(&[7; KEY_LENGTH]));
+        assert_eq!(wrong_key.err(), Some(StoreError::Damaged), "{setting}");
+        assert!(place.content() == before, "{setting}");
         assert_eq!(place.open().err(), refused, "{setting}");
+        assert_eq!(place.content() == before, refused.is_some(), "{setting}");
     }
 }
 
