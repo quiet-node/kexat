@@ -147,8 +147,8 @@ impl Database {
             .map_err(|e| failure(&e))?;
         give_key(&connection, key, &BUILD)?;
         // SQLite moves the write-ahead log into the file at the last close, without a check of its
-        // pages. Only `close` allows that. A connection that is dropped, because the vault is refused
-        // or a page is damaged, moves nothing.
+        // pages. Only `close` allows that, so the drop of a connection, when the vault is refused or a
+        // page is damaged, moves nothing. `check_file` moves the log itself, before its check.
         set_switch(
             &connection,
             DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
