@@ -1,7 +1,19 @@
 //! The one crate of Kexat that holds `unsafe` code and calls the system through `libc`
-//! (AGENTS.md section 7.1, ADR 0044). Each item of `libc` that it calls stands in the list of
-//! ADR 0045, amendment of 2026-12-30 on the `libc` calls of the secret buffer.
+//! (AGENTS.md section 7.1, ADR 0044). Each item of `libc` that it calls, and each function of macOS
+//! that it declares itself, stands in the list of ADR 0045 (amendment of 2026-12-27, item 2, with
+//! the rows that later amendments add). The two functions of SQLite that it calls are those of ADR
+//! 0044, amendment of 2026-12-26; the second is for one test program only.
 
+#[cfg(feature = "sqlite-test-allocator")]
+pub mod kexat_sqlite_test_allocator;
+mod private_file;
 mod secret;
+#[cfg(feature = "sqlite")]
+mod sqlite;
 
+pub use private_file::{NotPrivate, PrivateKind, check_private, open_private};
 pub use secret::{SecretBuf, SecretBufError};
+#[cfg(feature = "sqlite-start-seam")]
+pub use sqlite::kexat_sqlite_test_start as sqlite_seam;
+#[cfg(feature = "sqlite")]
+pub use sqlite::start_sqlite;

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (PD-28). The lawyer check is dropped and no CLA text is adopted now (PD-55, 2026-12-09, see Amendment): contributions carry the DCO sign-off, and the CLA question is PRD OQ-46. Amended 2026-12-07 (DP-3, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): fork caveat reworded. Amended 2026-12-09 (PD-50, PD-55, see Amendment). Amended 2026-12-23 (PD-122, see Amendment, a CLA before the first outside contribution; Proposed until the maintainers accept it with the pull request that adds it): a CLA, accepted once by a comment and recorded by a bot, is required before the first outside contribution merges; the DCO sign-off stays. Amended 2026-12-24 (see Amendment, two licences allowed for one crate; accepted 2026-12-24 with the ADR 0013 amendment "the SQLCipher version and its source crate"): `blessing` and WTFPL are allowed for the crate `sqlcipher-src` only. Amended 2026-12-24 (see Amendment, the exception for `sqlcipher-src` names one version; accepted 2026-12-24 with the ADR 0013 amendment "conditions and checks for the SQLCipher pin"): the exception covers version 421.0.0 only. Amended 2026-12-30 (PD-181, see Amendment, version 3 of the licence only; decided by the maintainers 2026-12-30): `AGPL-3.0-only`.
+Accepted (PD-28). The lawyer check is dropped and no CLA text is adopted now (PD-55, 2026-12-09, see Amendment): contributions carry the DCO sign-off, and the CLA question is PRD OQ-46. Amended 2026-12-07 (DP-3, see Amendment). Amended 2026-12-08 (PD-47, see Amendment): fork caveat reworded. Amended 2026-12-09 (PD-50, PD-55, see Amendment). Amended 2026-12-23 (PD-122, see Amendment, a CLA before the first outside contribution; Proposed until the maintainers accept it with the pull request that adds it): a CLA, accepted once by a comment and recorded by a bot, is required before the first outside contribution merges; the DCO sign-off stays. Amended 2026-12-24 (see Amendment, two licences allowed for one crate; accepted 2026-12-24 with the ADR 0013 amendment "the SQLCipher version and its source crate"): `blessing` and WTFPL are allowed for the crate `sqlcipher-src` only. Amended 2026-12-24 (see Amendment, the exception for `sqlcipher-src` names one version; accepted 2026-12-24 with the ADR 0013 amendment "conditions and checks for the SQLCipher pin"): the exception covers version 421.0.0 only. Amended 2026-12-30 (PD-181, see Amendment, version 3 of the licence only; decided by the maintainers 2026-12-30): `AGPL-3.0-only`. Amended 2026-12-31 (see Amendment, `blessing` in `libsqlite3-sys`; accepted 2026-12-31 by the maintainers): the exception for `blessing` also names `libsqlite3-sys` 0.41.0.
 
 ## Date
 
@@ -106,3 +106,13 @@ Decided by the maintainers on 2026-12-30.
 - **Why.** Nobody outside the project can then change the terms of Kexat's code by publishing a later version of the licence.
 - **Changing it later.** The maintainers can allow later versions afterwards, for code whose copyright holders agree or have granted that right; for outside contributions the place to grant it is the CLA of the amendment of 2026-12-23, whose text is not written yet. A permission for later versions cannot be withdrawn from a copy already given out.
 - **Not changed.** The text of `LICENSE`, the CLA requirement, the DCO sign-off and the licences allowed for dependencies.
+
+## Amendment (2026-12-31): `blessing` in `libsqlite3-sys` (PRD OQ-197, point 1)
+
+**Status of this amendment: Accepted 2026-12-31 by the maintainers**, in one ruling with the ADR 0013 amendments of 2026-12-27 on the features of `rusqlite` and of 2026-12-31 on the versions of `cc` and `sqlite-wasm-rs`. It takes effect with the merge of the pull request that adds it.
+
+- **Decision.** The exception for `blessing` also names `libsqlite3-sys`, in version 0.41.0 only.
+- **Why.** The manifest of this package declares MIT and nothing else, but its folder `sqlite3/` holds SQLite source, whose authors give up their copyright with the blessing. Kexat does not compile these files. Whoever passes the package on passes them on too, so the record names them.
+- **No effect on the check.** The licence check compares declared licences. It passes with and without this amendment, and `deny.toml` gets no entry for it.
+- **Not changed.** WTFPL stays allowed for `sqlcipher-src` 421.0.0 alone.
+- **Evidence.** VERIFIED 2026-12-31 (the published package, whose SHA-256 is the one in ADR 0013): the declared licence, and the blessing in `sqlite3.c`, `sqlite3.h`, `sqlite3ext.h` and `wasm32-wasi-vfs.c` of that folder.

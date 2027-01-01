@@ -1,0 +1,18 @@
+[package]
+name = "kexat-store"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+kexat-crypto = { path = "../kexat-crypto" }
+kexat-files = { path = "../kexat-files" }
+kexat-sys = { path = "../kexat-sys", features = ["sqlite"] }
+kexat-types = { path = "../kexat-types" }
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled-sqlcipher"] }
+
+[dev-dependencies]
+kexat-sys = { path = "../kexat-sys", features = ["sqlite-start-seam", "sqlite-test-allocator"] }

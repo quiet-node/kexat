@@ -26,6 +26,8 @@ allow = [
     "Unicode-3.0",
     "Zlib",
 ]
+# ADR 0032, amendments of 2026-12-24: the source of SQLite and of LibTomCrypt inside this one version.
+exceptions = [{ crate = "sqlcipher-src@421.0.0+sqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2", allow = ["blessing", "WTFPL"] }]
 
 [bans]
 multiple-versions = "deny"
