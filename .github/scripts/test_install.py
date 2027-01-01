@@ -87,7 +87,7 @@ class Installer(unittest.TestCase):
         self.assertTrue(all(os.access(self.mac.bin / name, os.X_OK) for name in ("kexat", "kexatd")))
         self.assertEqual(self.mac.zshrc.read_text(), f"\n{PATH_LINE}\n")
         self.assertIn("for made-up secrets only", out[0])
-        self.assertEqual(out[-2:], [f"Kexat {VERSION} is installed. Made-up secrets only.", "Open a new Terminal window and type: kexat setup"])
+        self.assertEqual(out[-2:], [f"Kexat {VERSION} is installed. Made-up secrets only.", "Open a new Terminal window and type: kexat setup (if it is not found: ~/.local/bin/kexat setup)"])
         self.assertEqual(sorted(path.name for path in self.mac.bin.iterdir()), ["kexat", "kexatd"])
         self.assertEqual(list((self.mac.top / "temporary").iterdir()), [])
 
@@ -111,19 +111,9 @@ class Installer(unittest.TestCase):
         self.mac.env["PATH"] += f":{self.mac.bin}"
         self.mac.env["ZDOTDIR"] = str(self.mac.top)
         (self.mac.home / ".zshenv").write_text(f"export ZDOTDIR={self.mac.top}\n")
-        self.assertEqual(self.mac.install()[1][-1], "Open a new Terminal window and type: kexat setup")
+        self.assertEqual(self.mac.install()[1][-1], "Open a new Terminal window and type: kexat setup (if it is not found: ~/.local/bin/kexat setup)")
         self.assertEqual((self.mac.top / ".zshrc").read_text(), f"\n{PATH_LINE}\n")
         self.assertFalse(self.mac.zshrc.exists())
-
-    def test_the_settings_of_zsh_are_read_and_never_run(self):
-        """A ZDOTDIR that is not exported moves .zshrc to a folder that the installer cannot know, so the full path is the answer."""
-        for settings, command, changed in (("printf Hello; exit 1", "kexat setup", True), ("ZDOTDIR=~/zsh", "~/.local/bin/kexat setup", False)):
-            with self.subTest(settings):
-                self.mac.zshrc.unlink(missing_ok=True)
-                (self.mac.home / ".zshenv").write_text(settings)
-                code, out, err = self.mac.install()
-                self.assertEqual((code, err, out[-1]), (0, [], f"Open a new Terminal window and type: {command}"))
-                self.assertEqual(self.mac.zshrc.exists(), changed)
 
     def test_another_shell_than_zsh_gets_the_full_path(self):
         for shell in ("/bin/bash", "/opt/homebrew/bin/fish", None):

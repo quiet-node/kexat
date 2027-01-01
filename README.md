@@ -16,7 +16,7 @@ Made-up secrets only: the [release page](https://github.com/quiet-node/kexat/rel
 curl -fsSL https://raw.githubusercontent.com/quiet-node/kexat/main/install.sh | sh
 ```
 
-Then open a new Terminal window and type `kexat setup`.
+Then open a new Terminal window and type `kexat setup`. If it is not found, type `~/.local/bin/kexat setup`.
 
 ## Not independently audited, no warranty
 

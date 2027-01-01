@@ -82,17 +82,14 @@ main() {
   tar -xzf "$work/$ARCHIVE" -C "$work" kexat kexatd 2>/dev/null ||
     fail "nothing was installed, because the download could not be unpacked."
   place_programs
-  # The full path works in every shell. The short name needs the PATH line, in a file that zsh reads.
-  kexat='~/.local/bin/kexat'
+  setup='~/.local/bin/kexat setup'
   case "${SHELL:-}" in */zsh)
-    # Settings of zsh that name ZDOTDIR without exporting it hide the folder of .zshrc from this script.
-    if [ -n "${ZDOTDIR:-}" ] || ! grep -qs ZDOTDIR /etc/zshenv "$HOME/.zshenv"; then
-      add_to_path
-      kexat=kexat
-    fi
+    add_to_path
+    # The settings of zsh can move .zshrc to a folder that this script does not see. The full path always works.
+    setup="kexat setup (if it is not found: $setup)"
   esac
   echo "Kexat $VERSION is installed. Made-up secrets only."
-  echo "Open a new Terminal window and type: $kexat setup"
+  echo "Open a new Terminal window and type: $setup"
 }
 
 main

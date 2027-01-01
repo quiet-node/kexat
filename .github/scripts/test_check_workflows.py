@@ -572,13 +572,14 @@ INSTALL_JOB = """\
           zsh -ic 'kexat setup' # A new shell that reads ~/.zshrc, as a new Terminal window does.
           pkill -x kexatd # Fails when none runs."""
 
-# The release workflow without its first comment.
+# The whole release workflow.
 RELEASE = """\
+# Publishes Kexat 0.0.1 as a pre-release when its tag is pushed; a build that corrects it needs its own tag here first, because only 0.0.1 may come out without the package files (ADR 0059, amendment of 2027-01-01; ADR 0054, amendment of the same day, the programs for the release and the installer). It builds nothing: it takes the archive that the Harness workflow built, checked and installed in its run for the same commit on main, and stops when that run has not succeeded or has built no programs. No secret, no cache, a standard runner, and no code of the repository or of a package runs here, since the token can write.
 name: Release
 
 on:
   push:
-    tags: ['v0.0.*']
+    tags: ['v0.0.1']
 
 permissions: {}
 
@@ -1153,7 +1154,7 @@ class HarnessTest(unittest.TestCase):
 
     def test_the_release_workflow_holds_these_lines_alone(self):
         """Its first real run is a release, and its token can write, so a change of its start, its rights, the run it takes or the comparison is noticed here."""
-        text = HARNESS.with_name("release.yml").read_text(encoding="utf-8").split("\n", 1)[1]
+        text = HARNESS.with_name("release.yml").read_text(encoding="utf-8")
         self.assertEqual(text, RELEASE)
 
     def test_the_job_of_the_programs_takes_its_scripts_from_the_base_commit(self):
