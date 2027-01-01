@@ -2138,7 +2138,8 @@ Accepted 2027-01-01 by the maintainers. It takes effect with the merge of the pu
 
 ## Note (2027-01-01): the trial folder and its first programs
 
-**Status of this note: Proposed** until the CTO session accepts it under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. It fills in items 2 and 3 of the amendment of 2026-12-31 and changes no rule.
+**Status of this note: Proposed** until the CTO session accepts it under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. It fills in items 2, 3 and 9 of the amendment of 2026-12-31 and changes no rule.
 
 - **The folder.** The one folder of the trial is `~/Library/Application Support/kexat/`. `vault/` in it holds the vault, and `run/` holds the socket. Deleting the folder deletes everything that `kexatd` has written. Afterwards the owner ends `kexatd` or restarts the Mac, because the running process still holds the key of the deleted vault.
 - **An older `kexatd`.** Before 0.0.1 there was no build, so the first programs meet no `kexatd` of an older build. How a newer `kexat` deals with one that still runs is settled with 0.0.2 at the latest.
+- **Before the first real secret.** If the maintainers accept item 5 of the ADR 0013 amendment "what the first build of `kexatd` proves", the list of item 9 gets one more condition: a build on a person's own machine has its closed list of settings, and one on Linux uses CommonCrypto, or the maintainers change these rules.
