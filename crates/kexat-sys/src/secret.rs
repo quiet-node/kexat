@@ -42,6 +42,26 @@ pub struct SecretBuf {
     len: usize,
 }
 
+/// Writes a line of the probe with the locked memory of the process, the thread and the callers.
+pub fn probe(text: &str) {
+    use std::io::Write;
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let locked = status.lines().find(|line| line.starts_with("VmLck"));
+    let trace = std::backtrace::Backtrace::force_capture().to_string();
+    let callers: Vec<&str> = trace
+        .lines()
+        .filter(|line| line.contains("kexat_store"))
+        .map(str::trim)
+        .take(8)
+        .collect();
+    let thread = std::thread::current();
+    let name = thread.name().unwrap_or_default();
+    let _ = writeln!(
+        std::io::stderr(),
+        "PROBE {name} | {text} | {locked:?} | {callers:?}"
+    );
+}
+
 impl SecretBuf {
     /// Makes a buffer of `len` zero bytes.
     ///
@@ -90,6 +110,8 @@ impl SecretBuf {
         if result == 0 {
             Ok(buffer)
         } else {
+            let cause = std::io::Error::last_os_error();
+            probe(&format!("lock of {len} bytes refused: {cause}"));
             Err(SecretBufError::Lock)
         }
     }

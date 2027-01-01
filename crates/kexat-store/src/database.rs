@@ -502,6 +502,12 @@ fn intact(db: &Connection) -> Result<(), StoreError> {
 
 /// Sort an error of `rusqlite` at once: its text can hold the path and the statement.
 pub(crate) fn failure(error: &rusqlite::Error) -> StoreError {
+    if std::thread::current()
+        .name()
+        .is_some_and(|name| name.contains("a_kill_at_any_point_loses"))
+    {
+        kexat_sys::probe(&format!("SQLite: {:?}", error.sqlite_error()));
+    }
     match error.sqlite_error_code() {
         Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt) => StoreError::Damaged,
         _ => StoreError::Storage,

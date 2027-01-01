@@ -20,7 +20,7 @@ pub use core_dump::forbid_core_dumps;
 pub use hidden_input::{HiddenError, LONGEST_HIDDEN, read_hidden};
 pub use peer::{PeerRefused, check_peer};
 pub use private_file::{NotPrivate, PrivateKind, belongs_to_me, check_private, open_private};
-pub use secret::{SecretBuf, SecretBufError};
+pub use secret::{SecretBuf, SecretBufError, probe};
 #[cfg(feature = "sqlite-start-seam")]
 pub use sqlite::kexat_sqlite_test_start as sqlite_seam;
 #[cfg(feature = "sqlite")]

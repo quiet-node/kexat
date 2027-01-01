@@ -35,7 +35,93 @@ fn log(place: &Place) -> PathBuf {
 
 /// Opens the vault of the place.
 fn opened(place: &Place) -> OpenVault {
+    for wait in [0, 1, 10, 100] {
+        match open(&place.vault()) {
+            Ok(vault) => {
+                if wait > 0 {
+                    kexat_sys::probe(&format!("opened at the try after {wait} ms"));
+                }
+                return vault;
+            }
+            Err(error) => kexat_sys::probe(&format!("open refused: {error:?}")),
+        }
+        thread::sleep(std::time::Duration::from_millis(wait.max(1)));
+    }
     open(&place.vault()).unwrap()
+}
+
+/// What a shell prints for this line.
+fn shell(line: &str) -> String {
+    let output = Command::new("/bin/bash").args(["-c", line]).output();
+    String::from_utf8_lossy(&output.unwrap().stdout).replace('\n', "; ")
+}
+
+/// Runs all tests of this crate again and again and prints what the probes say.
+#[test]
+fn probe_repeats_all_tests() {
+    if env::var_os("KEXAT_PROBE").is_some() {
+        return;
+    }
+    let mut out = io::stderr();
+    let limits = shell(
+        "ulimit -l; ulimit -Hl; launchctl limit memlock; sysctl vm.user_wire_limit \
+        vm.global_user_wire_limit; nproc; id -u",
+    );
+    writeln!(out, "PROBE limits | {limits}").unwrap();
+    if cfg!(target_os = "macos") {
+        return;
+    }
+    for (limit, threads, runs) in [
+        ("", "4", 40),
+        ("ulimit -l 4096;", "4", 15),
+        ("ulimit -l 4096;", "1", 5),
+    ] {
+        let (mut failed, mut peaks, mut lines) = (Vec::new(), Vec::new(), Vec::new());
+        for run in 0..runs {
+            let child = Command::new("/bin/bash")
+                .args(["-c", &format!("{limit} exec \"$0\" \"$@\"")])
+                .arg(env::current_exe().unwrap())
+                .arg(format!("--test-threads={threads}"))
+                .env("KEXAT_PROBE", "1")
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let status = format!("/proc/{}/status", child.id());
+            let sampler = thread::spawn(move || {
+                let mut peak = 0;
+                while let Ok(text) = fs::read_to_string(&status) {
+                    let Some(line) = text.lines().find(|line| line.starts_with("VmLck")) else {
+                        break;
+                    };
+                    let number = line.split_whitespace().nth(1).unwrap();
+                    peak = peak.max(number.parse::<u32>().unwrap());
+                    thread::sleep(std::time::Duration::from_micros(200));
+                }
+                peak
+            });
+            let output = child.wait_with_output().unwrap();
+            peaks.push(sampler.join().unwrap());
+            if !output.status.success() {
+                let text = String::from_utf8_lossy(&output.stdout).into_owned();
+                let names = text.lines().filter(|line| line.ends_with("FAILED"));
+                failed.push((run, names.map(str::to_owned).collect::<Vec<_>>()));
+            }
+            let text = String::from_utf8_lossy(&output.stderr).into_owned();
+            lines.extend(
+                text.lines()
+                    .filter(|line| line.starts_with("PROBE") && !line.contains("no_memory_for"))
+                    .map(str::to_owned),
+            );
+        }
+        writeln!(out, "PROBE mode | {limit} threads {threads}, runs {runs}").unwrap();
+        writeln!(out, "PROBE peaks in kB | {peaks:?}").unwrap();
+        writeln!(out, "PROBE runs that failed | {}: {failed:?}", failed.len()).unwrap();
+        writeln!(out, "PROBE lines | {}", lines.len()).unwrap();
+        for line in lines.iter().take(60) {
+            writeln!(out, "{line}").unwrap();
+        }
+    }
 }
 
 /// Runs SQL that Kexat never runs on an open vault.
