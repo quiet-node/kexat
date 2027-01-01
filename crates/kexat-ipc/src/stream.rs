@@ -7,11 +7,14 @@ use std::time::Duration;
 /// The time for the hello, from the start of the connection to its last byte.
 pub const HELLO_TIME: Duration = Duration::from_secs(2);
 
-/// The time for every other frame (ADR 0060, section 1).
+/// The time for every other frame, and for the wait of `kexat` for a reply (ADR 0060 section 1, SA 4.1).
 pub const FRAME_TIME: Duration = Duration::from_secs(10);
 
 /// A socket whose reads and writes all end at one deadline. The timeout of the socket alone would
 /// start again with each byte, so that a slow peer could hold a connection for hours.
+///
+/// The limit runs from [`TimedStream::new`], so a wait for the first byte counts too. The last timeouts
+/// stay set on the socket.
 #[derive(Debug)]
 pub struct TimedStream<'a> {
     stream: &'a UnixStream,
@@ -131,24 +134,28 @@ mod tests {
         SCRIPT.set(times.iter().rev().map(time).collect());
     }
 
-    /// The name of the error of a call that has to fail.
-    fn kind<T>(result: io::Result<T>) -> ErrorKind {
-        result.err().unwrap().kind()
+    /// Checks that a call fails with an error of this kind.
+    #[track_caller]
+    fn fails<T>(result: io::Result<T>, kind: ErrorKind) {
+        assert_eq!(result.err().unwrap().kind(), kind);
     }
 
-    /// Checks that a call ended at the limit of [`SHORT`], not well before it and not long after it.
-    fn assert_late<T>(result: io::Result<T>, start: Instant) {
-        assert_eq!(kind(result), ErrorKind::TimedOut);
+    /// Checks that `call` ends at the limit of [`SHORT`], not well before it and not long after it.
+    #[track_caller]
+    fn is_late(ours: &UnixStream, call: impl FnOnce(&mut TimedStream<'_>) -> io::Result<()>) {
+        let start = Instant::now();
+        let mut stream = TimedStream::new(ours, running, SHORT).unwrap();
+        fails(call(&mut stream), ErrorKind::TimedOut);
         let passed = start.elapsed();
         assert!(passed >= EARLY && passed < LONG, "{passed:?}");
     }
 
     #[test]
-    fn a_silent_peer_ends_at_the_deadline() {
+    fn a_peer_that_does_nothing_cannot_hold_a_reader_or_a_writer() {
         let (ours, _theirs) = UnixStream::pair().unwrap();
-        let start = Instant::now();
-        let mut stream = TimedStream::new(&ours, running, SHORT).unwrap();
-        assert_late(stream.read(&mut [0]), start);
+        let more_than_fits = vec![0; 8 * 1_024 * 1_024];
+        is_late(&ours, |stream| stream.read_exact(&mut [0]));
+        is_late(&ours, |stream| stream.write_all(&more_than_fits));
     }
 
     #[test]
@@ -159,19 +166,9 @@ mod tests {
                 thread::sleep(SHORT / 10);
             }
         });
-        let start = Instant::now();
-        let mut stream = TimedStream::new(&ours, running, SHORT).unwrap();
-        assert_late(stream.read_exact(&mut [0; 1_000]), start);
+        is_late(&ours, |stream| stream.read_exact(&mut [0; 1_000]));
         drop(ours);
         slow.join().unwrap();
-    }
-
-    #[test]
-    fn a_peer_that_reads_nothing_cannot_hold_a_writer() {
-        let (ours, _theirs) = UnixStream::pair().unwrap();
-        let start = Instant::now();
-        let mut stream = TimedStream::new(&ours, running, SHORT).unwrap();
-        assert_late(stream.write_all(&vec![0; 8 * 1_024 * 1_024]), start);
     }
 
     #[test]
@@ -190,7 +187,7 @@ mod tests {
         peer.join().unwrap();
         // On macOS every new timeout is an error from here on.
         assert_eq!(stream.read(&mut [0]).unwrap(), 0);
-        assert_eq!(kind(stream.write(b"x")), ErrorKind::BrokenPipe);
+        fails(stream.write(b"x"), ErrorKind::BrokenPipe);
     }
 
     #[test]
@@ -199,36 +196,23 @@ mod tests {
         (&theirs).write_all(b"x").unwrap();
         script(&[Some(1), Some(1), Some(3), Some(1), Some(3)]);
         let mut stream = TimedStream::new(&ours, scripted, Duration::from_secs(2)).unwrap();
-        assert_eq!(kind(stream.read(&mut [0])), ErrorKind::TimedOut);
-        assert_eq!(kind(stream.write(b"x")), ErrorKind::TimedOut);
+        fails(stream.read(&mut [0]), ErrorKind::TimedOut);
+        fails(stream.write(b"x"), ErrorKind::TimedOut);
     }
 
     #[test]
-    fn an_error_of_the_clock_ends_the_wait() {
+    fn an_error_of_the_clock_and_a_limit_past_its_end_are_errors() {
         let (ours, theirs) = UnixStream::pair().unwrap();
         (&theirs).write_all(b"x").unwrap();
         script(&[None, Some(1), None, Some(1), None]);
-        assert_eq!(
-            kind(TimedStream::new(&ours, scripted, LONG)),
-            ErrorKind::Unsupported
-        );
-        let mut stream = TimedStream::new(&ours, scripted, LONG).unwrap();
-        for when in ["before the call", "after the call"] {
-            assert_eq!(
-                kind(stream.read(&mut [0])),
-                ErrorKind::Unsupported,
-                "{when}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_limit_past_the_end_of_the_clock_is_refused() {
-        let (ours, _theirs) = UnixStream::pair().unwrap();
+        let new = || TimedStream::new(&ours, scripted, LONG);
+        fails(new(), ErrorKind::Unsupported);
+        let mut stream = new().unwrap();
+        // The clock fails before the call of the socket, then after it.
+        fails(stream.read(&mut [0]), ErrorKind::Unsupported);
+        fails(stream.read(&mut [0]), ErrorKind::Unsupported);
         script(&[Some(1)]);
-        assert_eq!(
-            kind(TimedStream::new(&ours, scripted, Duration::MAX)),
-            ErrorKind::InvalidInput
-        );
+        let stream = TimedStream::new(&ours, scripted, Duration::MAX);
+        fails(stream, ErrorKind::InvalidInput);
     }
 }

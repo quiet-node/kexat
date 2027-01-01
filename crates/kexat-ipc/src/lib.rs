@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! The messages between the programs of Kexat over the local socket: hello and setup (ADR 0060 sections 1 to 3).
+//! The messages between `kexat` and `kexatd` over the local socket (ADR 0060 sections 1 to 3).
 
 pub mod frame;
 pub mod message;

@@ -53,27 +53,16 @@ mod tests {
 
     #[test]
     fn only_a_valid_time_is_converted() {
+        let (min, max) = (i64::MIN, i64::MAX);
         assert_eq!(duration(0, 0), Some(Duration::ZERO));
-        assert_eq!(
-            duration(7, 999_999_999),
-            Some(Duration::new(7, 999_999_999))
-        );
-        assert_eq!(
-            duration(i64::MAX, 0),
-            Some(Duration::from_secs(i64::MAX.unsigned_abs()))
-        );
-        for (seconds, nanoseconds) in [
-            (-1, 0),
-            (0, -1),
-            (0, 1_000_000_000),
-            (0, i64::MAX),
-            (i64::MIN, i64::MIN),
-        ] {
-            assert_eq!(
-                duration(seconds, nanoseconds),
-                None,
-                "{seconds} {nanoseconds}"
-            );
+        let longest = Duration::from_secs(max.unsigned_abs());
+        assert_eq!(duration(max, 0), Some(longest));
+        let below_a_second = Duration::new(7, 999_999_999);
+        assert_eq!(duration(7, 999_999_999), Some(below_a_second));
+        let invalid = [(-1, 0), (0, -1), (0, 1_000_000_000), (0, max), (min, min)];
+        for (seconds, nanoseconds) in invalid {
+            let time = duration(seconds, nanoseconds);
+            assert_eq!(time, None, "{seconds} {nanoseconds}");
         }
     }
 

@@ -34,11 +34,7 @@ pub fn check_peer(stream: &UnixStream) -> Result<(), PeerRefused> {
     decide(peer_uid(stream), own_uid())
 }
 
-/// Lets a peer pass only when its user id is known and equal to the own one.
-///
-/// # Errors
-///
-/// As in [`check_peer`].
+/// Lets a peer pass only when its user id is known and equal to the own one, as in [`check_peer`].
 fn decide(peer: io::Result<u32>, own: u32) -> Result<(), PeerRefused> {
     match peer {
         Ok(uid) if uid == own => Ok(()),
@@ -47,11 +43,8 @@ fn decide(peer: io::Result<u32>, own: u32) -> Result<(), PeerRefused> {
     }
 }
 
-/// Returns the effective user id of the other side, as [`check_peer`] describes it.
-///
-/// # Errors
-///
-/// The error of the system when it gives no id, for example for a socket that is not connected.
+/// Returns the effective user id of the other side, as [`check_peer`] describes it, or the error of
+/// the system when it gives no id, for example for a socket that is not connected.
 #[cfg(target_os = "macos")]
 fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
     use std::os::fd::AsRawFd;
@@ -71,12 +64,8 @@ fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
     }
 }
 
-/// Gives no id: Kexat runs on macOS only, and the call is listed for macOS only (ADR 0045,
-/// amendment of 2026-12-31 on the user id of a peer).
-///
-/// # Errors
-///
-/// Always [`io::ErrorKind::Unsupported`].
+/// Always fails with [`io::ErrorKind::Unsupported`]: Kexat runs on macOS only, and the call is listed
+/// for macOS only (ADR 0045, amendment of 2026-12-31 on the user id of a peer).
 #[cfg(not(target_os = "macos"))]
 fn peer_uid(_stream: &UnixStream) -> io::Result<u32> {
     Err(io::ErrorKind::Unsupported.into())
@@ -105,26 +94,17 @@ mod tests {
 
     /// Root is another user like any other, in both directions.
     #[test]
-    fn only_the_same_user_passes() {
+    fn only_a_known_and_equal_user_passes() {
         for own in [0, 501, u32::MAX] {
             assert_eq!(decide(Ok(own), own), Ok(()));
         }
         for (peer, own) in [(502, 501), (0, 501), (501, 0), (u32::MAX, 501)] {
-            assert_eq!(
-                decide(Ok(peer), own),
-                Err(PeerRefused::OtherUser),
-                "{peer} {own}"
-            );
+            let result = decide(Ok(peer), own);
+            assert_eq!(result, Err(PeerRefused::OtherUser), "{peer} {own}");
         }
-    }
-
-    #[test]
-    fn an_error_of_the_system_is_a_refusal() {
         for kind in [io::ErrorKind::NotConnected, io::ErrorKind::InvalidInput] {
-            assert_eq!(
-                decide(Err(kind.into()), 501),
-                Err(PeerRefused::Unknown(kind))
-            );
+            let result = decide(Err(kind.into()), 501);
+            assert_eq!(result, Err(PeerRefused::Unknown(kind)));
         }
     }
 
@@ -140,7 +120,7 @@ mod tests {
 
     #[test]
     #[cfg(target_os = "macos")]
-    fn each_side_accepts_the_same_user() {
+    fn each_side_accepts_the_same_user_and_refuses_a_socket_without_a_peer() {
         let path = path("peer");
         let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
         let client = UnixStream::connect(&path);
@@ -149,30 +129,16 @@ mod tests {
         let (server, _) = listener.accept().unwrap();
         assert_eq!(check_peer(&server), Ok(()));
         assert_eq!(check_peer(&client), Ok(()));
-    }
-
-    #[test]
-    #[cfg(target_os = "macos")]
-    fn a_socket_without_a_peer_is_refused() {
-        use std::os::fd::OwnedFd;
-
-        let path = path("alone");
-        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
-        std::fs::remove_file(&path).unwrap();
-        let alone = UnixStream::from(OwnedFd::from(listener));
-        assert_eq!(
-            check_peer(&alone),
-            Err(PeerRefused::Unknown(io::ErrorKind::NotConnected))
-        );
+        let alone = UnixStream::from(std::os::fd::OwnedFd::from(listener));
+        let unknown = PeerRefused::Unknown(io::ErrorKind::NotConnected);
+        assert_eq!(check_peer(&alone), Err(unknown));
     }
 
     #[test]
     #[cfg(not(target_os = "macos"))]
     fn another_system_refuses_every_peer() {
         let (stream, _peer) = UnixStream::pair().unwrap();
-        assert_eq!(
-            check_peer(&stream),
-            Err(PeerRefused::Unknown(io::ErrorKind::Unsupported))
-        );
+        let unknown = PeerRefused::Unknown(io::ErrorKind::Unsupported);
+        assert_eq!(check_peer(&stream), Err(unknown));
     }
 }

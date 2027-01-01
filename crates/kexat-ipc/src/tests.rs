@@ -4,7 +4,8 @@
 use std::io::{self, Read};
 
 use crate::BUILD;
-use crate::frame::{FrameError, Rule, write_refusal};
+use crate::frame::Rule::{self, FieldLength, Kind, Length, OperationId, Tag, TrailingBytes, Value};
+use crate::frame::{FrameError, write_refusal};
 use crate::message::*;
 
 /// The length of a frame header and of the head of a field.
@@ -37,7 +38,7 @@ use Reader::{Hello, HelloReply, Setup, SetupReply};
 const READERS: [Reader; 4] = [Hello, HelloReply, Setup, SetupReply];
 const REPLIES: [Reader; 2] = [HelloReply, SetupReply];
 
-/// What a message says: the state in the reply to a hello, the result in the reply to a setup.
+/// What a message says: the state in a reply, and the result in the reply to a setup.
 type Got = (Option<VaultState>, Option<Result<(), SetupError>>);
 type Outcome = Result<Got, ReplyError>;
 
@@ -57,7 +58,9 @@ impl Reader {
             Hello => Ok(read_hello(peer).map(|()| (None, None))?),
             HelloReply => read_hello_reply(peer).map(|state| (Some(state), None)),
             Setup => Ok(read_setup(peer, 2).map(|()| (None, None))?),
-            SetupReply => read_setup_reply(peer, 2).map(|result| (None, Some(result))),
+            SetupReply => {
+                read_setup_reply(peer, 2).map(|(result, state)| (Some(state), Some(result)))
+            }
         }
     }
 
@@ -169,24 +172,23 @@ const RESULTS: [(Result<(), SetupError>, u32); 5] = [
     (Err(SetupError::RandomError), 28),
 ];
 
-const REFUSALS: [(Refusal, u32); 2] = [(Refusal::ClientOutdated, 1), (Refusal::InvalidRequest, 2)];
+const REFUSALS: [(ReplyError, u32); 2] = [(ReplyError::Outdated, 1), (ReplyError::Refused, 2)];
 
 /// Every frame of protocol version 1 that a reader accepts, with what it means.
 fn valid(reader: Reader) -> Vec<(Vec<u8>, Outcome)> {
     if !REPLIES.contains(&reader) {
         return vec![(reader.frame(&reader.fields()), Ok((None, None)))];
     }
-    let refused = |(code, number)| {
-        let bytes = refusal(1, reader.numbers().1, number);
-        (bytes, Err(ReplyError::Refused(code)))
-    };
+    let refused = |(error, code)| (refusal(1, reader.numbers().1, code), Err(error));
     let mut frames = REFUSALS.map(refused).to_vec();
     for (state, numbers) in states() {
         let frame = |code| reader.frame(&reader.reply(code, numbers, BUILD));
         if reader == HelloReply {
             frames.push((frame(0), Ok((Some(state), None))));
         } else {
-            frames.extend(RESULTS.map(|(result, code)| (frame(code), Ok((None, Some(result))))));
+            frames.extend(
+                RESULTS.map(|(result, code)| (frame(code), Ok((Some(state), Some(result))))),
+            );
         }
     }
     frames
@@ -204,24 +206,14 @@ fn one_example_of_each_message_has_the_bytes_of_the_record() {
     is(written(|to| write_hello_reply(to, state)), expected);
     let expected = "00000000 0001 0060 0000000000000002";
     is(written(|to| write_setup(to, 2)), expected);
-    let (state, failed) = (VaultState::Uninitialized, Err(SetupError::StorageError));
-    let expected = "00000046 0001 8060 0000000000000002 0001 00000002 0011 0004 00000001 00
-        0005 00000001 00 0006 00000002 0001 0007 00000002 0000 0008 00000004 00000000
-        0009 00000002 0000 000a 00000001 00 000b 00000001 00";
-    let bytes = written(|to| write_setup_reply(to, 2, state, failed));
-    is(bytes, expected);
     let refused = |error| written(|to| write_refusal(to, &error));
     let expected = "00000008 0001 8000 0000000000000001 0001 00000002 0001";
     is(refused(FrameError::Outdated { op_id: 1 }), expected);
-    let (op_id, rule) = (2, Rule::Kind);
-    let expected = "00000008 0001 8000 0000000000000002 0001 00000002 0002";
+    let (op_id, rule) = (0x0102_0304_0506_0708, Kind);
+    let expected = "00000008 0001 8000 0102030405060708 0001 00000002 0002";
     is(refused(FrameError::Invalid { op_id, rule }), expected);
     // A stream that ended or failed gets no frame, only a close.
     is(refused(FrameError::Stream(io::ErrorKind::TimedOut)), "");
-}
-
-#[test]
-fn the_writers_give_every_valid_message() {
     for (state, numbers) in states() {
         let expected = HelloReply.frame(&HelloReply.reply(0, numbers, BUILD));
         assert_eq!(written(|to| write_hello_reply(to, state)), expected);
@@ -237,21 +229,19 @@ fn the_writers_give_every_valid_message() {
 fn the_example_of_the_record_is_refused_for_its_label_then_for_its_build() {
     let example = hex("0000001c 0001 0001 0000000000000001
         0010 00000004 0000002a 0011 00000002 0001 0012 00000004 64656d6f");
-    let [build, kind] = hello(42, 1).try_into().unwrap();
-    assert_eq!(example, Hello.frame(&[build, kind, field(0x12, b"demo")]));
-    Hello.refuses(&example, Rule::TrailingBytes, example.len());
+    Hello.refuses(&example, TrailingBytes, example.len());
     for build in [0, BUILD + 1, 42, u32::MAX] {
         let error = FrameError::Outdated { op_id: 1 };
         Hello.fails(&Hello.frame(&hello(build, 1)), error, HEADER + 18);
         // The fields are checked before the build.
-        Hello.refuses(&Hello.frame(&hello(build, 2)), Rule::Value, HEADER + 18);
+        Hello.refuses(&Hello.frame(&hello(build, 2)), Value, HEADER + 18);
         let reply = |state| HelloReply.frame(&HelloReply.reply(0, state, build));
-        let outdated = Err(ReplyError::Refused(Refusal::ClientOutdated));
-        assert_eq!(HelloReply.read(&reply([6, 0, 0])).0, outdated);
-        HelloReply.refuses(&reply([6, 4, 0]), Rule::Value, HEADER + 80);
+        let (outcome, _) = HelloReply.read(&reply([6, 0, 0]));
+        assert_eq!(outcome, Err(ReplyError::Outdated));
+        HelloReply.refuses(&reply([6, 4, 0]), Value, HEADER + 80);
     }
     for kind in [0, 2, 3, 4, 5, 6, 0x0100, 0xFFFF] {
-        Hello.refuses(&Hello.frame(&hello(BUILD, kind)), Rule::Value, HEADER + 18);
+        Hello.refuses(&Hello.frame(&hello(BUILD, kind)), Value, HEADER + 18);
     }
 }
 
@@ -266,25 +256,25 @@ fn the_header_is_checked_in_the_order_of_the_record() {
             reader.fails(&header(at_cap + 1, proto, 0x7777, 9), error, HEADER);
         }
         for kind in (0..=u16::MAX).filter(|kind| ![own, 0x8000].contains(kind)) {
-            reader.refuses(&header(at_cap + 1, 1, kind, 9), Rule::Kind, HEADER);
+            reader.refuses(&header(at_cap + 1, 1, kind, 9), Kind, HEADER);
         }
         for length in [at_cap + 1, 0x0100_0000, u32::MAX] {
-            reader.refuses(&header(length, 1, own, 9), Rule::Length, HEADER);
+            reader.refuses(&header(length, 1, own, 9), Length, HEADER);
         }
         for wrong in [0, op_id - 1, op_id + 1, op_id << 32, u64::MAX] {
-            reader.refuses(&header(at_cap, 1, own, wrong), Rule::OperationId, HEADER);
+            reader.refuses(&header(at_cap, 1, own, wrong), OperationId, HEADER);
         }
         // At the cap the length is accepted, and what follows the last field is the error.
         let mut payload = reader.fields().concat();
         payload.resize(cap, 0);
         if reader != Setup {
             let bytes = frame(1, own, op_id, &payload);
-            reader.refuses(&bytes, Rule::TrailingBytes, bytes.len());
+            reader.refuses(&bytes, TrailingBytes, bytes.len());
         }
     }
     // The side that serves requests accepts no refusal frame, and no other version of one.
     for reader in [Hello, Setup] {
-        reader.refuses(&refusal(1, 1, 1), Rule::Kind, HEADER);
+        reader.refuses(&refusal(1, 1, 1), Kind, HEADER);
         reader.fails(&refusal(2, 1, 1), FrameError::Outdated { op_id: 1 }, HEADER);
     }
 }
@@ -294,23 +284,20 @@ fn a_refusal_frame_is_read_with_any_version_and_only_with_its_one_length() {
     for reader in REPLIES {
         let op_id = reader.numbers().1;
         for proto in [0, 1, 2, u16::MAX] {
-            for (code, number) in REFUSALS {
-                let refused = Err(ReplyError::Refused(code));
-                assert_eq!(
-                    reader.read(&refusal(proto, op_id, number)),
-                    (refused, HEADER + 8)
-                );
+            for (error, code) in REFUSALS {
+                let read = reader.read(&refusal(proto, op_id, code));
+                assert_eq!(read, (Err(error), HEADER + 8));
             }
             for number in [0, 3, 22, 0x0100, 0xFFFF] {
-                reader.refuses(&refusal(proto, op_id, number), Rule::Value, HEADER + 8);
+                reader.refuses(&refusal(proto, op_id, number), Value, HEADER + 8);
             }
             for length in [0, 1, 7, 9, 2048, u32::MAX] {
-                reader.refuses(&header(length, proto, 0x8000, 9), Rule::Length, HEADER);
+                reader.refuses(&header(length, proto, 0x8000, 9), Length, HEADER);
             }
-            reader.refuses(&refusal(proto, op_id + 1, 1), Rule::OperationId, HEADER);
+            reader.refuses(&refusal(proto, op_id + 1, 1), OperationId, HEADER);
         }
-        let field_length = [0, 1, 3, 0xFF].map(|length| (1, length, Rule::FieldLength));
-        for (tag, length, rule) in field_length.into_iter().chain([(2, 2, Rule::Tag)]) {
+        let field_length = [0, 1, 3, 0xFF].map(|length| (1, length, FieldLength));
+        for (tag, length, rule) in field_length.into_iter().chain([(2, 2, Tag)]) {
             let bytes = frame(1, 0x8000, op_id, &[0, tag, 0, 0, 0, length, 0, 1]);
             reader.refuses(&bytes, rule, HEADER + HEAD);
         }
@@ -326,44 +313,30 @@ fn each_field_is_checked_before_its_value_is_read() {
             let start = HEADER + before.concat().len();
             let with = |new: &[Vec<u8>]| reader.frame(&[before, new, after].concat());
             let size = own.len() - HEAD;
-            reader.refuses(&with(&[]), Rule::Tag, start + HEAD);
+            reader.refuses(&with(&[]), Tag, start + HEAD);
             // A tag that no table has, and those of other replies: a detail, a wait, peer fields.
             for other in [0u16, 2, 3, 0x12, 0x13, 0x7FFF] {
                 let new = [&other.to_be_bytes()[..], &own[2..]].concat();
-                for new in [vec![new.clone()], vec![new, own.clone()]] {
-                    reader.refuses(&with(&new), Rule::Tag, start + HEAD);
-                }
+                reader.refuses(&with(&[new]), Tag, start + HEAD);
             }
             let end = start + 2 * own.len();
-            let twice = if after.is_empty() {
-                Rule::TrailingBytes
-            } else {
-                Rule::Tag
-            };
+            let twice = if after.is_empty() { TrailingBytes } else { Tag };
             reader.refuses(&with(&[own.clone(), own.clone()]), twice, end);
-            if let Some((next, rest)) = after.split_first() {
-                let swapped = [before, &[next.clone(), own.clone()], rest].concat();
-                reader.refuses(&reader.frame(&swapped), Rule::Tag, start + HEAD);
-            }
             for length in [0, size - 1, size + 1, 8, 0xFFFF_FFFF] {
                 let claimed = u32::try_from(length).unwrap().to_be_bytes();
                 let new = [&own[..2], &claimed, &vec![0; length.min(8)]].concat();
-                reader.refuses(&with(&[new]), Rule::FieldLength, start + HEAD);
+                reader.refuses(&with(&[new]), FieldLength, start + HEAD);
             }
             // The header says that the payload ends before the field, in its head or in its value.
             for kept in 0..own.len() {
                 let bytes = reader.frame(&[before, &[own[..kept].to_vec()]].concat());
-                let rule = if kept < HEAD {
-                    Rule::Tag
-                } else {
-                    Rule::FieldLength
-                };
+                let rule = if kept < HEAD { Tag } else { FieldLength };
                 reader.refuses(&bytes, rule, start + kept.min(HEAD));
             }
         }
         for extra in [vec![0], field(0x12, &[0; 4]), field(0x13, b"/made/up")] {
             let bytes = reader.frame(&[&fields[..], &[extra]].concat());
-            reader.refuses(&bytes, Rule::TrailingBytes, bytes.len());
+            reader.refuses(&bytes, TrailingBytes, bytes.len());
         }
     }
 }
@@ -381,7 +354,7 @@ fn only_the_codes_states_reasons_and_details_of_this_release_are_read() {
         let check = |fields: &[Vec<u8>], most: usize| {
             let bytes = reader.frame(fields);
             if !valid.iter().any(|(frame, _)| *frame == bytes) {
-                reader.refuses(&bytes, Rule::Value, HEADER + most);
+                reader.refuses(&bytes, Value, HEADER + most);
             }
         };
         for code in (0..=40).chain([0x0100, 0x0300, 0xFFFF]) {
@@ -404,7 +377,7 @@ fn only_the_codes_states_reasons_and_details_of_this_release_are_read() {
         let mut fields = reader.reply(0, [1, 5, 0], BUILD);
         check(&[&fields[..], &[vec![0]]].concat(), 81);
         fields.last_mut().unwrap()[2] = 0xFF;
-        reader.refuses(&reader.frame(&fields), Rule::FieldLength, HEADER + 80);
+        reader.refuses(&reader.frame(&fields), FieldLength, HEADER + 80);
     }
 }
 

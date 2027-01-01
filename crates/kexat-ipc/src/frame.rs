@@ -5,8 +5,6 @@ use std::ops::RangeInclusive;
 
 use kexat_wire::{EncodeError, Writer};
 
-use crate::message::Refusal;
-
 /// The one protocol version of 0.0.1.
 const PROTO: u16 = 1;
 /// The length of the longest frame that is written, the reply to the hello.
@@ -15,6 +13,9 @@ const LONGEST_FRAME: usize = 96;
 const FIELD_HEAD: u8 = 6;
 /// The tag of the code, in a refusal frame and in every reply.
 pub(crate) const CODE: u16 = 0x0001;
+/// The two codes of a refusal frame (ADR 0060 section 2).
+pub(crate) const CLIENT_OUTDATED: u16 = 1;
+pub(crate) const INVALID_REQUEST: u16 = 2;
 /// The refusal frame. Its length is always 8, so any other one is refused from the header.
 pub(crate) const REFUSAL: Kind = Kind(0x8000, 8..=8);
 
@@ -51,13 +52,6 @@ pub enum Rule {
     Value,
     /// Nothing follows the last field of the kind.
     TrailingBytes,
-}
-
-impl From<io::Error> for FrameError {
-    /// Keeps the kind of the error and drops its text.
-    fn from(error: io::Error) -> Self {
-        Self::Stream(error.kind())
-    }
 }
 
 /// Reads the fields of one frame in the order in which the caller names their tags. Every field of the
@@ -145,11 +139,13 @@ impl<'r, R: Read> Fields<'r, R> {
     }
 }
 
-/// Reads exactly `N` bytes, or fails as the stream does.
+/// Reads exactly `N` bytes, or fails with the kind of the error of the stream, without its text.
 fn array<const N: usize>(reader: &mut impl Read) -> Result<[u8; N], FrameError> {
     let mut bytes = [0; N];
-    reader.read_exact(&mut bytes)?;
-    Ok(bytes)
+    match reader.read_exact(&mut bytes) {
+        Ok(()) => Ok(bytes),
+        Err(error) => Err(FrameError::Stream(error.kind())),
+    }
 }
 
 /// Writes one frame with one call of `writer`. The caller gives the fields in the order of their tags.
@@ -197,11 +193,11 @@ fn encode<'a, 'b>(
 ///
 /// The error of `writer`.
 pub fn write_refusal(writer: &mut impl Write, error: &FrameError) -> io::Result<()> {
-    let (op_id, refusal) = match *error {
+    let (op_id, code) = match *error {
         FrameError::Stream(_) => return Ok(()),
-        FrameError::Outdated { op_id } => (op_id, Refusal::ClientOutdated),
-        FrameError::Invalid { op_id, .. } => (op_id, Refusal::InvalidRequest),
+        FrameError::Outdated { op_id } => (op_id, CLIENT_OUTDATED),
+        FrameError::Invalid { op_id, .. } => (op_id, INVALID_REQUEST),
     };
-    let code: &[u8] = &refusal.number().to_be_bytes();
+    let code: &[u8] = &code.to_be_bytes();
     write_frame(writer, REFUSAL.0, op_id, [(CODE, code)].into_iter())
 }

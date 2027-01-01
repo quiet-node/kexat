@@ -4,7 +4,9 @@
 use std::io::{self, Read, Write};
 
 use crate::BUILD;
-use crate::frame::{CODE, Fields, FrameError, Kind, REFUSAL, Rule, write_frame};
+use crate::frame::{
+    CLIENT_OUTDATED, CODE, Fields, FrameError, INVALID_REQUEST, Kind, REFUSAL, Rule, write_frame,
+};
 
 const HELLO: Kind = Kind(0x0001, 0..=256);
 const HELLO_REPLY: Kind = Kind(0x8001, 0..=2_048);
@@ -29,34 +31,6 @@ const COPY2_STALE: u16 = 0x000B;
 /// The tags of the hello. Its reply carries the build too.
 const HELLO_BUILD: u16 = 0x0010;
 const CLIENT_KIND: u16 = 0x0011;
-
-/// What a refusal frame says. `kexatd` closes the connection after it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refusal {
-    /// `kexat` and `kexatd` have different builds or protocol versions.
-    ClientOutdated,
-    /// The frame breaks a rule of the format.
-    InvalidRequest,
-}
-
-impl Refusal {
-    /// The number of the code (ADR 0060 section 2).
-    pub(crate) const fn number(self) -> u16 {
-        match self {
-            Self::ClientOutdated => 1,
-            Self::InvalidRequest => 2,
-        }
-    }
-
-    /// The refusal with this number, or `None` for a code that no refusal frame carries.
-    const fn from_number(number: u16) -> Option<Self> {
-        match number {
-            1 => Some(Self::ClientOutdated),
-            2 => Some(Self::InvalidRequest),
-            _ => None,
-        }
-    }
-}
 
 /// The states of the vault that 0.0.1 has (ADR 0060, amendment of 2026-12-31, point 4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,10 +88,10 @@ impl Fault {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetupError {
     /// A vault is open already. Setup has no field that could be wrong, so the code `invalid_request`
-    /// has this one meaning in its reply.
+    /// has this one meaning in its reply (ruling of 2027-01-01 in pull request #726).
     VaultExists,
-    /// Something is in the place of the vault, and it does not open. The state in the reply to the
-    /// hello says why.
+    /// Something is in the place of the vault, and it does not open. The state beside this
+    /// error says why.
     VaultLocked,
     /// The vault could not be written.
     StorageError,
@@ -152,8 +126,10 @@ impl SetupError {
 /// Why there is no reply to a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReplyError {
-    /// `kexatd` refused the request, or its reply to the hello has another build.
-    Refused(Refusal),
+    /// `kexat` and `kexatd` have different builds or protocol versions.
+    Outdated,
+    /// `kexatd` refused the request, because its frame breaks a rule of the format.
+    Refused,
     /// The reply was not read. The caller closes the connection.
     Frame(FrameError),
 }
@@ -187,7 +163,7 @@ pub fn read_hello(reader: &mut impl Read) -> Result<(), FrameError> {
     let (_, mut fields) = Fields::open(reader, &[HELLO], HELLO_OP_ID)?;
     let build = fields.field(HELLO_BUILD, |bytes| Some(u32::from_be_bytes(bytes)))?;
     fields.field(CLIENT_KIND, |bytes| {
-        (u16::from_be_bytes(bytes) == COMMAND_LINE).then_some(())
+        (bytes == COMMAND_LINE.to_be_bytes()).then_some(())
     })?;
     fields.finish()?;
     match build {
@@ -210,8 +186,8 @@ pub fn write_hello_reply(writer: &mut impl Write, state: VaultState) -> io::Resu
 ///
 /// # Errors
 ///
-/// [`ReplyError::Refused`] for a refusal frame, and with [`Refusal::ClientOutdated`] for a reply of
-/// another build. [`ReplyError::Frame`] with the first rule that the frame breaks.
+/// [`ReplyError::Outdated`] for another build, [`ReplyError::Refused`] for a refused request and
+/// [`ReplyError::Frame`] with the first rule that the frame breaks.
 pub fn read_hello_reply(reader: &mut impl Read) -> Result<VaultState, ReplyError> {
     let mut fields = open_reply(reader, HELLO_REPLY, HELLO_OP_ID)?;
     let ((), state) = common_fields(&mut fields, |code| (code == 0).then_some(()))?;
@@ -220,7 +196,7 @@ pub fn read_hello_reply(reader: &mut impl Read) -> Result<VaultState, ReplyError
     fields.finish()?;
     match build {
         BUILD => Ok(state),
-        _ => Err(ReplyError::Refused(Refusal::ClientOutdated)),
+        _ => Err(ReplyError::Outdated),
     }
 }
 
@@ -258,21 +234,21 @@ pub fn write_setup_reply(
     write_reply(writer, SETUP_REPLY.0, op_id, code, state, &[])
 }
 
-/// Reads the reply to the setup request with the id `op_id` and returns the outcome of setup.
+/// Reads the reply to the setup request with the id `op_id` and returns the outcome of setup
+/// with the state of the vault after it.
 ///
 /// # Errors
 ///
-/// [`ReplyError::Refused`] for a refusal frame, and [`ReplyError::Frame`] with the first rule that the
-/// frame breaks.
+/// Those of [`read_hello_reply`].
 pub fn read_setup_reply(
     reader: &mut impl Read,
     op_id: u64,
-) -> Result<Result<(), SetupError>, ReplyError> {
+) -> Result<(Result<(), SetupError>, VaultState), ReplyError> {
     let mut fields = open_reply(reader, SETUP_REPLY, op_id)?;
     let (outcome, state) = common_fields(&mut fields, SetupError::outcome)?;
-    state.ok_or(fields.invalid(Rule::Value))?;
+    let state = state.ok_or(fields.invalid(Rule::Value))?;
     fields.finish()?;
-    Ok(outcome)
+    Ok((outcome, state))
 }
 
 /// Writes a reply: the code, the eight fields of every reply, then `own`, the fields of its kind. It
@@ -311,10 +287,13 @@ fn open_reply<R: Read>(
     if number != REFUSAL.0 {
         return Ok(fields);
     }
-    let decode = |bytes| Refusal::from_number(u16::from_be_bytes(bytes));
-    let refusal = fields.field(CODE, decode)?;
+    let refusal = fields.field(CODE, |bytes| match u16::from_be_bytes(bytes) {
+        CLIENT_OUTDATED => Some(ReplyError::Outdated),
+        INVALID_REQUEST => Some(ReplyError::Refused),
+        _ => None,
+    })?;
     fields.finish()?;
-    Err(ReplyError::Refused(refusal))
+    Err(refusal)
 }
 
 /// Reads the code of a reply with `decode`, then the eight fields of every reply, or fails with the
