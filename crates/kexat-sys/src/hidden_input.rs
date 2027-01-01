@@ -14,6 +14,10 @@ pub const LONGEST_HIDDEN: usize = 1_000;
 /// the NUL after it.
 const SMALLEST_BUFFER: usize = LONGEST_HIDDEN + 2;
 
+/// What the buffer holds before the call. It is not 0, so each NUL in the buffer was typed or stands
+/// at the end of an answer.
+const NOT_WRITTEN: u8 = 0xFF;
+
 /// Why there is no answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HiddenError {
@@ -21,8 +25,8 @@ pub enum HiddenError {
     NoTerminal,
     /// The answer has more than [`LONGEST_HIDDEN`] bytes.
     TooLong,
-    /// A NUL is followed by other bytes, so where the answer ends is not known. The person typed
-    /// the NUL, or stopped the program during the answer, and the bytes are left from before that.
+    /// There is a NUL beside the one at the end, so where the answer ends is not known. The person
+    /// typed it, or stopped the program during the answer, and it is left from before that.
     Nul,
     /// The buffer is too small, or the system could not read the answer.
     Failed,
@@ -45,11 +49,11 @@ pub enum HiddenError {
 ///
 /// See [`HiddenError`]. The whole buffer is then wiped.
 pub fn read_hidden(prompt: &CStr, buffer: &mut [u8]) -> Result<usize, HiddenError> {
-    // What was in the buffer would count as bytes after the answer.
     buffer.zeroize();
     if buffer.len() < SMALLEST_BUFFER {
         return Err(HiddenError::Failed);
     }
+    buffer.fill(NOT_WRITTEN);
     let result = fill(prompt, buffer).and_then(|()| answer_length(buffer));
     if result.is_err() {
         buffer.zeroize();
@@ -128,18 +132,17 @@ fn fill(_prompt: &CStr, _buffer: &mut [u8]) -> Result<(), HiddenError> {
     Err(HiddenError::NoTerminal)
 }
 
-/// Returns the length of the answer in a buffer that held only zeros before: the place of the first
-/// NUL. A NUL that was typed as the last byte looks like the end, so it is lost without notice.
+/// Returns the length of the answer in a buffer that held only [`NOT_WRITTEN`] before. The system
+/// writes a NUL after what it keeps of the answer, and nothing behind it. So a second NUL shows that
+/// one was typed, also as the last byte and also when the bytes after it were cut.
 ///
 /// # Errors
 ///
 /// [`HiddenError::Nul`] and [`HiddenError::TooLong`].
 fn answer_length(buffer: &[u8]) -> Result<usize, HiddenError> {
-    let len = buffer
-        .iter()
-        .position(|&byte| byte == 0)
-        .ok_or(HiddenError::TooLong)?;
-    if buffer.iter().skip(len).any(|&byte| byte != 0) {
+    let mut ends = buffer.iter().enumerate().filter(|&(_, &byte)| byte == 0);
+    let (len, _) = ends.next().ok_or(HiddenError::TooLong)?;
+    if ends.next().is_some() {
         return Err(HiddenError::Nul);
     }
     if len > LONGEST_HIDDEN {
@@ -152,41 +155,62 @@ fn answer_length(buffer: &[u8]) -> Result<usize, HiddenError> {
 mod tests {
     use super::*;
 
-    /// The length of an answer that stands at the start of the smallest buffer.
-    fn length_of(answer: &[u8]) -> Result<usize, HiddenError> {
-        let mut buffer = [0; SMALLEST_BUFFER];
-        buffer[..answer.len()].copy_from_slice(answer);
+    /// Writes what was typed as the system does: what fits, and a NUL after it.
+    fn write(typed: &[u8], buffer: &mut [u8]) {
+        let kept = typed.len().min(buffer.len() - 1);
+        buffer[..kept].copy_from_slice(&typed[..kept]);
+        buffer[kept] = 0;
+    }
+
+    /// The length of an answer that was typed into the smallest buffer.
+    fn length_of(typed: &[u8]) -> Result<usize, HiddenError> {
+        let mut buffer = [NOT_WRITTEN; SMALLEST_BUFFER];
+        write(typed, &mut buffer);
         answer_length(&buffer)
     }
 
     /// Every answer in here is made up.
     #[test]
-    fn the_answer_ends_at_the_first_nul() {
+    fn the_answer_ends_at_the_nul() {
         assert_eq!(length_of(b""), Ok(0));
         assert_eq!(length_of(b"made-up"), Ok(7));
         assert_eq!(length_of("m\u{e4}de-\u{1f511}".as_bytes()), Ok(10));
+        assert_eq!(length_of(b"made-up\xFF"), Ok(8));
         assert_eq!(length_of(&[b'a'; LONGEST_HIDDEN]), Ok(LONGEST_HIDDEN));
-        // A NUL as the last byte cannot be told from the end.
-        assert_eq!(length_of(b"made-up\0"), Ok(7));
     }
 
     #[test]
     fn a_long_answer_is_refused_and_not_cut() {
-        let long = [b'a'; SMALLEST_BUFFER];
-        assert_eq!(
-            length_of(&long[..=LONGEST_HIDDEN]),
-            Err(HiddenError::TooLong)
-        );
-        assert_eq!(length_of(&long), Err(HiddenError::TooLong));
+        for len in [LONGEST_HIDDEN + 1, LONGEST_HIDDEN + 2, 1_023] {
+            assert_eq!(length_of(&vec![b'a'; len]), Err(HiddenError::TooLong));
+        }
+        // No NUL at all.
+        let full = [b'a'; SMALLEST_BUFFER];
+        assert_eq!(answer_length(&full), Err(HiddenError::TooLong));
     }
 
+    /// At every place where the answer could end, with and without bytes after it. Behind 1,000 bytes
+    /// the NUL is the last byte that is kept, and the bytes after it are cut.
     #[test]
-    fn bytes_after_a_nul_are_refused() {
-        assert_eq!(length_of(b"made\0up"), Err(HiddenError::Nul));
-        assert_eq!(length_of(b"\0a"), Err(HiddenError::Nul));
-        let mut last = [0; SMALLEST_BUFFER];
-        last[SMALLEST_BUFFER - 1] = b'a';
-        assert_eq!(length_of(&last), Err(HiddenError::Nul));
+    fn a_typed_nul_is_refused_at_every_place() {
+        for place in 0..=LONGEST_HIDDEN {
+            for after in [&b""[..], b"b", b"\0", b"\xFF", b"made-up"] {
+                let typed = [vec![b'a'; place].as_slice(), b"\0", after].concat();
+                let result = length_of(&typed);
+                assert_eq!(result, Err(HiddenError::Nul), "{place}, {after:?}");
+            }
+        }
+    }
+
+    /// After a stop the system writes the new answer over the old one.
+    #[test]
+    fn the_rest_of_an_earlier_answer_is_refused() {
+        let mut buffer = [NOT_WRITTEN; SMALLEST_BUFFER];
+        write(b"made-up", &mut buffer);
+        write(b"made", &mut buffer);
+        assert_eq!(answer_length(&buffer), Err(HiddenError::Nul));
+        write(b"made-up too", &mut buffer);
+        assert_eq!(answer_length(&buffer), Ok(11));
     }
 
     /// Asks nothing on any system, and leaves nothing of the old content.
