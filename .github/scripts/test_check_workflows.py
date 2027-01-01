@@ -1226,13 +1226,15 @@ class HarnessTest(unittest.TestCase):
                 self.assertEqual(subprocess.run(command, cwd=root, env=env | {"BASE": "0" * 39 + "1"}, capture_output=True, timeout=60).returncode, 2)
 
     def test_the_members_are_read_with_nothing_of_the_machine(self):
-        """A Cargo on the path, a Cargo home and a variable of the machine do not reach the question for the members (ADR 0054, amendment of 2026-12-30, item 9)."""
+        """A Cargo on the path does not answer the question for the members (ADR 0054, amendment of 2026-12-30, item 9), and a variable that could change the answer stops it."""
         with tempfile.TemporaryDirectory() as folder:
             Path(folder, "cargo").write_text("#!/bin/sh\nexit 9\n")
             Path(folder, "cargo").chmod(0o755)
-            Path(folder, "config.toml").write_text("no settings file")
-            with unittest.mock.patch.dict(ENV, {"PATH": f"{folder}:{ENV['PATH']}", "CARGO_HOME": folder, "RUSTC_WRAPPER": "x", "RUSTUP_TOOLCHAIN": "x"}):
+            with unittest.mock.patch.dict(ENV, {"PATH": f"{folder}:{ENV['PATH']}"}):
                 self.assertIn("kexat-types", {package["name"] for package in members_of_workspace(HARNESS.parents[2])})
+        for name in ("CARGO_HOME", "RUSTC_WRAPPER", "RUSTUP_TOOLCHAIN"):
+            with self.subTest(name), unittest.mock.patch.dict(ENV, {name: "x"}), self.assertRaises(subprocess.CalledProcessError):
+                members_of_workspace(HARNESS.parents[2])
 
     def test_the_package_check_refuses_a_package_from_elsewhere(self):
         """The step passes packages of the repository and of crates.io, and fails on any other source, a second spelling of crates.io included, and on every other table of a lock file."""

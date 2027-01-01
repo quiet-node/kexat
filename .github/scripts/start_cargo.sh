@@ -3,7 +3,7 @@
 #
 # Usage, in a CI job: start_cargo.sh COMMAND [ARGUMENT ...]
 #
-# COMMAND is `cargo`, or the full path of cargo-deny or cargo-vet in the folder "tools" of the job. Any other word stops the script: `env`, or a word like NAME=value, would set variables past the list. The command gets the variables listed below and no other. One of them has an input: CARGO_NET_OFFLINE. The Cargo home is a folder of this job. The script stops when Cargo would read a settings file from that home, from the current folder or from one above it. The one place that passes is the checkout itself: its settings file is the matter of check_allowlist.py.
+# COMMAND is `cargo`, or the full path of cargo-deny or cargo-vet in the folder "tools" of the job. Any other word stops the script: `env`, or a word like NAME=value, would set variables past the list. The script also stops when its own environment holds a variable that could change the build. The command gets the variables listed below and no other. One of them has an input: CARGO_NET_OFFLINE. The Cargo home is a folder of this job. The script stops when Cargo would read a settings file from that home, from the current folder or from one above it. The one place that passes is the checkout itself: its settings file is the matter of check_allowlist.py.
 set -euo pipefail
 
 # Standard output belongs to the command, and a job may write it to a file.
@@ -16,6 +16,26 @@ case "${1:-}" in
   cargo | "$RUNNER_TEMP/tools/cargo-deny" | "$RUNNER_TEMP/tools/cargo-vet") ;;
   *) stop "This script starts Cargo, cargo-deny and cargo-vet and nothing else." ;;
 esac
+
+# ADR 0013 wants a build to stop when a variable could change it, not only to go on without that variable (amendment of 2026-12-24, item 3, closed inputs). An empty value counts too. A name for one target holds the name of the target, for some programs with hyphens, which the shell cannot look up, so awk reads the names, each apart from its value. The message leaves the value out, since it could be private, and shows an odd character of a name as a question mark.
+forbidden=$(LC_ALL=C /usr/bin/awk '
+  BEGIN {
+    for (name in ENVIRON) {
+      if (name == "CARGO_NET_OFFLINE") continue
+      if (name ~ /^((HOST|TARGET)_)?(CC|CXX|CXXSTDLIB|AR|RANLIB|(AR|RANLIB|C|CPP|CXX)FLAGS|PKG_CONFIG)(_|$)/ ||
+          name ~ /^(CARGO|RUSTC|RUSTFLAGS|RUSTUP|CLANG|LD|RC|(LIB)?SQLITE3?|SQLCIPHER|(RUST_)?LIBC)(_|$)/ ||
+          name ~ /(^|_)OPENSSL_/ ||
+          name ~ /^(CPATH|(C|CPLUS|OBJC|OBJCPLUS)_INCLUDE_PATH|(LIBRARY|COMPILER|RUST_TARGET)_PATH|GCC_EXEC_PREFIX|CROSS_COMPILE)$/ ||
+          name ~ /^(DEVELOPER_DIR|TOOLCHAINS|SDKROOT|SYSROOT|[A-Z]+_DEPLOYMENT_TARGET)$/ ||
+          name ~ /^(CRATE_CC_NO_DEFAULTS|CCC_OVERRIDE_OPTIONS|SOURCE_DATE_EPOCH)$/) {
+        gsub(/[^A-Za-z0-9_-]/, "?", name)
+        printf " %s", name
+      }
+    }
+  }')
+if [ -n "$forbidden" ]; then
+  stop "Cargo does not start, because these variables could change the build:$forbidden"
+fi
 
 cargo_home=$RUNNER_TEMP/cargo-home
 places=("$cargo_home")
