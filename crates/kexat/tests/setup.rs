@@ -391,11 +391,14 @@ fn the_home_folder_of_another_user_is_refused() {
 #[test]
 fn without_a_folder_around_that_of_kexat_nothing_is_done() {
     let home = Home::new("place");
-    fs::set_permissions(home.around(), Permissions::from_mode(0)).unwrap();
-    let closed = home.setup();
-    fs::set_permissions(home.around(), Permissions::from_mode(0o700)).unwrap();
-    assert_eq!(closed, problem(NO_PLACE));
-    // This also shows that the folder is empty.
+    for mode in [0o300, 0o000] {
+        fs::set_permissions(home.around(), Permissions::from_mode(mode)).unwrap();
+        let closed = home.setup();
+        fs::set_permissions(home.around(), Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(closed, problem(NO_PLACE), "{mode:o}");
+        let made = fs::read_dir(home.around()).unwrap().count();
+        assert_eq!(made, 0, "{mode:o}");
+    }
     fs::remove_dir(home.around()).unwrap();
     assert_eq!(home.setup(), problem(NO_PLACE));
     fs::write(home.around(), "made up").unwrap();

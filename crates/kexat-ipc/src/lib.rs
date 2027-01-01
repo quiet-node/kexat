@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 //! The messages between `kexat` and `kexatd` over the local socket (ADR 0060 sections 1 to 3).
 //!
-//! This crate reads and writes messages and opens nothing. The program that uses it has to:
+//! This crate reads and writes messages and makes no file, folder or connection. The program that uses
+//! it has to:
 //! - make the run folder with the mode 0700 and refuse one that is a link,
 //! - give [`place::socket_path`] the home folder as an absolute path,
 //! - call `check_peer` of `kexat-sys` on each side before its first byte,
