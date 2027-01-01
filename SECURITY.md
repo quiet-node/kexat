@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Kexat has no release yet, so no version is supported. Today the repository holds design documents only. A report about the design is welcome.
+The only release is Kexat 0.0.1, a trial version for made-up secrets only. Security defects are corrected in its newest build. A report about the programs or the design is welcome.
 
 ## Reporting a vulnerability
 
