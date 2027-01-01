@@ -2,7 +2,8 @@
 //! the name, the username and the password stand together (ADR 0013, ADR 0051).
 
 use kexat_crypto::{
-    SEAL_OVERHEAD, ValueKey, ValuePlace, derive_value_key, open_value, plaintext_part, seal_value,
+    SEAL_OVERHEAD, ValueKey, ValuePlace, derive_value_key, equal_bytes, open_value, plaintext_part,
+    seal_value,
 };
 use kexat_files::LoginPayload;
 use kexat_sys::{SecretBuf, SecretBufError};
@@ -160,7 +161,12 @@ fn is_saved(
             open_value(key, &place, buffer.expose_mut()).map_err(|_| StoreError::Damaged)?;
         let saved =
             LoginPayload::decode(RecordKind::Login, &opened).map_err(|_| StoreError::Damaged)?;
-        if saved.name == name && saved.username.unwrap_or_default() == username {
+        // `&` and not `&&`, so the username is compared whatever the name gave. Only the lengths can
+        // end one of the two comparisons early.
+        let saved_username = saved.username.unwrap_or_default();
+        if equal_bytes(saved.name.as_bytes(), name.as_bytes())
+            & equal_bytes(saved_username.as_bytes(), username.as_bytes())
+        {
             return Ok(true);
         }
         last = Value::Blob(place.item_id.as_bytes().to_vec());
