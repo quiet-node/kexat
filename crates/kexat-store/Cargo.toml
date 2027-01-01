@@ -15,4 +15,4 @@ kexat-types = { path = "../kexat-types" }
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled-sqlcipher"] }
 
 [dev-dependencies]
-kexat-sys = { path = "../kexat-sys", features = ["sqlite-start-seam"] }
+kexat-sys = { path = "../kexat-sys", features = ["sqlite-start-seam", "sqlite-test-allocator"] }

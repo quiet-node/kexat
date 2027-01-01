@@ -16,6 +16,10 @@ pub fn start_sqlite() -> bool {
     )]
     // SAFETY: the call takes nothing and may come from any thread. SQLite takes its own locks.
     let result = unsafe { rusqlite::ffi::sqlite3_initialize() };
+    #[cfg(feature = "sqlite-test-allocator")]
+    if result != rusqlite::ffi::SQLITE_OK {
+        crate::kexat_sqlite_test_allocator::close();
+    }
     result == rusqlite::ffi::SQLITE_OK
 }
 
