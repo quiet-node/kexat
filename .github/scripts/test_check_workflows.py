@@ -930,7 +930,7 @@ class HarnessTest(unittest.TestCase):
         self.assertEqual(deny, {
             "graph": {"all-features": True},
             "advisories": {"yanked": "deny", "unsound": "all", "unmaintained": "all", "ignore": []},
-            "licenses": {"private": {"ignore": True}, "include-dev": True, "unused-allowed-license": "allow", "allow": ["Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "CC0-1.0", "ISC", "MIT", "MPL-2.0", "Unicode-3.0", "Zlib"]},
+            "licenses": {"private": {"ignore": True}, "include-dev": True, "unused-allowed-license": "allow", "allow": ["Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "CC0-1.0", "ISC", "MIT", "MPL-2.0", "Unicode-3.0", "Zlib"], "exceptions": [{"crate": "sqlcipher-src@421.0.0+sqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2", "allow": ["blessing", "WTFPL"]}]},
             "bans": {"multiple-versions": "deny", "multiple-versions-include-dev": True, "skip": []},
             "sources": {"unknown-registry": "deny", "unknown-git": "deny", "allow-registry": ["https://github.com/rust-lang/crates.io-index"], "allow-git": []},
         })
