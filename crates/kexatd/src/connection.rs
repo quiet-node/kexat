@@ -480,6 +480,28 @@ mod tests {
             assert_eq!(ended.code(), Some(9));
             return;
         }
+        // While a connection waits for the answer to a save, it still holds the lock.
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let (jobs, inbox) = sync_channel(1);
+        let served = thread::spawn(move || {
+            let hello = TimedStream::new(&theirs, monotonic_now, HELLO_TIME).unwrap();
+            serve(&theirs, hello, &jobs);
+        });
+        write_hello(&mut &ours).unwrap();
+        write_create_secret(&mut &ours, 2, "made up", "", b"made up").unwrap();
+        let Ok(Job::State(state)) = inbox.recv() else {
+            panic!("no hello");
+        };
+        state.send(VaultState::Unlocked).unwrap();
+        let save = inbox.recv().unwrap();
+        assert!(matches!(save, Job::Save(..)));
+        assert!(PASSWORDS.try_write().is_err());
+        // Without an answer the connection ends.
+        drop(save);
+        served.join().unwrap();
+        assert!(PASSWORDS.try_write().is_ok());
+
+        // The wait ends only after the one that still reads a request.
         let (ours, theirs) = UnixStream::pair().unwrap();
         thread::spawn(move || assert!(next_request(&theirs, 2).is_err()));
         (&ours).write_all(&[0]).unwrap();

@@ -189,10 +189,10 @@ impl Problem {
             }
             Self::NoVault => "There is no vault yet, so nothing was saved: run kexat setup first.",
             Self::LoginExists => {
-                "A login with this name and this username is there already, so nothing was changed."
+                "A login with this name and this username is there already, so nothing was changed: its password may not be the one that you gave now."
             }
             Self::SaveUnknown => {
-                "It is not known whether the login was saved: run the same command again, which is safe, because Kexat never saves the same name and username twice, and if this comes back, free some space on the disk and restart your Mac."
+                "It is not known whether the login was saved: run the same command again with the same password, not a new one, which is safe, because Kexat never saves the same name and username twice, and if this comes back, free some space on the disk and restart your Mac."
             }
         }
     }

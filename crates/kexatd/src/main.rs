@@ -49,7 +49,8 @@ fn serve() -> Result<Infallible, u8> {
     kexat_sys::forbid_core_dumps().map_err(|_| EXIT_OTHER)?;
     abort_on_panic();
     let folder = folder(env::var_os("HOME"))?;
-    // The lock has to last as long as the process, so it stays in this function.
+    // The lock has to outlive the open vault, so it stays in this function. It ends before the process
+    // does: while `main` still waits for passwords, another `kexatd` can start.
     let (listener, _lock) = run_folder::open(&folder)?;
     let (jobs, inbox) = sync_channel(MOST_JOBS);
     thread::Builder::new()

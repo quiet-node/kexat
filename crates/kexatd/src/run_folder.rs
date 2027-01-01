@@ -13,7 +13,7 @@ use kexat_sys::{NotPrivate, PrivateKind, open_private};
 use crate::EXIT_OTHER;
 
 /// Makes `folder`, the one of Kexat, if it is missing, takes the lock on it and makes the socket. Gives
-/// back both: the lock ends when the file is closed, so the caller keeps it as long as the process lives.
+/// back both: the lock ends when the file is closed, so the caller keeps it until its vault is closed.
 ///
 /// The lock is on the folder itself and not on a file in it, which somebody could delete. It is taken on
 /// the same open folder that was checked. Nothing in the folder is looked at or changed without it, so

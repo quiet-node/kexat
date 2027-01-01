@@ -28,14 +28,13 @@ const USAGE: &str = "The commands are kexat setup, kexat add [--name <name>] [--
 const NO_TERMINAL: &str = "Kexat asks only in a terminal on macOS and has none here, so nothing was saved: use kexat add --name <name> [--username <username>] --password-stdin, with the password on standard input.";
 const SHOWN_INPUT: &str = "With --password-stdin, the terminal would show the password that you type, so nothing was saved: leave --password-stdin out, and Kexat asks for the password.";
 const NO_VAULT: &str = "There is no vault yet, so nothing was saved: run kexat setup first.";
-const LOGIN_EXISTS: &str =
-    "A login with this name and this username is there already, so nothing was changed.";
+const LOGIN_EXISTS: &str = "A login with this name and this username is there already, so nothing was changed: its password may not be the one that you gave now.";
 const EMPTY_PASSWORD: &str = "The password is empty, so nothing was saved.";
 const LONG_TYPED: &str = "A password typed in the terminal has at most 1,000 bytes, so nothing was saved: hand over a longer one with --password-stdin.";
 const PASSWORDS_DIFFER: &str =
     "The two passwords are not the same, so nothing was saved: run the command again.";
 const STOPPED: &str = "The entry was stopped, so nothing was saved: run the command again.";
-const SAVE_UNKNOWN: &str = "It is not known whether the login was saved: run the same command again, which is safe, because Kexat never saves the same name and username twice, and if this comes back, free some space on the disk and restart your Mac.";
+const SAVE_UNKNOWN: &str = "It is not known whether the login was saved: run the same command again with the same password, not a new one, which is safe, because Kexat never saves the same name and username twice, and if this comes back, free some space on the disk and restart your Mac.";
 
 /// A made-up password.
 const PASSWORD: &str = "made-up-password-7f3a";
