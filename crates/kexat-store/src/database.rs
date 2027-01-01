@@ -293,9 +293,8 @@ pub(crate) fn start() -> Result<(), StoreError> {
 /// # Errors
 /// As [`start`].
 fn start_as(build: &Build) -> Result<(), StoreError> {
-    static STARTED: OnceLock<bool> = OnceLock::new();
     static EXPECTED: OnceLock<()> = OnceLock::new();
-    if !*STARTED.get_or_init(kexat_sys::start_sqlite) {
+    if !kexat_sys::start_sqlite() {
         return Err(StoreError::NotStarted);
     }
     if EXPECTED.get().is_none() {
