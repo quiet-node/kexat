@@ -30,7 +30,7 @@ jobs:
           commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)
           run=$(gh run list --workflow harness.yml --branch main --event push --commit "$commit" --status success --limit 1 --json databaseId --jq '.[].databaseId')
           [ -n "$run" ] || { echo "::error::The Harness workflow has no successful run on main for the commit $commit."; exit 1; }
-          # A run for documents alone succeeds too, but hands on nothing.
+          # A commit that changes only documents has a green run with no archive.
           handed_on=$(gh run view "$run" --json jobs --jq '[.jobs[] | select(.name | startswith("programs")) | .steps[] | select(.name == "Hand on the archive" and .conclusion == "success")] | length')
           [ "$handed_on" = 1 ] || { echo "::error::The run $run has built no programs."; exit 1; }
           echo "Taking the archive of run $run."

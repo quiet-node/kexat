@@ -66,7 +66,7 @@ add_to_path() {
   echo "Added ~/.local/bin to your PATH in $zshrc."
 }
 
-# Runs the whole installation. The call is the last line, so a cut-off download runs nothing.
+# Runs the whole installation. Its only call ends this file: sh starts nothing of a partial script.
 main() {
   check_mac
   echo "Kexat $VERSION is a trial version for made-up secrets only. It has no recovery key and no backup,"
