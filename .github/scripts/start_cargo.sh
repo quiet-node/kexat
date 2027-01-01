@@ -49,6 +49,7 @@ fi
 sqlite_flags="-USQLITE_TEMP_STORE -DSQLITE_TEMP_STORE=3 -DSQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init -USQLITE_ENABLE_LOAD_EXTENSION -DSQLITE_OMIT_LOAD_EXTENSION -USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -DSQLCIPHER_OMIT_DEFAULT_LOGGING -DSQLITE_MAX_COLUMN=16 -DSQLITE_MAX_EXPR_DEPTH=16"
 
 # The crate `cc` then prints each command of the C compiler, and changes none. ADR 0013 asks for that command in the output of the build (amendment of 2026-12-24, item 3, Proof).
+# CC names the C compiler in full, so the folder order of PATH does not choose it. The value 1 keeps a compiler of the Clang family, such as the one of macOS, from loading a default configuration file, which could add flags to every command without a trace in the command itself (item 3, closed inputs).
 exec env -i \
   PATH="${programs[0]}:/usr/bin:/bin" \
   HOME="$HOME" \
@@ -58,5 +59,7 @@ exec env -i \
   CARGO="${programs[0]}/cargo" \
   LIBSQLITE3_FLAGS="$sqlite_flags" \
   CC_ENABLE_DEBUG_OUTPUT=1 \
+  CC=/usr/bin/cc \
+  CLANG_NO_DEFAULT_CONFIG=1 \
   CARGO_NET_OFFLINE="${CARGO_NET_OFFLINE:-false}" \
   "$@"

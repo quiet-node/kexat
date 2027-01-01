@@ -16,6 +16,27 @@ SQLITE_FLAGS = (
     " -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB"
     " -DSQLCIPHER_OMIT_DEFAULT_LOGGING -DSQLITE_MAX_COLUMN=16 -DSQLITE_MAX_EXPR_DEPTH=16"
 )
+# Each of these variables could change what is built or with what. None stops the build: the script starts Cargo without it, or with the listed value. The crate `cc` also reads names with hyphens, which are left out here because the shell of the stand-in may drop them by itself.
+PLANTED = (
+    # Programs that Cargo, rustc or `cc` would start.
+    *("RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_RUSTC", "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER"),
+    *("CC_aarch64_apple_darwin", "HOST_CC", "TARGET_CC", "CC_KNOWN_WRAPPER_CUSTOM", "AR"),
+    *("CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER", "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER"),
+    # Another library than the SQLCipher of the crate, or another provider. The long names are those for one target.
+    *("OPENSSL_DIR", "OPENSSL_LIB_DIR", "OPENSSL_INCLUDE_DIR", "LIBSQLITE3_SYS_USE_PKG_CONFIG"),
+    *("AARCH64_APPLE_DARWIN_OPENSSL_DIR", "AARCH64_APPLE_DARWIN_OPENSSL_LIB_DIR", "AARCH64_APPLE_DARWIN_OPENSSL_INCLUDE_DIR"),
+    # Flags, macros and folders for the C compiler.
+    *("CFLAGS", "CFLAGS_aarch64_apple_darwin", "HOST_CFLAGS", "TARGET_CFLAGS"),
+    *("CPPFLAGS", "CPPFLAGS_aarch64_apple_darwin", "HOST_CPPFLAGS", "TARGET_CPPFLAGS"),
+    *("SQLITE_MAX_VARIABLE_NUMBER", "SQLITE_MAX_EXPR_DEPTH", "SQLITE_MAX_COLUMN"),
+    *("CPATH", "C_INCLUDE_PATH", "CCC_OVERRIDE_OPTIONS", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET"),
+    # Flags for rustc.
+    *("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS", "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS"),
+    # Settings of Cargo that have a variable: where the packages come from, and folders with old files.
+    *("CARGO_SOURCE_CRATES_IO_REPLACE_WITH", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"),
+    # Listed variables with another value.
+    *("CC", "CLANG_NO_DEFAULT_CONFIG", "CC_ENABLE_DEBUG_OUTPUT", "LIBSQLITE3_FLAGS", "CARGO", "CARGO_HOME", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN"),
+)
 
 
 class StartCargo(unittest.TestCase):
@@ -43,13 +64,22 @@ class StartCargo(unittest.TestCase):
         return subprocess.run(["bash", str(SCRIPT), *command], cwd=folder or self.checkout, env=env, capture_output=True, text=True, timeout=60)
 
     def test_only_the_listed_variables_reach_the_command(self):
-        result = self.start("cargo", "/usr/bin/env", RUSTFLAGS="-C x", CARGO_BUILD_RUSTC="x", RUSTC_WRAPPER="x", RUSTUP_TOOLCHAIN="nightly", CARGO_HOME="/x", CARGO_NET_OFFLINE="true", LIBSQLITE3_FLAGS="-DSQLITE_DEBUG", CC_ENABLE_DEBUG_OUTPUT="")
-        self.assertEqual(dict(line.split("=", 1) for line in result.stdout.splitlines()[1:]), {
+        """This is the recorded list of variables for every build in CI, since both jobs that build start Cargo through this script (ADR 0013, amendment of 2026-12-24, item 3, closed inputs)."""
+        listed = {
             "PATH": f"{self.programs}:/usr/bin:/bin", "HOME": str(self.top), "RUSTUP_HOME": f"{self.top}/.rustup",
             "RUSTUP_TOOLCHAIN": "1.100.1", "CARGO_HOME": f"{self.top}/temp/cargo-home", "CARGO_NET_OFFLINE": "true",
             "CARGO": f"{self.programs}/cargo", "LIBSQLITE3_FLAGS": SQLITE_FLAGS, "CC_ENABLE_DEBUG_OUTPUT": "1",
-            "PWD": str(self.checkout),  # The shell of the stand-in sets this one.
-        }, result.stderr)
+            "CC": "/usr/bin/cc", "CLANG_NO_DEFAULT_CONFIG": "1",
+        }
+        for name in PLANTED:
+            with self.subTest(name):
+                # Without the script the planted variable arrives, so its absence below is the work of the script.
+                direct = subprocess.run([self.programs / "cargo", "/usr/bin/env"], env={name: "/planted"}, capture_output=True, text=True, timeout=60)
+                self.assertIn(f"{name}=/planted", direct.stdout.splitlines())
+                result = self.start("cargo", "/usr/bin/env", CARGO_NET_OFFLINE="true", **{name: "/planted"})
+                reached = dict(line.split("=", 1) for line in result.stdout.splitlines()[1:])
+                self.assertEqual(reached.pop("PWD"), str(self.checkout))  # The shell of the stand-in sets this one.
+                self.assertEqual(reached, listed, result.stderr)
         self.assertIn("CARGO_NET_OFFLINE=false\n", self.start("cargo", "/usr/bin/env").stdout)
 
     def test_the_sqlite_flags_are_those_of_the_record(self):

@@ -129,7 +129,7 @@ class Allowlist(unittest.TestCase):
         self.assertEqual(self.problems({"crates/kexat-types/src/target/a.rs": "", "targets.md": ""}), [])
         for name in ("crates/vendor/.cargo/config.toml", "crates/experiments/rust-toolchain", "fuzz/vendor/Cargo.toml", "crates/Cargo.lock", "fuzz/.CARGO/config.toml", ".cargo/config", ".Cargo/Config.toml", "crates/.cargo/CONFIG", "fuzz/rust-toolchain.toml", "rust-toolchain", "crates/Rust-Toolchain"):
             self.red(name, {name: ""})
-        for more in ('[build]\nrustc-wrapper = "x"\n', '[env]\nA = "1"\n', "include = 'x.toml'\n" + WAIT, "paths = ['x']\n" + WAIT, '[source.other]\ndirectory = "x"\n', '[registry]\nglobal-min-publish-age = "0 days"\n'):
+        for more in ('[build]\nrustc-wrapper = "x"\n', '[env]\nA = "1"\n', "include = 'x.toml'\n" + WAIT, "paths = ['x']\n" + WAIT, '[source.other]\ndirectory = "x"\n', '[patch.crates-io]\ncc = { path = "x" }\n', '[target.aarch64-apple-darwin.sqlite3]\nrustc-link-lib = ["x"]\n', '[target.aarch64-apple-darwin]\nlinker = "x"\n', '[build]\nrustflags = ["-Lx"]\n', '[registry]\nglobal-min-publish-age = "0 days"\n'):
             self.red(".cargo/config.toml", {".cargo/config.toml": more if "registry" in more else WAIT + more})
         for text in ('[toolchain]\nchannel = "1.100"\n', '[toolchain]\nchannel = "1.100.1-x"\n', '[toolchain]\nchannel = "x1.100.1"\n', '[toolchain]\nchannel = "1.100.1"\nother = "x"\n', '[toolchain]\npath = "x"\n', '[toolchain]\nchannel = "stable"\n', '[toolchain]\nchannel = "1.100.1"\npath = "x"\n', '[toolchain]\nchannel = "1.100.1"\n[other]\n'):
             self.red("rust-toolchain.toml", {"rust-toolchain.toml": text})

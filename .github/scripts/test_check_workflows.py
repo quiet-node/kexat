@@ -403,6 +403,18 @@ PROGRAMS_JOB = (
           done
       - name: Refuse a program with a crate or a use of SQLite that is not recorded
         run: python3 -I "$RUNNER_TEMP/scripts/check_deps.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+      # The option names one more folder in which the compiler looks for its default file, `clang.cfg`. The planted file defines a macro, and the compiler prints every macro that it knows. Without the variable the macro has to be there: a compiler that never reads the file proves nothing.
+      - name: Show that the compiler of macOS follows CLANG_NO_DEFAULT_CONFIG
+        if: runner.os == 'macOS'
+        run: |
+          mkdir "$RUNNER_TEMP/clang"
+          echo "-DPLANTED_BY_A_FILE" > "$RUNNER_TEMP/clang/clang.cfg"
+          macros() { env -i PATH=/usr/bin:/bin "$@" /usr/bin/cc --config-user-dir="$RUNNER_TEMP/clang" -x c -dM -E /dev/null; }
+          without=$(macros)
+          with=$(macros CLANG_NO_DEFAULT_CONFIG=1)
+          grep PLANTED_BY_A_FILE <<< "$without" || { echo "::error::The compiler does not read the planted file even without the variable, so this step cannot show what the variable does."; exit 1; }
+          grep __clang__ <<< "$with" || { echo "::error::With the variable the compiler does not print its macros."; exit 1; }
+          if grep PLANTED_BY_A_FILE <<< "$with"; then echo "::error::The compiler reads the planted file in spite of the variable."; exit 1; fi
       # `-vv` shows what the build scripts print, the commands of the C compiler among it, and `link-args` the command of the linker.
       - name: Build each program by a command of its own, in a new folder
         if: runner.os == 'macOS'
@@ -711,6 +723,12 @@ class Repo:
         return self.git("commit-tree", tree, "-m", "fixture").decode().strip()
 
 
+def job_text(harness, job):
+    """Return the lines of one job of the harness workflow without the comments between its steps, and with PIN for the commit of the checkout action, which other tests compare."""
+    lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", harness)
+    return re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", re.split(r"\n  (?=[^\s#])", lines.split(f"\n  {job}:\n")[1])[0])
+
+
 def run_check(cwd, *args):
     result = subprocess.run(
         [sys.executable, "-I", str(CHECK), *args], cwd=cwd, env=ENV, capture_output=True, timeout=120,
@@ -963,15 +981,11 @@ class HarnessTest(unittest.TestCase):
                 self.assertEqual(job, expected)
 
     def test_the_job_of_the_rust_checks_holds_these_lines_alone(self):
-        lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
-        job = re.split(r"\n  (?=[^\s#])", lines.split("\n  rust:\n")[1])[0]
-        self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), RUST_JOB)
+        self.assertEqual(job_text(HARNESS.read_text(encoding="utf-8"), "rust"), RUST_JOB)
 
     def test_the_job_of_the_programs_holds_these_lines_alone(self):
         """A step less could leave a proof out, and a changed one could build from a folder that is not new or with features that the other program switches on."""
-        lines = re.sub(r"(?m)^(?: {0,4}#[ -~]*| *)\n", "", HARNESS.read_text(encoding="utf-8"))
-        job = re.split(r"\n  (?=[^\s#])", lines.split("\n  programs:\n")[1])[0]
-        self.assertEqual(re.sub(r"(?<=actions/checkout@)[0-9a-f]{40} # v[\d.]+", "PIN", job), PROGRAMS_JOB)
+        self.assertEqual(job_text(HARNESS.read_text(encoding="utf-8"), "programs"), PROGRAMS_JOB)
 
     def test_the_job_of_the_programs_takes_a_start_script_that_shows_the_compiler(self):
         """The start script comes from the head commit only while the one of the base commit does not make the crate `cc` print its commands. Every other script follows the rule of the other jobs."""
@@ -987,6 +1001,53 @@ class HarnessTest(unittest.TestCase):
                 subprocess.run(["bash", "-eo", "pipefail", "-c", run], cwd=root, env=ENV | {"BASE": base, "HEAD": head, "RUNNER_TEMP": temp}, capture_output=True, check=True, timeout=60)
                 taken = {name: Path(temp, "scripts", name).read_text().splitlines()[0] for name in names}
                 self.assertEqual(taken, {name: "head" if name == missing else "base" for name in names} | {"start_cargo.sh": expected})
+
+    def test_another_cargo_command_in_a_job_that_builds_is_noticed(self):
+        """The two texts are the recorded command lines of the two kinds of build that CI has (ADR 0013, amendment of 2026-12-24, item 3, closed inputs). Each row changes one line that starts Cargo as somebody could do it to change what is built, and the comparison with the text has to fail for all of them."""
+        harness = HARNESS.read_text(encoding="utf-8")
+        script = 'bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo '
+        for job, recorded, command in (("rust", RUST_JOB, script + "build --workspace --locked"), ("programs", PROGRAMS_JOB, script + "rustc --package kexatd --bin kexatd --release --locked -vv")):
+            before, marker, after = harness.partition(f"\n  {job}:\n")
+            self.assertEqual(after.count(command + "\n") + after.count(command + " -- "), 1)
+            for other in (
+                command + " --config paths=[\"x\"]",
+                command + " --config source.crates-io.replace-with=\"x\"",
+                command + " --config target.aarch64-apple-darwin.sqlite3.rustc-link-lib=[\"x\"]",
+                command + " --target-dir /x",
+                command.replace(" --locked", ""),
+                command.replace(script, "cargo "),
+                "CFLAGS=-DX " + command,
+            ):
+                with self.subTest(job=job, other=other):
+                    self.assertNotEqual(job_text(before + marker + after.replace(command, other, 1), job), recorded)
+        # What stands after `--` goes to rustc. Only the request to print the command of the linker may stand there.
+        allowed = " -- --print link-args 2>&1"
+        self.assertEqual(harness.count(allowed), 1)
+        for other in (" -- --print link-args -L/x 2>&1", " -- -Clinker=/x --print link-args 2>&1", " -- -L/x 2>&1"):
+            with self.subTest(other=other):
+                self.assertNotEqual(job_text(harness.replace(allowed, other), "programs"), PROGRAMS_JOB)
+
+    def test_the_step_about_the_settings_file_of_the_compiler_passes_for_one_reason_only(self):
+        """The step passes only for a compiler that reads the planted file without the variable and leaves it out with the variable. Each other compiler here stops it."""
+        step = HARNESS.read_text(encoding="utf-8").split("      - name: Show that the compiler of macOS follows CLANG_NO_DEFAULT_CONFIG\n")[1]
+        run = textwrap.dedent(step.split("        run: |\n")[1].split("      #")[0])
+        reads = 'for word; do case $word in --config-user-dir=*) sed "s/^-D/#define /" "${word#*=}/clang.cfg" ;; esac; done\n'
+        follows = f'echo "#define __clang__ 1"\n[ -n "$CLANG_NO_DEFAULT_CONFIG" ] && exit 0\n{reads}'
+        for compiler, message in (
+            (follows, ""),
+            ('echo "#define __clang__ 1"\n', "does not read the planted file even without the variable"),
+            (f'echo "#define __clang__ 1"\n{reads}', "reads the planted file in spite of the variable"),
+            (f'[ -n "$CLANG_NO_DEFAULT_CONFIG" ] && exit 0\n{follows}', "With the variable the compiler does not print its macros"),
+            (f'[ -n "$CLANG_NO_DEFAULT_CONFIG" ] && exit 1\n{follows}', None),
+        ):
+            with self.subTest(compiler=compiler), tempfile.TemporaryDirectory() as temp:
+                program = Path(temp, "cc")
+                program.write_text("#!/bin/sh\n" + compiler, encoding="utf-8")
+                program.chmod(0o755)
+                result = subprocess.run(["bash", "-eo", "pipefail", "-c", run.replace("/usr/bin/cc", str(program))], cwd=temp, env=ENV | {"RUNNER_TEMP": temp}, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 0 if message == "" else 1, result.stdout + result.stderr)
+                self.assertEqual("::error::" in result.stdout, bool(message))
+                self.assertIn(message or "", result.stdout)
 
     def test_a_program_that_does_not_build_stops_the_job(self):
         """The output of one build goes through `tee`, whose success must not hide the failure of Cargo, and a folder that is there already ends the step before any build."""

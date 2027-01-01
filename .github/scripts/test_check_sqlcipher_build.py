@@ -114,7 +114,8 @@ class CheckSqlcipherBuild(unittest.TestCase):
             (f"macosx-version-min={SDK['--show-sdk-version']}", "macosx-version-min=10.9", "+-mmacosx-version-min=10.9"),
             ('"-c" "', '"-include" "evil.h" "-c" "', "+evil.h"),
             ('running: "ar" "cq"', 'running: "ar" "cq" "/elsewhere/more.o"', "+/elsewhere/more.o"),
-            ('running: "cc" "-O3"', 'running: VAR="1" "cc" "-O3"', "+VAR=1"),
+            ('running: "/usr/bin/cc" "-O3"', 'running: VAR="1" "/usr/bin/cc" "-O3"', "+VAR=1"),
+            ('running: "/usr/bin/cc" "-O3"', 'running: "cc" "-O3"', "+cc"),
         ):
             with self.subTest(new=new):
                 self.refused(old, new, expected)

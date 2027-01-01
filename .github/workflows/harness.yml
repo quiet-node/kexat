@@ -806,6 +806,18 @@ jobs:
           done
       - name: Refuse a program with a crate or a use of SQLite that is not recorded
         run: python3 -I "$RUNNER_TEMP/scripts/check_deps.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+      # The option names one more folder in which the compiler looks for its default file, `clang.cfg`. The planted file defines a macro, and the compiler prints every macro that it knows. Without the variable the macro has to be there: a compiler that never reads the file proves nothing.
+      - name: Show that the compiler of macOS follows CLANG_NO_DEFAULT_CONFIG
+        if: runner.os == 'macOS'
+        run: |
+          mkdir "$RUNNER_TEMP/clang"
+          echo "-DPLANTED_BY_A_FILE" > "$RUNNER_TEMP/clang/clang.cfg"
+          macros() { env -i PATH=/usr/bin:/bin "$@" /usr/bin/cc --config-user-dir="$RUNNER_TEMP/clang" -x c -dM -E /dev/null; }
+          without=$(macros)
+          with=$(macros CLANG_NO_DEFAULT_CONFIG=1)
+          grep PLANTED_BY_A_FILE <<< "$without" || { echo "::error::The compiler does not read the planted file even without the variable, so this step cannot show what the variable does."; exit 1; }
+          grep __clang__ <<< "$with" || { echo "::error::With the variable the compiler does not print its macros."; exit 1; }
+          if grep PLANTED_BY_A_FILE <<< "$with"; then echo "::error::The compiler reads the planted file in spite of the variable."; exit 1; fi
       # `-vv` shows what the build scripts print, the commands of the C compiler among it, and `link-args` the command of the linker.
       - name: Build each program by a command of its own, in a new folder
         if: runner.os == 'macOS'
