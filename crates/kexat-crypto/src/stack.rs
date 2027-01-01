@@ -2,10 +2,10 @@
 
 use zeroize::zeroize_stack;
 
-/// How many bytes of the stack are wiped (ADR 0045, amendment of 2026-12-31). The deepest
-/// computation uses 1920 bytes in the machine code for the Mac, 1024 of them assumed for a function
-/// of the system. Measure again when a package or the release profile changes (#557). A thread that
-/// calls this crate needs a stack that is larger than this.
+/// How many bytes of the stack are wiped. ADR 0045 (amendment of 2026-12-31) measured 1,920 bytes for
+/// the deepest computation, in an earlier state of this library (commit `937c414f`) and not in this
+/// one; 1,024 of them are assumed for a function of the system. The finished program is measured
+/// again (#557). A thread that calls this crate needs a stack that is larger than this.
 const WIPED_BYTES: usize = 16 * 1024;
 
 /// Runs a computation on secrets, then wipes the stack that it used, where the packages leave copies

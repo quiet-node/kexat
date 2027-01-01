@@ -1,5 +1,26 @@
 //! The one source of random bytes: the system.
 
+// A build flag with this name makes `getrandom` take another source. These are all the values that
+// release 0.4.4 knows: compare them again when the release changes.
+#[expect(
+    unexpected_cfgs,
+    reason = "the flag belongs to getrandom, so this crate does not declare it"
+)]
+const _: () = assert!(
+    !cfg!(any(
+        getrandom_backend = "custom",
+        getrandom_backend = "efi_rng",
+        getrandom_backend = "extern_impl",
+        getrandom_backend = "linux_getrandom",
+        getrandom_backend = "linux_raw",
+        getrandom_backend = "rdrand",
+        getrandom_backend = "rndr",
+        getrandom_backend = "unsupported",
+        getrandom_backend = "windows_legacy",
+    )),
+    "Kexat is built without the flag getrandom_backend"
+);
+
 /// The reason why there are no random bytes. The caller then uses no byte of the buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RandomError {
