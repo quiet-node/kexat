@@ -13,7 +13,6 @@ use std::{
 
 use kexat_store::StoreError;
 use kexat_sys::{kexat_sqlite_test_allocator as allocator, start_sqlite};
-use rusqlite::Connection;
 
 mod made_up;
 
@@ -97,9 +96,8 @@ fn case_one_refused() {
     fs::write(folder.join("report"), format!("{first:?} {is_mask}")).unwrap();
 }
 
-/// Case: the numbers of two requests of an undisturbed setup: the one before its last open gets to the
-/// check of the build, and the very last one. A later open and close of the vault makes as many requests
-/// as that last open did, and a plain connection as many as come before the check.
+/// Case: the numbers of two requests of an undisturbed setup: the last one before its last open, and the very
+/// last one. A later open and close of the vault makes as many requests as that last open did.
 #[test]
 fn case_last_open_of_a_setup() {
     let Some(folder) = set_up() else {
@@ -109,15 +107,9 @@ fn case_last_open_of_a_setup() {
     made_up::create(&vault).unwrap();
     let last = allocator::requests();
     made_up::open(&vault).unwrap().store.close().unwrap();
-    let opened = allocator::requests();
-    let connection = Connection::open(vault.join("vault.db")).unwrap();
-    let connected = allocator::requests();
-    connection.close().unwrap();
-    let first = last
-        .checked_sub(opened.checked_sub(last).unwrap())
-        .and_then(|number| number.checked_add(connected.checked_sub(opened)?))
-        .unwrap();
-    fs::write(folder.join("report"), format!("{first} {last}")).unwrap();
+    let again = allocator::requests().checked_sub(last).unwrap();
+    let before = last.checked_sub(again).unwrap();
+    fs::write(folder.join("report"), format!("{before} {last}")).unwrap();
 }
 
 /// Case: make a vault with one request refused. The report is the error, and whether the database was
@@ -184,10 +176,10 @@ fn a_failed_check_at_the_last_open_of_a_setup_keeps_its_name() {
     fs::create_dir(&folder).unwrap();
 
     let numbers = report("case_last_open_of_a_setup", 0, &folder.join("undisturbed"));
-    let (first, last) = numbers.split_once(' ').unwrap();
-    let [first, last]: [usize; 2] = [first, last].map(|number| number.parse().unwrap());
+    let (before, last) = numbers.split_once(' ').unwrap();
+    let [before, last]: [usize; 2] = [before, last].map(|number| number.parse().unwrap());
     let mut reports = Vec::new();
-    for number in first..=last {
+    for number in before..=last {
         let place = folder.join(number.to_string());
         reports.push(report("case_refused_at_the_last_open", number, &place));
         if reports.last().unwrap() == "Some(Guard) true" {
