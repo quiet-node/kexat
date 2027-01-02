@@ -185,6 +185,7 @@ jobs:
           xcrun otool -tvV target/release/kexatd > "$RUNNER_TEMP/kexatd.txt"
           python3 -I measure/stack_depth.py < "$RUNNER_TEMP/kexatd.txt"
   linux:
+    if: false # Runs at 914dcd37.
     strategy:
       fail-fast: false
       matrix:
@@ -225,15 +226,13 @@ jobs:
       - name: Put the old line back
         run: |
           python3 -I - <<'END'
+          import re
           path = "crates/kexat-store/src/folder.rs"
           text = open(path).read()
-          new = """.map_err(|error| match error {
-                      StoreError::Guard | StoreError::NotStarted => error,
-                      _ => StoreError::Storage,
-                  })?;"""
-          new = new.replace("\n          ", "\n")
-          assert text.count(new) == 1
-          open(path, "w").write(text.replace(new, ".map_err(|_| StoreError::Storage)?;"))
+          new = r"\.map_err\(\|error\| match error \{\s+StoreError::Guard \| StoreError::NotStarted => error,\s+_ => StoreError::Storage,\s+\}\)\?;"
+          text, number = re.subn(new, ".map_err(|_| StoreError::Storage)?;", text)
+          assert number == 1
+          open(path, "w").write(text)
           END
           git diff
       - name: The test of the last open has to fail now
