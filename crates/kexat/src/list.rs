@@ -7,7 +7,7 @@ use kexat_ipc::stream::FRAME_TIME;
 
 use crate::hidden::{self, Entry};
 use crate::problem::Problem;
-use crate::visible::visible;
+use crate::visible::{visible, visible_username};
 use crate::{client, ready_vault};
 
 /// What a person reads when the vault has no login.
@@ -43,7 +43,13 @@ fn show(mut logins: Vec<ListedLogin>, output: &mut impl Write) -> Result<(), Pro
     logins.sort_by_cached_key(|login| [login.name.as_str(), &login.username].map(sort_key));
     let lines: String = logins
         .iter()
-        .map(|login| format!("{}\t{}\n", visible(&login.name), visible(&login.username)))
+        .map(|login| {
+            format!(
+                "{}\t{}\n",
+                visible(&login.name),
+                visible_username(&login.username)
+            )
+        })
         .collect();
     output
         .write_all(lines.as_bytes())
@@ -77,6 +83,7 @@ mod tests {
         assert_eq!(shown(&[]), "");
         assert_eq!(shown(&[("site", "me")]), "site\tme\n");
         assert_eq!(shown(&[("site", "")]), "site\t\n");
+        assert_eq!(shown(&[("site", "\"\"")]), "site\t\\u{22}\"\n");
     }
 
     #[test]

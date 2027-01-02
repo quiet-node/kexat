@@ -14,11 +14,8 @@ use crate::add::fits;
 use crate::hidden::{self, Entry};
 use crate::list::sort_key;
 use crate::problem::Problem;
-use crate::visible::visible;
+use crate::visible::{NO_USERNAME, visible_username};
 use crate::{client, ready_vault};
-
-/// How a line names the login without a username. The same is typed to ask for it.
-const NO_USERNAME: &str = "\"\"";
 
 /// The words after `kexat get`, `kexat change` or `kexat delete`, as they were typed.
 #[derive(Debug, Eq, PartialEq)]
@@ -135,14 +132,12 @@ pub(crate) fn write_usernames(
     written.map_err(|_| Problem::NotShown)
 }
 
-/// The line for one of several usernames. A saved username that is itself [`NO_USERNAME`] has its first quote
-/// written as its number, because a person who takes one login for the other deletes the wrong one (ADR 0059,
-/// amendment "`kexat change` and `kexat delete`", point 4).
+/// The line for one of several usernames.
 fn line(username: &str) -> String {
-    match username {
-        "" => format!("{NO_USERNAME}\n"),
-        NO_USERNAME => format!("{}\"\n", '"'.escape_unicode()),
-        _ => format!("{}\n", visible(username)),
+    if username.is_empty() {
+        format!("{NO_USERNAME}\n")
+    } else {
+        format!("{}\n", visible_username(username))
     }
 }
 
@@ -153,7 +148,11 @@ fn line(username: &str) -> String {
 ///
 /// The error of `output`.
 fn write_login(username: &str, password: &[u8], output: &mut impl Write) -> io::Result<()> {
-    write!(output, "Username: {}\nPassword: ", visible(username))?;
+    write!(
+        output,
+        "Username: {}\nPassword: ",
+        visible_username(username)
+    )?;
     output.write_all(password)?;
     output.write_all(b"\n")
 }

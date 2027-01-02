@@ -517,7 +517,10 @@ fn a_login_is_changed_and_then_deleted() {
         assert_eq!(home.add("quotes", username, "made-up old"), done(SAVED));
     }
     assert_eq!(delete(&["quotes"]), one_of("\"\"\n\\u{22}\"\n"));
-    assert_eq!(delete(&["quotes", "\"\""]), done("Deleted: quotes, \"\""));
+    assert_eq!(
+        delete(&["quotes", "\"\""]),
+        done("Deleted: quotes, \\u{22}\"")
+    );
     shows(&["quotes"], "", "made-up old");
     assert!(!holds_password(&home.folder()));
 }

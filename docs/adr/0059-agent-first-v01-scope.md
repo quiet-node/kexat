@@ -2345,7 +2345,7 @@ Accepted by the maintainers (PRD PD-187). It takes effect when the pull request 
    Deleted: github.com, anna@example.com
    ```
 
-   For a login without a username the last line has the name only. Names and usernames are written as in the list, and several usernames are written as `kexat get` writes them. Among several usernames, one that was saved as exactly `""` is written as `\u{22}"`, so that only the login without a username has the line `""`. This holds for `kexat get` too and replaces what point 2 of "what `kexat get` shows" says about such a username. No output holds the new password, its length or the master password.
+   For a login without a username the last line has the name only. Names and usernames are written as in the list, and several usernames are written as `kexat get` writes them. A username that was saved as exactly `""` is written as `\u{22}"`, because in a shell a typed `""` asks for the login without a username, and the wrong login would be changed or deleted. This holds for each line in which `kexat` shows a username: in `kexat list`, in `kexat get` and in the two new commands. It adds to point 3 of the amendment on the list, and it replaces what point 2 of "what `kexat get` shows" says about such a username. In `kexat list` the place of a login without a username stays empty. No output holds the new password, its length or the master password.
 
 5. **Sentences and exit codes.** The exit code is 0 when the login was changed or deleted, 1 when nothing was changed, 2 for a wrong use of the command, a missing terminal included, and 4 when it is not known. The sentences go to standard error.
 
