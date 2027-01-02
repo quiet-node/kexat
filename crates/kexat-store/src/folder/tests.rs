@@ -64,9 +64,15 @@ fn read_key_file(path: &Path) -> Result<(VaultId, SecretBuf), StoreError> {
 /// Opens a vault that [`made_vault`] has made as [`open`] does, but without Argon2id, which would take
 /// most of the time of the tests.
 pub(crate) fn open_known(folder: &Path) -> Result<OpenVault, StoreError> {
-    let (_, folder) = find(folder)?;
-    let (vault_id, master_key) = read_key_file(&folder.join(KEY_FILE))?;
-    open_database(&folder, vault_id, master_key)
+    open_in_steps(folder).map_err(|(_, error)| error)
+}
+
+/// As [`open_known`]. An error comes with the name of the step that failed.
+pub(crate) fn open_in_steps(folder: &Path) -> Result<OpenVault, (&'static str, StoreError)> {
+    let (_, folder) = find(folder).map_err(|error| ("find the vault", error))?;
+    let (vault_id, master_key) =
+        read_key_file(&folder.join(KEY_FILE)).map_err(|error| ("read the key file", error))?;
+    open_database(&folder, vault_id, master_key).map_err(|error| ("open the database", error))
 }
 
 /// Makes a vault with [`PASSWORD`] and [`MASTER_KEY`]. Its two files can name different vaults.

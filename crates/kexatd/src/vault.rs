@@ -715,7 +715,7 @@ pub(crate) mod tests {
                 storage,
                 none,
             ),
-            // The store checks the password too, before it makes anything.
+            // The store refuses a password that is too short, before anything gets the name of the vault.
             (
                 kexat_store::create,
                 no_open,

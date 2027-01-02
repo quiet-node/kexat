@@ -418,6 +418,9 @@ fn a_new_vault_opens_again_after_kexatd_has_ended() {
     assert!(home.socket().exists() && home.connect().is_err());
     let kexatd = home.start_kexatd();
     assert_eq!(home.greet().1, VaultState::Locked);
+    let list = Asked::start(&home, &mut home.at_terminal("list"), &[MADE_UP]).end();
+    let (empty, shown) = ("No secrets saved yet.\n", format!("{}\n", QUESTIONS[0]));
+    assert_eq!(list, (Some(0), String::new(), empty.into(), shown));
     home.kill().unwrap();
     assert_eq!(kexatd.end(), silent(None));
 
