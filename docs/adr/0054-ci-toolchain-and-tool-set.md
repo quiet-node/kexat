@@ -1144,3 +1144,28 @@ The labels `macos-15` and `xcode-27` now serve the job `rust` as well, so that t
 **Consequences.** No new package and no new program.
 
 **Revisit conditions.** `kexat setup` asks for something else.
+
+## Amendment (2027-01-02): the job `install` uses the commands of Kexat
+
+**Status.** Proposed until the CTO session accepts it with an approval comment.
+
+**Context.** In the job `install` of `harness.yml`, the programs that `install.sh` put on the Mac only made a vault. A `kexat add`, `list`, `get`, `change` or `delete` that fails with the release programs would have passed.
+
+**Decision.** In this job, on its macOS runners, these programs also serve the uses below.
+
+| Program | Use |
+|---|---|
+| `python3`, standard library only | Runs `.github/scripts/use_vault.py`. It takes the master password of the test and its question from `setup_vault.py`, runs each of the five commands at a pseudo terminal, answers the prompts with made-up values and compares the exit code and the whole output |
+| `zsh` | Starts each of these commands in a new shell |
+| `pgrep` | Fails the job when no `kexatd` runs after `kexat setup`, and tells the script when an ended `kexatd` is gone |
+| `pkill` | Lets the script end `kexatd`, once between two commands and once at the end |
+
+Both scripts come from the base commit, or from the pull request where the base does not have one yet.
+
+**Security implications.** No check of the job is removed: a failed setup fails it, and so does a missing `kexatd` after the setup. The values are made up, so the log may show them. No security claim is added.
+
+**Evidence.** The prompt loop and the comparison with shell scripts in place of Kexat: VERIFIED 2027-01-02 on Linux by `test_use_vault.py`. The five commands with the installed programs on macOS 15 and on macOS 27: VERIFIED 2027-01-02 by the job `install`.
+
+**Consequences.** No new package, no new action and no new program of the image.
+
+**Revisit conditions.** A command of Kexat is added, or changes what it asks or shows.

@@ -882,7 +882,7 @@ jobs:
         if: runner.os == 'macOS'
         run: python3 -I .github/scripts/try_wrong_programs.py bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
 
-  # Installs Kexat as a person does: the real install.sh, with the real address of the release, and then `kexat setup` in a new shell (ADR 0059, amendment of 2027-01-01). The programs are those of the job `programs`. They were built on macOS 26; macOS 15 is the oldest version that the installer accepts, and macOS 27 the newest that there is. A settings file of curl sends the address to a server on this machine and trusts its certificate, so the installer needs no switch for a test. A pull request of documents alone waits for no Mac: on Linux the job does nothing.
+  # Installs Kexat as a person does: the real install.sh, with the real address of the release, and then `kexat setup` and each other command of Kexat in a new shell (ADR 0059, amendment of 2027-01-01). The programs are those of the job `programs`. They were built on macOS 26; macOS 15 is the oldest version that the installer accepts, and macOS 27 the newest that there is. A settings file of curl sends the address to a server on this machine and trusts its certificate, so the installer needs no switch for a test. A pull request of documents alone waits for no Mac: on Linux the job does nothing.
   install:
     needs: [range, programs]
     strategy:
@@ -896,7 +896,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Take the script of this job, from the base commit where it has it
+      - name: Take the scripts of this job, from the base commit where it has them
         if: runner.os == 'macOS'
         env:
           BASE: ${{ needs.range.outputs.base }}
@@ -904,7 +904,7 @@ jobs:
         run: |
           if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
           mkdir "$RUNNER_TEMP/scripts"
-          for name in setup_vault.py; do
+          for name in setup_vault.py use_vault.py; do
             from=$BASE
             git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
             echo "Taking $name as the commit $from has it."
@@ -916,7 +916,7 @@ jobs:
         with:
           name: programs
           path: ${{ runner.temp }}/archive
-      - name: Install with install.sh and set up a vault
+      - name: Install with install.sh, set up a vault and use each command
         if: runner.os == 'macOS'
         run: |
           cd "$RUNNER_TEMP"
@@ -932,7 +932,8 @@ jobs:
           SHELL=/bin/zsh CURL_HOME=$RUNNER_TEMP/curl sh < "$GITHUB_WORKSPACE/install.sh" # The machine names bash as its shell.
           # The script answers the prompts for a master password. It accepts a setup without a prompt only until the code that asks for one is on main.
           "$python" -I -B "$RUNNER_TEMP/scripts/setup_vault.py" zsh -ic 'kexat setup' # A new shell that reads ~/.zshrc, as a new Terminal window does.
-          pkill -x kexatd # Fails when none runs.
+          pgrep -x kexatd # Fails when none runs.
+          "$python" -I -B "$RUNNER_TEMP/scripts/use_vault.py" # It ends kexatd.
 
   # The check of the two seals of 0.1 with libsodium, a second library (ADR 0042, amendment of 2026-12-30, item 4; ADR 0054, amendments of 2026-12-31). It downloads one Ubuntu package, compares its size and SHA-256 before any byte of it is used, unpacks it into a temporary folder and installs nothing. The archive drops a version when a newer one replaces it; the snapshot service keeps it. A new version is a new pin: the values come from the signed index of the archive, and they change here and in that ADR. The script knows the hash of the library file and runs as the base commit has it, so its pull request comes first, and this one right after it: between the two, the check is red everywhere.
   seal-check:
