@@ -38,7 +38,7 @@ fn main() -> ExitCode {
     ExitCode::from(code)
 }
 
-/// Makes the socket, opens the vault and serves it. There is no end without an error.
+/// Makes the socket and serves the vault. There is no end without an error.
 ///
 /// # Errors
 ///
@@ -49,14 +49,13 @@ fn serve() -> Result<Infallible, u8> {
     kexat_sys::forbid_core_dumps().map_err(|_| EXIT_OTHER)?;
     abort_on_panic();
     let folder = folder(env::var_os("HOME"))?;
-    // The lock has to outlive the open vault, so it stays in this function. It ends before the process
+    // The lock has to outlive every open vault, so it stays in this function. It ends before the process
     // does: while `main` still waits for passwords, another `kexatd` can start.
     let (listener, _lock) = run_folder::open(&folder)?;
     let (jobs, inbox) = sync_channel(MOST_JOBS);
     thread::Builder::new()
         .spawn(move || accept_all(&listener, &jobs))
         .map_err(|_| EXIT_OTHER)?;
-    // A peer that connects before the vault is open waits for its answer.
     vault::run(&folder.join(VAULT_FOLDER), &inbox);
     Err(EXIT_ACCEPT)
 }

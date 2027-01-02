@@ -10,6 +10,8 @@ The record covers one build: the target `aarch64-apple-darwin` and the 140 packa
 
 In this build debug assertions are off, no variable of the last row of the table of variables is set, and no `--cfg` is given in the compiler flags, except `sha1_backend="soft"`, which no build script and no macro reads. The record does not cover another build. This is a limit of the record and not a fact about the build of Kexat, which does not exist yet.
 
+Since 2027-01-01 [packages.sha256](packages.sha256) also lists `argon2` and `blake2`, 142 packages in all. Counts of 140, 85 and 134 in this record, and the mark "(`age`)" on `base64ct`, which `argon2` now brings in too, are about the set before that day; see "Argon2id for the master password".
+
 ## How the versions were chosen
 
 The choice of 2026-12-26 followed one rule: the newest version that the packages asking for it accept and that was at least three weeks old, which means published on or before 2026-12-05. A younger version needed a written reason, and the rule gives way when a version fixes a security fault. The rule for later choices stands in accepted records since 2026-12-30: Cargo leaves out versions younger than 21 days, and only the fix of a security fault lifts that (PRD PD-176 (b); [ADR 0054](../../docs/adr/0054-ci-toolchain-and-tool-set.md), amendment of that day on the package check, item 8). A build that resolves to other versions than those of [packages.sha256](packages.sha256) is not covered by this record.
@@ -53,6 +55,17 @@ No fix to library code was seen in these newer versions: `autocfg` 1.5.2 (a fix 
 85 of the 140 packages are in the set only because of `age`. In the tables "(`age`)" marks them.
 
 The record also names faults in product code that the readers came across. They did not look for all of them.
+
+## Argon2id for the master password (2027-01-01)
+
+[ADR 0045](../../docs/adr/0045-rust-cryptography-library-set.md), amendment "Argon2id for the master password", brings in `argon2` 0.6.0, `blake2` 0.11.0 and `base64ct` 1.8.3. [PRODUCT_CODE.md](PRODUCT_CODE.md) records the reading of their code, their features and commits, and what was found about audits. For this record:
+
+- None has a build script or is a macro crate. In the files that a build compiles there is no sign that a program wrote them; for the test vectors of `base64ct`, which only tests compile, that stays undecided. Their sources include only their own `README.md`, as documentation.
+- Published 2026-08-27, 2026-08-26 and 2026-01-12: each older than the 21 days of the age rule, and none withdrawn.
+- At the commit that each package names, every published file equals its repository, apart from the `Cargo.toml` that Cargo rewrites and the files that packaging adds.
+- By the manifests and the crates.io index, no further package comes into the set (`cpufeatures`, which `argon2` asks for on x86 and x86_64, is in it). Cargo was not run.
+- OSV, RustSec and the advisories of the three repositories, 2027-01-01: no notice covers these versions. RUSTSEC-2019-0019 names `blake2` before 0.8.1.
+- "Every package" marks `argon2` and `blake2` as "in full", and `base64ct` was read in full too: by one reader, with no second reader, which is less than "How it was read" describes.
 
 ## Result
 
@@ -250,12 +263,14 @@ One line for each package of [packages.sha256](packages.sha256). "Build script" 
 | `age` 0.13.0 (`age`) | none found | none found | searched | none |
 | `age-core` 0.13.0 (`age`) | none found | none found | searched | none |
 | `arc-swap` 1.9.5 (`age`) | library | none found | in full | none |
+| `argon2` 0.6.0 | none found | none found | in full | none |
 | `autocfg` 1.5.1 | library | none found | in full | none |
 | `base16ct` 1.0.0 | none found | none found | searched | none |
 | `base64` 0.23.1 (`age`) | none found | none found | searched | none |
 | `base64ct` 1.8.3 (`age`) | none found | none found | searched | none |
 | `basic-toml` 0.1.10 (`age`) | library | none found | in full | RUSTSEC-2026-0374 |
 | `bech32` 0.12.0 (`age`) | none found | none found | searched | none |
+| `blake2` 0.11.0 | none found | none found | in full | none |
 | `block-buffer` 0.12.2 | library | none found | in full | none |
 | `cfg-if` 1.0.5 | library | none found | in full | none |
 | `chacha20` 0.10.2 | none found | none found | searched | none |

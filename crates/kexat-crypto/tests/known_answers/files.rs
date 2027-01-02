@@ -42,6 +42,9 @@ pub const RFC_8439: Pinned = Pinned {
     text: include_str!("../../../../Vectors/known-answers/rfc-8439.json"),
     sha256: "8d8d5bce649f253c93b1603cad3971bb4ee3451cdd2b1594d04c6d0091e77c3c",
 };
+/// The vectors of the key file. Two of its lines are for Argon2id alone: the example of RFC 9106,
+/// section 5.3, and one that OpenSSL made.
+pub const KEY_FILE: &str = include_str!("../../../../Vectors/0.0.1/key-file.txt");
 /// The sealed bytes that libsodium made from the inputs of the layouts.
 pub const SEALS: &str = include_str!("../../../../Vectors/known-answers/seals.json");
 

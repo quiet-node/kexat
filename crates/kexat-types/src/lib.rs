@@ -1,8 +1,8 @@
 //! The types that the other Kexat crates share: the identifiers, the kind of a record, the key epoch,
 //! the version number and the generation number. Each checks its value when it is made, so a value
 //! that exists is valid.
-//! [`BorrowedSecret`] and [`MasterKey`] check nothing: they are views of secret bytes without `Debug`
-//! and `Display`.
+//! [`MasterPassword`] does so too, and is a view of secret bytes without `Debug` and `Display`, like
+//! [`BorrowedSecret`] and [`MasterKey`], which check nothing.
 
 #![forbid(unsafe_code)]
 
@@ -31,6 +31,9 @@ pub enum InvalidValue {
     ZeroCounter,
     /// The largest value of a counter has no next one.
     CounterExhausted,
+    /// A master password has [`SHORTEST_MASTER_PASSWORD`] to [`LONGEST_MASTER_PASSWORD`] characters,
+    /// each one byte from 0x20 to 0x7E.
+    MasterPassword,
 }
 
 /// Defines an identifier: 16 raw bytes that are not all zero (ADR 0016, amendment of 2026-12-13,
@@ -177,10 +180,82 @@ impl<'a> MasterKey<'a> {
         Self(bytes)
     }
 
-    /// Lends the bytes, to derive a key from them or to write the key file. The caller must neither
-    /// print them nor keep a copy: nothing here prevents it.
+    /// Lends the bytes, to derive a key from them or to encrypt them for the key file. The caller must
+    /// neither print them nor keep a copy: nothing here prevents it.
     #[must_use]
     pub const fn expose(&self) -> &'a [u8; KEY_LENGTH] {
+        self.0
+    }
+}
+
+/// The fewest characters of a master password, and so the fewest bytes.
+pub const SHORTEST_MASTER_PASSWORD: usize = 15;
+/// The most characters of a master password, and so the most bytes.
+pub const LONGEST_MASTER_PASSWORD: usize = 128;
+
+/// The master password of a vault, from which the key of its key file is made (ADR 0008, amendment of
+/// 2027-01-01). It borrows the bytes from memory that the caller locks and wipes.
+///
+/// Its rules stand in ADR 0060 ("the master password in the messages of 0.0.1", point 1), and in the
+/// code only here. Every character is one byte, because a letter with several byte forms in Unicode,
+/// typed in another form, would not open the vault again.
+///
+/// Like [`MasterKey`], it has no `Debug`, no `Clone` and no `PartialEq`:
+///
+/// ```
+/// # use kexat_types::MasterPassword;
+/// fn take(_: MasterPassword) {}
+/// ```
+///
+/// ```compile_fail,E0277
+/// # use kexat_types::MasterPassword;
+/// fn take(password: MasterPassword) {
+///     format!("{password:?}");
+/// }
+/// ```
+///
+/// ```compile_fail,E0277
+/// # use kexat_types::MasterPassword;
+/// fn copy<T: Clone>(_: T) {}
+/// fn take(password: MasterPassword) {
+///     copy(password);
+/// }
+/// ```
+///
+/// ```compile_fail,E0369
+/// # use kexat_types::MasterPassword;
+/// fn take(first: MasterPassword, second: MasterPassword) -> bool {
+///     first == second
+/// }
+/// ```
+///
+/// ```compile_fail,E0616
+/// # use kexat_types::MasterPassword;
+/// fn take(password: MasterPassword) {
+///     let bytes = password.0;
+/// }
+/// ```
+pub struct MasterPassword<'a>(&'a [u8]);
+
+impl<'a> MasterPassword<'a> {
+    /// Takes the typed bytes as they are, spaces at either end included.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidValue::MasterPassword`] if there are too few or too many, or one is no allowed
+    /// character. It does not say which.
+    pub fn new(bytes: &'a [u8]) -> Result<Self, InvalidValue> {
+        let length = SHORTEST_MASTER_PASSWORD..=LONGEST_MASTER_PASSWORD;
+        if !length.contains(&bytes.len()) || !bytes.iter().all(|byte| matches!(byte, b' '..=b'~')) {
+            return Err(InvalidValue::MasterPassword);
+        }
+        Ok(Self(bytes))
+    }
+
+    /// Lends the bytes, to make a key from them, to compare the two entries at setup or to send them
+    /// to `kexatd`. The caller must neither print them nor keep a copy: nothing here prevents it.
+    #[must_use]
+    pub const fn expose(&self) -> &'a [u8] {
         self.0
     }
 }
@@ -451,6 +526,41 @@ self.0
             GenerationNumber::get,
             GenerationNumber::next,
         );
+    }
+
+    /// The length is checked at both ends and the characters in every place, with made-up passwords.
+    #[test]
+    fn a_master_password_has_15_to_128_characters_from_0x20_to_0x7e() {
+        let refused =
+            |bytes: &[u8]| MasterPassword::new(bytes).err() == Some(InvalidValue::MasterPassword);
+        for length in 0..=300 {
+            let bytes = vec![b'x'; length];
+            assert_eq!(
+                refused(&bytes),
+                !(15..=128).contains(&length),
+                "{length} bytes"
+            );
+        }
+        for byte in 0..=u8::MAX {
+            for place in 0..15 {
+                let mut bytes = [b'x'; 15];
+                bytes[place] = byte;
+                let allowed = (0x20..=0x7E).contains(&byte);
+                assert_eq!(
+                    refused(&bytes),
+                    !allowed,
+                    "byte {byte:#04x} in place {place}"
+                );
+            }
+        }
+    }
+
+    /// Nothing is cut off or changed, a space at either end included.
+    #[test]
+    fn a_master_password_lends_the_same_bytes() {
+        let made_up = b"  a made-up password ";
+        let password = MasterPassword::new(made_up).ok().unwrap();
+        assert!(std::ptr::eq(password.expose(), &raw const made_up[..]));
     }
 
     /// Bytes that are no text show that nothing is converted on the way.

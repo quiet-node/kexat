@@ -7,14 +7,17 @@ use std::{env, fs, path::Path, process::Command, thread};
 use kexat_store::StoreError;
 use kexat_sys::sqlite_seam as seam;
 
+mod made_up;
+
 const CASE: &str = "KEXAT_TEST_START_RESULT";
 
-/// Open the folder, which is no vault, and make a new vault in it. Neither looks at the folder or puts
-/// anything into it before SQLCipher has started.
-fn request(folder: &Path) -> [Option<StoreError>; 2] {
+/// Look for a vault in the folder, which is none, open it, and make a new one in it. None of them
+/// looks at the folder or puts anything into it before SQLCipher has started.
+fn request(folder: &Path) -> [Option<StoreError>; 3] {
     [
-        kexat_store::open(folder).err(),
-        kexat_store::create(&folder.join("vault")).err(),
+        kexat_store::look(folder).err(),
+        made_up::open(folder).err(),
+        made_up::create(&folder.join("vault")).err(),
     ]
 }
 
@@ -34,10 +37,10 @@ fn one_failed_start() {
         seam::wait_for_call();
         seam::release();
         for request in requests {
-            assert_eq!(request.join().unwrap(), [Some(StoreError::NotStarted); 2]);
+            assert_eq!(request.join().unwrap(), [Some(StoreError::NotStarted); 3]);
         }
     });
-    assert_eq!(request(&folder), [Some(StoreError::NotStarted); 2]);
+    assert_eq!(request(&folder), [Some(StoreError::NotStarted); 3]);
     assert_eq!(seam::calls(), 1);
     assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
     fs::remove_dir(&folder).unwrap();

@@ -9,13 +9,14 @@ use std::thread;
 
 use kexat_ipc::frame::{FrameError, write_refusal};
 use kexat_ipc::message::{
-    LONGEST_PASSWORD, ListError, Request, read_hello, read_request, write_create_secret_reply,
+    LONGEST_PASSWORD, Request, read_hello, read_request, write_create_secret_reply,
     write_hello_reply, write_list_reply, write_setup_reply,
 };
 use kexat_ipc::stream::{FRAME_TIME, HELLO_TIME, TimedStream};
 use kexat_sys::{SecretBuf, check_peer, monotonic_now};
+use kexat_types::LONGEST_MASTER_PASSWORD;
 
-use crate::vault::{Job, Opening};
+use crate::vault::{Entry, Job, Place};
 
 /// The most connections at one time (SA 3.2). One more is closed at once.
 const MOST_CONNECTIONS: usize = 32;
@@ -24,7 +25,7 @@ const MOST_CONNECTIONS: usize = 32;
 /// after the answer, and the one that ends the process. So handing over that last one never blocks.
 pub(crate) const MOST_JOBS: usize = MOST_CONNECTIONS + 1;
 
-/// Each connection holds this for reading while it has a buffer for a password.
+/// Each connection holds this for reading while it has the buffers for the passwords of a request.
 static PASSWORDS: RwLock<()> = RwLock::new(());
 
 /// Waits until no connection has a password any more, and lets none read one again. A return from `main`
@@ -32,7 +33,7 @@ static PASSWORDS: RwLock<()> = RwLock::new(());
 /// with corrections before the secret buffer, point 4).
 ///
 /// The caller has dropped the receiver of the jobs, and with it the passwords in them. So a connection
-/// holds its password for the time of one frame at most, and then needs the time for its reply.
+/// holds its passwords for the time of one frame at most, and then needs the time for its reply.
 pub(crate) fn wait_for_passwords() {
     // Never unlocked again.
     mem::forget(PASSWORDS.write());
@@ -99,35 +100,54 @@ fn requests(
     read_hello(&mut hello)?;
     let state = ask(jobs, Job::State)?;
     write_hello_reply(&mut limited(stream)?, state).map_err(ended)?;
-    // The open of the vault that gave the first part of the list that this connection reads.
-    let mut listed: Option<Opening> = None;
+    // The place of the vault that gave the first part of the list that this connection reads. All parts come
+    // from there: in between, somebody can have put another vault in the place, and a list of both would be
+    // true for none (ADR 0060, amendment of 2027-01-01 on the master password, point 8).
+    let mut listed: Option<Place> = None;
     // The hello has the operation id 1.
     for op_id in 2..=u64::MAX {
-        let (request, _held, password) = next_request(stream, op_id)?;
+        let (request, _held, secret, master_password) = next_request(stream, op_id)?;
         match request {
-            Request::Setup => {
-                let (outcome, state) = ask(jobs, Job::Setup)?;
+            Request::Setup {
+                master_password_length,
+                again_length,
+            } => {
+                let entry = Entry {
+                    buffer: master_password,
+                    length: master_password_length,
+                };
+                let again = Entry {
+                    buffer: secret,
+                    length: again_length,
+                };
+                let (outcome, state) = ask(jobs, |answer| Job::Setup(entry, again, answer))?;
                 write_setup_reply(&mut limited(stream)?, op_id, state, outcome)
             }
-            Request::CreateSecret(login) => {
-                let (outcome, state) = ask(jobs, |answer| Job::Save(login, password, answer))?;
+            Request::CreateSecret {
+                login,
+                master_password_length,
+            } => {
+                let entry = Entry {
+                    buffer: master_password,
+                    length: master_password_length,
+                };
+                let (outcome, state) = ask(jobs, |answer| Job::Save(login, secret, entry, answer))?;
                 write_create_secret_reply(&mut limited(stream)?, op_id, state, outcome)
             }
-            Request::List(after) => {
-                let (outcome, state) = ask(jobs, |answer| Job::List(after, answer))?;
-                // All parts of a list are from one open. In between, somebody can have put another vault in
-                // the place, and a list of both would be true for none (ADR 0060, amendment of 2027-01-01 on
-                // the list, point 2).
-                if after.is_none() {
-                    listed = None;
-                }
-                let outcome = outcome.and_then(|(part, opening)| {
-                    let first = listed.get_or_insert_with(|| Opening::clone(&opening));
-                    if Arc::ptr_eq(first, &opening) {
-                        Ok(part)
-                    } else {
-                        Err(ListError::StorageError)
-                    }
+            Request::List {
+                after,
+                master_password_length,
+            } => {
+                let entry = Entry {
+                    buffer: master_password,
+                    length: master_password_length,
+                };
+                // Only a part with code 0 puts a place back. For a later part it is the same one.
+                let kept = listed.take();
+                let (outcome, state) = ask(jobs, |answer| Job::List(after, kept, entry, answer))?;
+                let outcome = outcome.map(|(part, place)| {
+                    listed = Some(place);
+                    part
                 });
                 let outcome = outcome.as_ref().map_err(|error| *error);
                 write_list_reply(&mut limited(stream)?, op_id, state, outcome)
@@ -139,18 +159,19 @@ fn requests(
 }
 
 /// Waits without a limit for the first byte of the next request, then reads the rest in the time for a
-/// frame (ADR 0060 section 1, Deadlines). The buffer holds the password of a login at its start, and only
-/// zero bytes for another request. Its drop wipes it, also after an error in the middle of the password.
-/// The guard of [`PASSWORDS`] has to outlive it.
+/// frame (ADR 0060 section 1, Deadlines). Of the two buffers, the first holds the password of a login or the
+/// second entry of a setup at its start, and only zero bytes for a list. The second one holds the master
+/// password at its start. Their drop wipes them, also after an error in the middle of a password. The guard
+/// of [`PASSWORDS`] has to outlive both.
 ///
 /// # Errors
 ///
-/// As [`requests`]. Without locked memory for a password the connection ends too: nothing of the request
+/// As [`requests`]. Without locked memory for the passwords the connection ends too: nothing of the request
 /// but its first byte has been read then, so nobody knows which reply it waits for.
 fn next_request(
     stream: &UnixStream,
     op_id: u64,
-) -> Result<(Request, RwLockReadGuard<'static, ()>, SecretBuf), FrameError> {
+) -> Result<(Request, RwLockReadGuard<'static, ()>, SecretBuf, SecretBuf), FrameError> {
     let mut idle = stream;
     let mut first = [0];
     // The frame before has left its timeout on the socket. macOS refuses this call when the peer has
@@ -159,11 +180,18 @@ fn next_request(
     idle.read_exact(&mut first).map_err(ended)?;
     let held = PASSWORDS.read().unwrap_or_else(PoisonError::into_inner);
     let no_memory = FrameError::Stream(io::ErrorKind::OutOfMemory);
-    let mut password = SecretBuf::new(LONGEST_PASSWORD).map_err(|_| no_memory)?;
-    let buffer = <&mut [u8; LONGEST_PASSWORD]>::try_from(password.expose_mut());
+    let mut secret = SecretBuf::new(LONGEST_PASSWORD).map_err(|_| no_memory)?;
+    let mut master_password = SecretBuf::new(LONGEST_MASTER_PASSWORD).map_err(|_| no_memory)?;
+    let secret_bytes = <&mut [u8; LONGEST_PASSWORD]>::try_from(secret.expose_mut());
+    let master_bytes = <&mut [u8; LONGEST_MASTER_PASSWORD]>::try_from(master_password.expose_mut());
     let mut frame = first.as_slice().chain(limited(stream)?);
-    let request = read_request(&mut frame, op_id, buffer.map_err(|_| no_memory)?)?;
-    Ok((request, held, password))
+    let request = read_request(
+        &mut frame,
+        op_id,
+        secret_bytes.map_err(|_| no_memory)?,
+        master_bytes.map_err(|_| no_memory)?,
+    )?;
+    Ok((request, held, secret, master_password))
 }
 
 /// The stream with the time for one frame, which starts now.
@@ -205,17 +233,21 @@ mod tests {
     use std::{env, fs};
 
     use kexat_ipc::message::{
-        CreateError, ListPart, ListedLogin, ReplyError, SetupError, VaultState,
+        CreateError, ListError, ListPart, ListedLogin, ReplyError, SetupError, VaultState,
         read_create_secret_reply, read_hello_reply, read_list_reply, read_setup_reply,
         write_create_secret, write_hello, write_list, write_setup,
     };
 
+    use kexat_types::MasterPassword;
+
     use super::*;
     use crate::run_folder::tests::Home;
-    use crate::vault::{self, Saved, tests::place};
+    use crate::vault::tests::{MASTER, WRONG, fill, place};
+    use crate::vault::{self, STORE, Saved, Steps};
 
-    /// Long enough for every answer, so that a test fails instead of waiting for ever.
-    const PATIENCE: Duration = Duration::from_secs(20);
+    /// Long enough for every answer, so that a test fails instead of waiting for ever. A debug
+    /// build runs Argon2id for each request that opens the vault.
+    const PATIENCE: Duration = Duration::from_secs(60);
 
     /// A made-up vault that can be set up once and saves nothing. Gives back how many requests have
     /// reached it.
@@ -225,20 +257,20 @@ mod tests {
         for job in jobs {
             match job {
                 Job::State(answer) => answer.send(state).unwrap(),
-                Job::Setup(answer) => {
+                Job::Setup(_, _, answer) => {
                     let outcome = match state {
                         VaultState::Uninitialized => Ok(()),
                         _ => Err(SetupError::VaultExists),
                     };
                     requests = requests.saturating_add(1);
-                    state = VaultState::Unlocked;
+                    state = VaultState::Locked;
                     answer.send((outcome, state)).unwrap();
                 }
-                Job::Save(_, _, answer) => {
+                Job::Save(_, _, _, answer) => {
                     requests = requests.saturating_add(1);
                     answer.send((Err(CreateError::VaultLocked), state)).unwrap();
                 }
-                Job::List(_, answer) => {
+                Job::List(_, _, _, answer) => {
                     requests = requests.saturating_add(1);
                     answer.send((Err(ListError::VaultLocked), state)).unwrap();
                 }
@@ -263,6 +295,11 @@ mod tests {
         drop(ours);
         served.join().unwrap();
         vault.join().unwrap()
+    }
+
+    /// The master password with these bytes.
+    fn master(text: &[u8]) -> MasterPassword<'_> {
+        MasterPassword::new(text).unwrap()
     }
 
     /// Greets, and returns the state in the reply.
@@ -305,7 +342,11 @@ mod tests {
                 if greets && op_id == 1 {
                     write_hello(&mut stream).unwrap();
                 } else {
-                    write_setup(&mut stream, op_id).unwrap();
+                    // In one piece, because the other side can close before it has read all of it.
+                    let mut frame = Vec::new();
+                    let typed = master(MASTER);
+                    write_setup(&mut frame, op_id, &typed, &typed).unwrap();
+                    stream.write_all(&frame).unwrap();
                 }
                 let reply = read_setup_reply(&mut stream, op_id);
                 assert_eq!(reply, Err(ReplyError::Refused), "{greets} {op_id}");
@@ -331,15 +372,15 @@ mod tests {
         let count = requests_of(Duration::from_secs(1), |mut stream| {
             greet(stream).unwrap();
             thread::sleep(Duration::from_secs(2));
-            write_setup(&mut stream, 2).unwrap();
+            write_setup(&mut stream, 2, &master(MASTER), &master(MASTER)).unwrap();
             let reply = read_setup_reply(&mut stream, 2);
-            assert_eq!(reply, Ok((Ok(()), VaultState::Unlocked)));
+            assert_eq!(reply, Ok((Ok(()), VaultState::Locked)));
             // Each request has the next operation id.
-            write_setup(&mut stream, 3).unwrap();
+            write_setup(&mut stream, 3, &master(MASTER), &master(MASTER)).unwrap();
             let reply = read_setup_reply(&mut stream, 3);
             assert_eq!(
                 reply,
-                Ok((Err(SetupError::VaultExists), VaultState::Unlocked))
+                Ok((Err(SetupError::VaultExists), VaultState::Locked))
             );
         });
         assert_eq!(count, 2);
@@ -355,7 +396,7 @@ mod tests {
         assert_eq!(count, 0);
     }
 
-    /// What the thread of the vault does: [`vault::run`], or the same with a test in front of the save.
+    /// What the thread of the vault does: [`vault::run`], or the same with a test in front of its steps.
     type RunVault = fn(&Path, &Receiver<Job>);
 
     /// Runs `clients` beside a real vault, which is not set up yet and runs as `run` says. Gives them its
@@ -388,87 +429,124 @@ mod tests {
         vault.join().unwrap();
     }
 
-    /// Asks for a new vault in the first request of a connection.
-    fn set_up(mut stream: &UnixStream) {
-        write_setup(&mut stream, 2).unwrap();
-        let reply = read_setup_reply(&mut stream, 2);
-        assert_eq!(reply, Ok((Ok(()), VaultState::Unlocked)));
+    /// A made-up password that no name has.
+    const CANARY: &[u8] = b"made-up canary password;";
+
+    /// Reads the frame of a reply. No byte of it is from a password of these tests.
+    fn reply(mut stream: &UnixStream) -> Vec<u8> {
+        let mut frame = vec![0; 16];
+        stream.read_exact(&mut frame).unwrap();
+        let length = u32::from_be_bytes(frame[..4].try_into().unwrap());
+        let mut payload = vec![0; usize::try_from(length).unwrap()];
+        stream.read_exact(&mut payload).unwrap();
+        for password in [CANARY, MASTER, WRONG] {
+            let is_there = payload.windows(password.len()).any(|part| part == password);
+            assert!(!is_there);
+        }
+        frame.extend(payload);
+        frame
     }
 
-    /// Asks to save a login with a made-up password, and gives back the answer and the state beside it.
-    fn save(mut stream: &UnixStream, op_id: u64, name: &str) -> (Saved, VaultState) {
-        write_create_secret(&mut stream, op_id, name, "", b"made up").unwrap();
-        read_create_secret_reply(&mut stream, op_id).unwrap()
+    /// Asks for a new vault with these two entries, and gives back the answer and the state beside it.
+    fn setup(
+        mut stream: &UnixStream,
+        op_id: u64,
+        entry: &[u8],
+        again: &[u8],
+    ) -> (Result<(), SetupError>, VaultState) {
+        write_setup(&mut stream, op_id, &master(entry), &master(again)).unwrap();
+        read_setup_reply(&mut &reply(stream)[..], op_id).unwrap()
+    }
+
+    /// Makes a new vault in the first request of a connection.
+    fn set_up(stream: &UnixStream) {
+        let done = (Ok(()), VaultState::Locked);
+        assert_eq!(setup(stream, 2, MASTER, MASTER), done);
+    }
+
+    /// Asks to save a login with [`CANARY`], and gives back the answer and the state beside it.
+    fn save_with(
+        mut stream: &UnixStream,
+        op_id: u64,
+        name: &str,
+        typed: &[u8],
+    ) -> (Saved, VaultState) {
+        write_create_secret(&mut stream, op_id, name, "", CANARY, &master(typed)).unwrap();
+        read_create_secret_reply(&mut &reply(stream)[..], op_id).unwrap()
+    }
+
+    /// The same with the master password of the vault.
+    fn save(stream: &UnixStream, op_id: u64, name: &str) -> (Saved, VaultState) {
+        save_with(stream, op_id, name, MASTER)
     }
 
     #[test]
     fn a_login_is_saved_once_over_all_connections() {
         beside_a_vault("save", vault::run, |_, connect| {
             let (first, second) = (connect(), connect());
-            let locked = Err(CreateError::VaultLocked);
             let none = VaultState::Uninitialized;
-            assert_eq!(save(&first, 2, "made up"), (locked, none));
+            let refused = (Err(CreateError::VaultLocked), none);
+            assert_eq!(save(&first, 2, "made up"), refused);
             // The connection goes on after an error, with the next operation id.
-            write_setup(&mut &first, 3).unwrap();
-            let reply = read_setup_reply(&mut &first, 3);
-            assert_eq!(reply, Ok((Ok(()), VaultState::Unlocked)));
+            let differ = (Err(SetupError::EntriesDiffer), none);
+            assert_eq!(setup(&first, 3, MASTER, WRONG), differ);
+            let done = (Ok(()), VaultState::Locked);
+            assert_eq!(setup(&first, 4, MASTER, MASTER), done);
 
-            let (saved, state) = save(&first, 4, "made up");
+            let not_opened = (Err(CreateError::KeyNotOpened), VaultState::Locked);
+            assert_eq!(save_with(&first, 5, "made up", WRONG), not_opened);
+            let (saved, state) = save(&first, 6, "made up");
             assert!(saved.is_ok());
-            assert_eq!(state, VaultState::Unlocked);
-            let exists = (Err(CreateError::LoginExists), VaultState::Unlocked);
+            assert_eq!(state, VaultState::Locked);
+            let exists = (Err(CreateError::LoginExists), VaultState::Locked);
             assert_eq!(save(&second, 2, "made up"), exists);
             let (other, _) = save(&second, 3, "made up too");
             assert!(other.is_ok());
             assert_ne!(other, saved);
 
-            let invalid = (Err(CreateError::InvalidRequest), VaultState::Unlocked);
+            let invalid = (Err(CreateError::InvalidRequest), VaultState::Locked);
             assert_eq!(save(&second, 4, "made\nup"), invalid);
             assert!(save(&second, 5, "made up last").0.is_ok());
         });
     }
 
-    /// A made-up password that no name has.
-    const CANARY: &[u8] = b"made-up canary password;";
-
-    /// Asks for a part of the list. No byte of the reply is from [`CANARY`].
-    fn list(
+    /// Asks for a part of the list with this master password.
+    fn list_with(
         mut stream: &UnixStream,
         op_id: u64,
         after: Option<[u8; 16]>,
+        typed: &[u8],
     ) -> (Result<ListPart, ListError>, VaultState) {
-        write_list(&mut stream, op_id, after).unwrap();
-        let mut frame = vec![0; 16];
-        stream.read_exact(&mut frame).unwrap();
-        let length = u32::from_be_bytes(frame[..4].try_into().unwrap());
-        let mut payload = vec![0; usize::try_from(length).unwrap()];
-        stream.read_exact(&mut payload).unwrap();
-        assert!(!payload.windows(CANARY.len()).any(|part| part == CANARY));
-        frame.extend(payload);
-        read_list_reply(&mut &frame[..], op_id, after).unwrap()
+        write_list(&mut stream, op_id, after, &master(typed)).unwrap();
+        read_list_reply(&mut &reply(stream)[..], op_id, after).unwrap()
+    }
+
+    /// The same with the master password of the vault.
+    fn list(
+        stream: &UnixStream,
+        op_id: u64,
+        after: Option<[u8; 16]>,
+    ) -> (Result<ListPart, ListError>, VaultState) {
+        list_with(stream, op_id, after, MASTER)
     }
 
     /// Every login has the longest name and the longest username, so each full part is the largest one.
     #[test]
     fn a_long_list_comes_in_parts_and_has_each_login_once() {
-        beside_a_vault("list-parts", vault::run, |_, connect| {
+        beside_a_vault("list-parts", vault::run, |folder, connect| {
             let locked = (Err(ListError::VaultLocked), VaultState::Uninitialized);
             assert_eq!(list(&connect(), 2, None), locked);
             set_up(&connect());
-            let (stream, username) = (connect(), "u".repeat(256));
+            let username = "u".repeat(256);
             let names: Vec<String> = (0..201).map(|number| format!("{number:0>256}")).collect();
-            for (name, op_id) in names.iter().zip(2..) {
-                write_create_secret(&mut &stream, op_id, name, &username, CANARY).unwrap();
-                let (saved, _) = read_create_secret_reply(&mut &stream, op_id).unwrap();
-                assert!(saved.is_ok());
-            }
+            fill(folder, &names, &username, CANARY);
             let (stream, mut logins) = (connect(), Vec::new());
             for (op_id, count, more) in [(2, 100, true), (3, 100, true), (4, 1, false)] {
                 let after = logins.last().map(|login: &ListedLogin| login.id);
                 let (part, state) = list(&stream, op_id, after);
                 let part = part.unwrap();
                 let found = (part.logins.len(), part.more, state);
-                assert_eq!(found, (count, more, VaultState::Unlocked));
+                assert_eq!(found, (count, more, VaultState::Locked));
                 logins.extend(part.logins);
             }
             assert!(logins.iter().all(|login| login.username == username));
@@ -478,60 +556,125 @@ mod tests {
         });
     }
 
-    /// Between two parts somebody deletes the vault and sets up a new one. The rest of the list is refused, and
-    /// a new list is the one of the new vault.
+    /// Between two parts somebody deletes the vault and sets up a new one. The rest of the list is refused,
+    /// and a new list is the one of the new vault.
     #[test]
-    fn the_parts_of_a_list_are_from_one_open_of_the_vault() {
+    fn the_parts_of_a_list_are_from_one_vault() {
         beside_a_vault("list-two-vaults", vault::run, |folder, connect| {
             set_up(&connect());
+            let names: Vec<String> = (0..101).map(|number| format!("made up {number}")).collect();
+            fill(folder, &names, "", CANARY);
             let stream = connect();
-            for op_id in 2..103 {
-                assert!(save(&stream, op_id, &format!("made up {op_id}")).0.is_ok());
-            }
-            let (part, _) = list(&stream, 103, None);
+            let (part, _) = list(&stream, 2, None);
             let part = part.unwrap();
             assert!(part.more);
+            let last = part.logins.last().map(|login| login.id);
             fs::remove_dir_all(folder).unwrap();
             set_up(&connect());
-            let last = part.logins.last().map(|login| login.id);
-            let refused = (Err(ListError::StorageError), VaultState::Unlocked);
-            for op_id in [104, 105] {
+            let refused = (Err(ListError::StorageError), VaultState::Locked);
+            for op_id in [3, 4] {
                 assert_eq!(list(&stream, op_id, last), refused);
             }
             let empty = ListPart {
                 logins: vec![],
                 more: false,
             };
-            assert_eq!(list(&stream, 106, None), (Ok(empty), VaultState::Unlocked));
+            assert_eq!(list(&stream, 5, None), (Ok(empty), VaultState::Locked));
         });
     }
 
-    /// Every byte arrives at the step that saves. That `OpenVault::add_login` keeps every byte of this login
-    /// is the test `a_saved_login_is_there_after_a_new_open` of the store.
     #[test]
-    fn every_byte_of_a_login_gets_to_the_step_that_saves_it() {
-        const NAME: &str = "made-up whole name";
-        const USERNAME: &str = "made-up whole username";
-        /// Made up. Each pair of bytes is there once, so that a cut, a shift or a repeat shows.
-        fn password() -> Vec<u8> {
-            (0x4000_u16..0x4200).flat_map(u16::to_be_bytes).collect()
-        }
-        assert_eq!(password().len(), LONGEST_PASSWORD);
+    fn a_list_goes_on_after_other_requests_and_ends_with_an_error() {
+        beside_a_vault("list-between", vault::run, |folder, connect| {
+            set_up(&connect());
+            fill(folder, &["a", "b", "c"].map(str::to_owned), "", CANARY);
+            let stream = connect();
+            let not_kept = (Err(ListError::StorageError), VaultState::Locked);
+            assert_eq!(list(&stream, 2, Some([0; 16])), not_kept);
+            let first = list(&stream, 3, None).0.unwrap().logins;
+            let after = Some(first[0].id);
 
-        // A difference ends the thread of the vault, and the client gets no answer.
-        let run: RunVault = |folder, jobs| {
-            vault::run_with(folder, jobs, |vault, name, username, bytes| {
-                assert_eq!((name, username), (NAME, USERNAME));
-                assert!(bytes == password());
-                vault.add_login(name, username, bytes)
-            });
-        };
+            assert!(save(&stream, 4, "made up 4").0.is_ok());
+            let exists = (Err(SetupError::VaultExists), VaultState::Locked);
+            assert_eq!(setup(&stream, 5, MASTER, MASTER), exists);
+            let invalid = (Err(CreateError::InvalidRequest), VaultState::Locked);
+            assert_eq!(save(&stream, 6, "made\nup"), invalid);
+            // The new login can be before or behind the id.
+            let next = list(&stream, 7, after).0.unwrap().logins;
+            assert!(first[1..].iter().all(|login| next.contains(login)));
+            assert!(!next.contains(&first[0]));
+
+            // A wrong password ends the list, in a later part and in the first one.
+            let not_opened = (Err(ListError::KeyNotOpened), VaultState::Locked);
+            assert_eq!(list_with(&stream, 8, after, WRONG), not_opened);
+            assert_eq!(list(&stream, 9, after), not_kept);
+            assert!(list(&stream, 10, None).0.is_ok());
+            assert_eq!(list_with(&stream, 11, None, WRONG), not_opened);
+            assert_eq!(list(&stream, 12, after), not_kept);
+
+            // So does a vault that is away for one part, also when the same one is there again.
+            assert!(list(&stream, 13, None).0.is_ok());
+            let moved = folder.with_file_name("moved");
+            fs::rename(folder, &moved).unwrap();
+            let locked = (Err(ListError::VaultLocked), VaultState::Uninitialized);
+            assert_eq!(list(&stream, 14, after), locked);
+            fs::rename(&moved, folder).unwrap();
+            assert_eq!(list(&stream, 15, after), not_kept);
+        });
+    }
+
+    /// Made up. Each pair of bytes is there once, so that a cut, a shift or a repeat shows.
+    fn long_password() -> Vec<u8> {
+        (0x4000_u16..0x4200).flat_map(u16::to_be_bytes).collect()
+    }
+
+    /// Made up, with every character that a master password can have.
+    fn long_master() -> Vec<u8> {
+        let characters = (b' '..=b'~').cycle();
+        characters.take(LONGEST_MASTER_PASSWORD).collect()
+    }
+
+    /// The steps of the store behind a look at the secrets that reach them. A difference ends the thread of
+    /// the vault, and the client gets no answer.
+    const WHOLE: Steps = Steps {
+        create: |folder, password, length| {
+            assert!(password.expose()[..length] == long_master());
+            kexat_store::create(folder, password, length)
+        },
+        open: |folder, password, length| {
+            assert!(password.expose()[..length] == long_master());
+            kexat_store::open(folder, password, length)
+        },
+        add: |vault, name, username, password| {
+            assert_eq!(
+                (name, username),
+                ("made-up whole name", "made-up whole username")
+            );
+            assert!(password == long_password());
+            vault.add_login(name, username, password)
+        },
+        ..STORE
+    };
+
+    /// That `OpenVault::add_login` keeps every byte of this login is the test
+    /// `a_saved_login_is_there_after_a_new_open` of the store.
+    #[test]
+    fn every_byte_of_a_request_gets_to_the_step_that_uses_it() {
+        let (password, typed) = (long_password(), long_master());
+        assert_eq!(password.len(), LONGEST_PASSWORD);
+        let run: RunVault = |folder, jobs| vault::run_with(folder, jobs, WHOLE);
         beside_a_vault("bytes", run, |_, connect| {
             let stream = connect();
-            set_up(&stream);
-            write_create_secret(&mut &stream, 3, NAME, USERNAME, &password()).unwrap();
-            let (saved, _) = read_create_secret_reply(&mut &stream, 3).unwrap();
+            let done = (Ok(()), VaultState::Locked);
+            assert_eq!(setup(&stream, 2, &typed, &typed), done);
+            let (name, username) = ("made-up whole name", "made-up whole username");
+            let typed = master(&typed);
+            write_create_secret(&mut &stream, 3, name, username, &password, &typed).unwrap();
+            let frame = reply(&stream);
+            let (saved, _) = read_create_secret_reply(&mut &frame[..], 3).unwrap();
             assert!(saved.is_ok());
+            let (part, _) = list_with(&stream, 4, None, typed.expose());
+            assert_eq!(part.unwrap().logins.len(), 1);
         });
     }
 
@@ -541,7 +684,7 @@ mod tests {
             let streams = [connect(), connect()];
             set_up(&connect());
             let start = Barrier::new(streams.len());
-            // Many rounds, because the two seldom meet.
+            // Many rounds, because the two need not meet in each one.
             for op_id in 2..=20 {
                 let name = format!("made up {op_id}");
                 let save_with_other = |stream: &UnixStream| {
@@ -567,23 +710,29 @@ mod tests {
             fs::remove_dir_all(folder).unwrap();
             let none = VaultState::Uninitialized;
             let answer = save(&stream, 3, "made up");
-            assert_eq!(answer, (Err(CreateError::StorageError), none));
+            assert_eq!(answer, (Err(CreateError::VaultLocked), none));
         });
     }
 
     #[test]
-    fn a_save_that_is_cut_off_does_not_reach_the_vault() {
-        let mut frame = Vec::new();
-        write_create_secret(&mut frame, 2, "made up", "", b"made up").unwrap();
-        // In the header, in the names, and before the last byte of the password.
-        for end in [1, 20, frame.len().saturating_sub(1)] {
-            let count = requests_of(HELLO_TIME, |mut stream| {
-                greet(stream).unwrap();
-                stream.write_all(&frame[..end]).unwrap();
-                stream.shutdown(Shutdown::Write).unwrap();
-                assert!(is_closed(stream), "{end}");
-            });
-            assert_eq!(count, 0, "{end}");
+    fn a_request_that_is_cut_off_does_not_reach_the_vault() {
+        let typed = master(MASTER);
+        let (mut save, mut setup, mut list) = (Vec::new(), Vec::new(), Vec::new());
+        write_create_secret(&mut save, 2, "made up", "", CANARY, &typed).unwrap();
+        write_setup(&mut setup, 2, &typed, &typed).unwrap();
+        write_list(&mut list, 2, None, &typed).unwrap();
+        for frame in [save, setup, list] {
+            // In the header, in the first field, before the last password, and before its last byte.
+            let before_last = frame.len().checked_sub(MASTER.len()).unwrap();
+            for end in [1, 20, before_last, frame.len().saturating_sub(1)] {
+                let count = requests_of(HELLO_TIME, |mut stream| {
+                    greet(stream).unwrap();
+                    stream.write_all(&frame[..end]).unwrap();
+                    stream.shutdown(Shutdown::Write).unwrap();
+                    assert!(is_closed(stream), "{end}");
+                });
+                assert_eq!(count, 0, "{end}");
+            }
         }
     }
 
@@ -593,12 +742,13 @@ mod tests {
             let other = connect();
             set_up(&other);
             let stream = connect();
-            write_create_secret(&mut &stream, 2, "made up", "", b"made up").unwrap();
+            let typed = master(MASTER);
+            write_create_secret(&mut &stream, 2, "made up", "", CANARY, &typed).unwrap();
             drop(stream);
             // That save can come before this one, after it, or on macOS never.
             let (answer, state) = save(&other, 3, "made up");
             assert!(matches!(answer, Ok(_) | Err(CreateError::LoginExists)));
-            assert_eq!(state, VaultState::Unlocked);
+            assert_eq!(state, VaultState::Locked);
             let exists = Err(CreateError::LoginExists);
             assert_eq!(save(&other, 4, "made up").0, exists);
         });
@@ -628,11 +778,12 @@ mod tests {
             serve(&theirs, hello, &jobs);
         });
         write_hello(&mut &ours).unwrap();
-        write_create_secret(&mut &ours, 2, "made up", "", b"made up").unwrap();
+        let typed = master(MASTER);
+        write_create_secret(&mut &ours, 2, "made up", "", CANARY, &typed).unwrap();
         let Ok(Job::State(state)) = inbox.recv() else {
             panic!("no hello");
         };
-        state.send(VaultState::Unlocked).unwrap();
+        state.send(VaultState::Locked).unwrap();
         let save = inbox.recv().unwrap();
         assert!(matches!(save, Job::Save(..)));
         assert!(PASSWORDS.try_write().is_err());

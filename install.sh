@@ -70,7 +70,7 @@ add_to_path() {
 main() {
   check_mac
   echo "Kexat $VERSION is a trial version for made-up secrets only. It has no recovery key and no backup,"
-  echo "and every program in your account can read what you save. Full list: $RELEASE_PAGE"
+  echo "and a program in your account can catch your master password and read all you save. Full list: $RELEASE_PAGE"
   bin=$HOME/.local/bin
   work=$(mktemp -d 2>/dev/null) || fail "could not create a temporary folder."
   trap 'rm -rf "$work"' EXIT

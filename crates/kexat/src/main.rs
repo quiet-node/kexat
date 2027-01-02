@@ -6,11 +6,13 @@
 mod add;
 mod client;
 mod daemon;
+mod hidden;
 mod list;
 mod problem;
 mod visible;
 
 use std::ffi::{OsStr, OsString};
+use std::fs::File;
 use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -20,12 +22,10 @@ use std::{env, fs};
 use kexat_ipc::message::VaultState;
 use kexat_ipc::place::{NoSocketPath, socket_path};
 use kexat_ipc::stream::FRAME_TIME;
-use kexat_sys::belongs_to_me;
-// Nothing of this crate is used here. It is linked for its check at compile time, which every program of
-// Kexat has to pass (ADR 0045, amendment of 2026-12-27, item 7, rule 1).
-use kexat_types as _;
+use kexat_sys::{belongs_to_me, forbid_core_dumps};
 
 use crate::add::Add;
+use crate::hidden::Entry;
 use crate::problem::Problem;
 
 /// What a person reads after a setup that is done.
@@ -87,11 +87,23 @@ fn command(mut words: impl Iterator<Item = OsString>) -> Result<Command, Problem
     }
 }
 
-/// Makes the vault.
+/// Makes the vault. Whatever keeps it from being made is found before a person types anything, as far as it
+/// can be known by then (ADR 0060, amendment "the master password in the messages of 0.0.1", point 9).
+///
+/// # Errors
+///
+/// The reason why no vault was made, and [`Problem::AnswerLost`] and [`Problem::Unknown`].
 fn setup() -> Result<(), Problem> {
+    let terminal = hidden::terminal()?;
+    forbid_core_dumps().map_err(|_| Problem::SystemRefused)?;
     let (home, socket) = place()?;
-    let (stream, _) = daemon::reach(&home, &socket)?;
-    match client::setup(stream, FRAME_TIME) {
+    let stream = match daemon::reach(&home, &socket)? {
+        (stream, VaultState::Uninitialized) => stream,
+        (_, VaultState::Locked) => return Err(Problem::VaultExists),
+        (_, VaultState::Degraded(fault)) => return Err(Problem::of(fault)),
+    };
+    match ask_and_set_up(stream, &terminal) {
+        // The master password is wiped by now, so a `kexatd` that is started here can inherit nothing of it.
         Err(Problem::NoAnswer) => {
             let state = daemon::reach(&home, &socket).map(|(_, state)| state);
             Err(after_lost_answer(state))
@@ -100,15 +112,31 @@ fn setup() -> Result<(), Problem> {
     }
 }
 
-/// Returns a connection to a `kexatd` that has an open vault.
+/// Asks for the master password of the new vault and has the vault made. Both entries are wiped when this
+/// returns.
 ///
 /// # Errors
 ///
-/// Those of [`place`] and [`daemon::reach`], and the reason why no vault is open.
-fn open_vault() -> Result<UnixStream, Problem> {
+/// Those of [`Entry::ask_twice`], [`Entry::password`] and [`client::setup`].
+fn ask_and_set_up(stream: UnixStream, terminal: &File) -> Result<(), Problem> {
+    let [first, again] = Entry::ask_twice(terminal)?;
+    client::setup(stream, FRAME_TIME, &first.password()?, &again.password()?)
+}
+
+/// Gets this process ready for a secret and returns a connection to a `kexatd` that has a vault. It comes
+/// before the first byte of a password, so that a `kexatd` that is started here can inherit none (ADR 0045,
+/// amendment of 2027-01-01, points 1 and 2). The connection stays open while a password is read, so `kexatd`
+/// is never started afterwards.
+///
+/// # Errors
+///
+/// [`Problem::SystemRefused`] if core dumps cannot be forbidden, those of [`place`] and [`daemon::reach`],
+/// and the reason why no vault can be opened.
+fn ready_vault() -> Result<UnixStream, Problem> {
+    forbid_core_dumps().map_err(|_| Problem::SystemRefused)?;
     let (home, socket) = place()?;
     match daemon::reach(&home, &socket)? {
-        (stream, VaultState::Unlocked) => Ok(stream),
+        (stream, VaultState::Locked) => Ok(stream),
         (_, VaultState::Uninitialized) => Err(Problem::NoVault),
         (_, VaultState::Degraded(fault)) => Err(Problem::of(fault)),
     }
@@ -153,7 +181,7 @@ fn home(variable: Option<OsString>) -> Result<PathBuf, Problem> {
 /// connection. It is never a success: nobody knows whether the vault comes from this setup.
 fn after_lost_answer(state: Result<VaultState, Problem>) -> Problem {
     match state {
-        Ok(VaultState::Unlocked) => Problem::AnswerLost,
+        Ok(VaultState::Locked) => Problem::AnswerLost,
         Ok(VaultState::Uninitialized) => Problem::NotReady,
         Ok(VaultState::Degraded(fault)) => Problem::of(fault),
         Err(_) => Problem::Unknown,
@@ -216,7 +244,7 @@ mod tests {
     fn a_lost_answer_is_never_a_success() {
         let fault = Fault::new(5, 0).unwrap();
         for (state, problem) in [
-            (Ok(VaultState::Unlocked), Problem::AnswerLost),
+            (Ok(VaultState::Locked), Problem::AnswerLost),
             (Ok(VaultState::Uninitialized), Problem::NotReady),
             (Ok(VaultState::Degraded(fault)), Problem::Damaged),
             (Err(Problem::Folder), Problem::Unknown),

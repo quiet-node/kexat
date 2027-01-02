@@ -1,7 +1,7 @@
 //! `kexat add`: a login that a person types in the terminal, or one from the words of the command with its
 //! password on standard input.
 
-use std::ffi::{CStr, OsString};
+use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::AsFd;
@@ -9,10 +9,11 @@ use std::os::unix::net::UnixStream;
 
 use kexat_ipc::message::LONGEST_PASSWORD;
 use kexat_ipc::stream::FRAME_TIME;
-use kexat_sys::{HiddenError, LONGEST_HIDDEN, SecretBuf, forbid_core_dumps, read_hidden};
+use kexat_sys::{HiddenError, SecretBuf};
 
+use crate::hidden::{Entry, ask_hidden, filled, terminal};
 use crate::problem::Problem;
-use crate::{client, open_vault};
+use crate::{client, ready_vault};
 
 /// The options of `kexat add`.
 const NAME: &str = "--name";
@@ -25,10 +26,6 @@ const LONGEST_TEXT: usize = 256;
 /// The room for a password from standard input: the longest one, a line end of two bytes, and one byte
 /// more. An input that fills it is too long.
 const INPUT_ROOM: usize = LONGEST_PASSWORD + 3;
-
-/// The room for a password from the terminal: the longest one and the two bytes more that
-/// [`read_hidden`] needs.
-const HIDDEN_ROOM: usize = LONGEST_HIDDEN + 2;
 
 /// What a login has beside its password.
 #[derive(Debug, Eq, PartialEq)]
@@ -59,9 +56,9 @@ impl Login {
 /// What the words after `kexat add` ask for.
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum Add {
-    /// Save this login with the password from standard input. Nothing is asked.
+    /// Save this login with the password from standard input. Only the master password is asked.
     FromInput(Login),
-    /// Ask in the terminal for the password and for each text that is not given.
+    /// Ask in the terminal for each text that is not given, for the password and for the master password.
     FromTerminal {
         name: Option<String>,
         username: Option<String>,
@@ -105,15 +102,17 @@ fn value(word: Option<OsString>) -> Result<String, Problem> {
         .ok_or(Problem::Usage)
 }
 
-/// Saves a login.
+/// Saves a login. The master password comes from the terminal in both forms, and it is asked last (ADR 0060,
+/// amendment "the master password in the messages of 0.0.1", point 9).
 ///
 /// # Errors
 ///
 /// The reason why nothing was saved, or [`Problem::SaveUnknown`].
 pub(crate) fn add(what: Add) -> Result<(), Problem> {
+    let terminal = terminal()?;
     match what {
         Add::FromInput(login) => add_from_input(&login),
-        Add::FromTerminal { name, username } => add_from_terminal(name, username),
+        Add::FromTerminal { name, username } => add_from_terminal(name, username, &terminal),
     }
 }
 
@@ -133,7 +132,7 @@ fn add_from_input(login: &Login) -> Result<(), Problem> {
     }
     let stream = ready_vault()?;
     let (password, length) = read_password(&mut input)?;
-    client::save(stream, FRAME_TIME, login, filled(&password, length)?)
+    ask_and_save(stream, login, filled(&password, length)?)
 }
 
 /// Saves a login with the password from the terminal, and asks there for each text that is `None`.
@@ -141,46 +140,47 @@ fn add_from_input(login: &Login) -> Result<(), Problem> {
 /// # Errors
 ///
 /// As [`add`].
-fn add_from_terminal(name: Option<String>, username: Option<String>) -> Result<(), Problem> {
-    // First of all, so that without a terminal nothing is started and nothing waits.
-    let terminal = File::options().read(true).write(true).open("/dev/tty");
-    let terminal = terminal.map_err(|_| Problem::NoTerminal)?;
+fn add_from_terminal(
+    name: Option<String>,
+    username: Option<String>,
+    terminal: &File,
+) -> Result<(), Problem> {
     let stream = ready_vault()?;
-    let ask = |prompt| ask_text(prompt, &terminal, &terminal);
+    let ask = |prompt| ask_text(prompt, terminal, terminal);
     let login = Login {
         name: name.map_or_else(|| ask("Name: "), Ok)?,
         username: username.map_or_else(|| ask("Username (may be empty): "), Ok)?,
     };
     login.check()?;
-    let (password, length) = ask_password(c"Password (not shown): ")?;
+    let (password, length) = ask_hidden(c"Password (not shown): ", unread)?;
     if length == 0 {
         return Err(Problem::EmptyPassword);
     }
-    let (again, again_length) = ask_password(c"The same password again: ")?;
+    // It also finds a password of which a closed terminal handed over only a part.
+    let (again, again_length) = ask_hidden(c"The same password again: ", unread)?;
     let password = filled(&password, length)?;
     if !same_password(password, filled(&again, again_length)?) {
         return Err(Problem::PasswordsDiffer);
     }
-    client::save(stream, FRAME_TIME, &login, password)
+    // Only the comparison needed it, and the next question can wait long (AGENTS.md section 7.2).
+    drop(again);
+    ask_and_save(stream, &login, password)
+}
+
+/// Asks for the master password and sends the login with it.
+///
+/// # Errors
+///
+/// Those of [`Entry::ask`], [`Entry::password`] and [`client::save`].
+fn ask_and_save(stream: UnixStream, login: &Login, password: &[u8]) -> Result<(), Problem> {
+    let entry = Entry::ask()?;
+    client::save(stream, FRAME_TIME, login, password, &entry.password()?)
 }
 
 /// Whether a person typed the same password twice. Both entries come from that person and are in this
 /// process only, so nobody else can try values here or measure the time.
 fn same_password(first: &[u8], second: &[u8]) -> bool {
     first == second
-}
-
-/// Gets this process ready for a secret and returns the connection of [`open_vault`].
-/// It comes before the first byte of a password, so that a `kexatd` that is started here can inherit
-/// none (ADR 0045, amendment of 2027-01-01, points 1 and 2). The connection stays open while the
-/// password is read, so `kexatd` is never started afterwards.
-///
-/// # Errors
-///
-/// [`Problem::SystemRefused`] if core dumps cannot be forbidden, and those of [`open_vault`].
-fn ready_vault() -> Result<UnixStream, Problem> {
-    forbid_core_dumps().map_err(|_| Problem::SystemRefused)?;
-    open_vault()
 }
 
 /// Reads a password up to the end of `input`, and returns its buffer with its length. The bytes go
@@ -225,15 +225,6 @@ fn password_length(read: &[u8]) -> Result<usize, Problem> {
     }
 }
 
-/// Lends the first `length` bytes of a buffer.
-///
-/// # Errors
-///
-/// [`Problem::NoInput`] if the buffer is shorter, which no reader here reports.
-fn filled(buffer: &SecretBuf, length: usize) -> Result<&[u8], Problem> {
-    buffer.expose().get(..length).ok_or(Problem::NoInput)
-}
-
 /// Asks for a name or a username, and returns the line without its end.
 ///
 /// It reads byte by byte and never past the line, because what follows can be a password that was pasted
@@ -265,23 +256,7 @@ fn ask_text(prompt: &str, mut input: impl Read, mut output: impl Write) -> Resul
     String::from_utf8(line).map_err(|_| Problem::Names)
 }
 
-/// Asks for a password, which the terminal does not show, and returns its buffer with its length. The
-/// length is 0 after Enter alone and after Ctrl-D on an empty line.
-///
-/// A signal such as Ctrl-C ends this program inside the question, after the terminal shows again what is
-/// typed. A terminal that is closed during the question can hand over a part of the password, and the
-/// second question finds that.
-///
-/// # Errors
-///
-/// [`Problem::SystemRefused`] without a buffer, and those of [`unread`].
-fn ask_password(prompt: &CStr) -> Result<(SecretBuf, usize), Problem> {
-    let mut password = SecretBuf::new(HIDDEN_ROOM).map_err(|_| Problem::SystemRefused)?;
-    let length = read_hidden(prompt, password.expose_mut()).map_err(unread)?;
-    Ok((password, length))
-}
-
-/// The problem of a question for a password that has no answer.
+/// The problem of a question for the password of the login that has no answer.
 const fn unread(error: HiddenError) -> Problem {
     match error {
         HiddenError::NoTerminal => Problem::NoTerminal,
@@ -331,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn with_the_password_on_standard_input_nothing_is_asked() {
+    fn a_password_on_standard_input_needs_a_name() {
         let forms: [(&[&str], Login); 3] = [
             (&["--name", "site", "--password-stdin"], login("site", "")),
             (

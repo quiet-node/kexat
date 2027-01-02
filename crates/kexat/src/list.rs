@@ -5,9 +5,10 @@ use std::io::{self, Write};
 use kexat_ipc::message::ListedLogin;
 use kexat_ipc::stream::FRAME_TIME;
 
+use crate::hidden::{self, Entry};
 use crate::problem::Problem;
 use crate::visible::visible;
-use crate::{client, open_vault};
+use crate::{client, ready_vault};
 
 /// What a person reads when the vault has no login.
 const EMPTY: &str = "No secrets saved yet.";
@@ -16,9 +17,15 @@ const EMPTY: &str = "No secrets saved yet.";
 ///
 /// # Errors
 ///
-/// Those of [`open_vault`], [`client::list`] and [`show`].
+/// Those of [`hidden::terminal`], [`ready_vault`], [`Entry::ask`], [`Entry::password`], [`client::list`] and
+/// [`show`].
 pub(crate) fn list() -> Result<(), Problem> {
-    let logins = client::list(open_vault()?, FRAME_TIME)?;
+    hidden::terminal()?;
+    let stream = ready_vault()?;
+    let entry = Entry::ask()?;
+    let logins = client::list(stream, FRAME_TIME, &entry.password()?)?;
+    // Every part has needed it, and nothing after them does.
+    drop(entry);
     if logins.is_empty() {
         // An empty output is the whole answer for a program, so this is only for a person.
         let _ = writeln!(io::stderr(), "{EMPTY}");

@@ -8,6 +8,8 @@ publish = false
 workspace = true
 
 [dependencies]
+kexat-crypto = { path = "../kexat-crypto" }
 kexat-ipc = { path = "../kexat-ipc" }
 kexat-store = { path = "../kexat-store" }
 kexat-sys = { path = "../kexat-sys" }
+kexat-types = { path = "../kexat-types" }

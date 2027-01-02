@@ -14,6 +14,8 @@ use std::{
 use kexat_store::StoreError;
 use kexat_sys::{kexat_sqlite_test_allocator as allocator, start_sqlite};
 
+mod made_up;
+
 /// The number of the refused request, only set for a process that a test here has started.
 const REFUSED: &str = "KEXAT_TEST_REFUSED_REQUEST";
 /// The folder of that process.
@@ -57,8 +59,8 @@ fn case_undisturbed() {
     fs::write(folder.join("report"), allocator::requests().to_string()).unwrap();
 }
 
-/// Case: make a vault and open it, and after a refusal again from several threads. After a failed
-/// start every answer is that failure, and the layer ends the process at any further request.
+/// Case: make a vault, look for it and open it, and after a refusal again from several threads. After a
+/// failed start every answer is that failure, and the layer ends the process at any further request.
 /// After a start that SQLCipher reports as good, the check of `sqlcipher_export()` decides: the vault
 /// works, or no request ever gets one.
 #[test]
@@ -67,17 +69,18 @@ fn case_one_refused() {
         return;
     };
     let vault = folder.join("vault");
-    let first = kexat_store::create(&vault).err();
+    let first = made_up::create(&vault).err();
     let is_mask = allocator::refused_the_shield_mask();
     let ask = || {
         [
-            kexat_store::create(&vault).err(),
-            kexat_store::open(&vault).err(),
+            kexat_store::look(&vault).err(),
+            made_up::create(&vault).err(),
+            made_up::open(&vault).err(),
         ]
     };
     let expected = match first {
-        None => [Some(StoreError::Exists), None],
-        Some(StoreError::NotStarted | StoreError::Guard) => [first; 2],
+        None => [None, Some(StoreError::Exists), None],
+        Some(StoreError::NotStarted | StoreError::Guard) => [first; 3],
         Some(other) => panic!("{other:?}"),
     };
     assert_eq!(ask(), expected);
