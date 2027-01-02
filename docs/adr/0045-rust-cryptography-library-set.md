@@ -1375,7 +1375,7 @@ The row "Wipe after a computation" (amendment of 2026-12-27) asks for a size abo
 
 **Evidence.**
 
-- VERIFIED 2027-01-02: the commands of `kexatd` were the same in the runs 53254453964, 53255562670 and 53260134900 on `macos-26`. In run 53260912887 the commands of both programs were equal to the record made from run 53260134900, and the vectors passed with the release profile.
+- VERIFIED 2027-01-02: the commands of `kexatd` were the same in the runs 53254453964, 53255562670 and 53260134900 on `macos-26`. In run 53260912887 the commands of both programs were equal to the record made from run 53260134900, and the vectors passed with the release profile. The record in the repository comes from run 53262976461, which built the same code with the version number 0.0.2. It differs from the first one in two values of `-C metadata`, those of `kexat` and `kexatd`, because Cargo works the version into that value. So the run of `main` equals the record once `main` has the version 0.0.2.
 - VERIFIED 2027-01-02, output of run 53260134900: each outside package was built with exactly the features of its row, in both programs and in the build of the vectors.
 
 **Consequences and accepted compromises.** A change of a dependency and the new record are two pull requests, and between them nothing can be released from `main`. The record shows every argument, so it is long; its review looks at the lines that change.

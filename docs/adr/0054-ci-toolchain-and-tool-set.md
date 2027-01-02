@@ -1228,7 +1228,7 @@ What the check records, and which uses it cannot see in Kexat's own code, stands
 
 **Security implications.** No guard is loosened and no claim is added. The list ties the files to the signed tag. It does not say that a package is good.
 
-**Evidence.** VERIFIED 2027-01-02, run RUN_COPIES on the runner `macos-26`, on a branch that is not merged: both programs were built offline from the copies alone, in a new Cargo home, and the built programs started. VERIFIED 2027-01-02: one copied index line was compared with the one that https://index.crates.io served, and they were the same.
+**Evidence.** VERIFIED 2027-01-02, run 53262976461 on the runner `macos-26`, on a branch that is not merged and has the version number 0.0.2: both programs were built offline from the copies alone, in a new Cargo home, and with them a vault was set up and every command of Kexat used. The `kexat` from the copies was the same file, bit for bit, as the one that the steps of the job `programs` built in that run. The two `kexatd` differed; they were built by different commands in different target folders, and which of these makes the difference was not looked at. VERIFIED 2027-01-02: one copied index line was compared with the one that https://index.crates.io served, and they were the same.
 
 **Consequences.** A change of a lock file needs a pull request with the new list before the next release. When crates.io marks a listed version as withdrawn, its index line changes and the next run no longer equals the list. That stops a release until somebody has looked at the reason.
 
