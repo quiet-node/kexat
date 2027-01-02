@@ -132,8 +132,8 @@ mod tests {
             (("made up", Some("")), "Changed: made up\n"),
             (("made up", None), "Changed: made up\n"),
             (
-                ("made\u{202e}up", Some("shown):")),
-                "Changed: made\\u{202e}up, shown)\\u{3a}\n",
+                ("made\u{202e}up", Some(" me")),
+                "Changed: made\\u{202e}up, \\u{20}me\n",
             ),
         ] {
             assert_eq!(shown(Edited::Done, login), (Ok(()), line.to_owned()));

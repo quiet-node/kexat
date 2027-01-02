@@ -2345,7 +2345,7 @@ Accepted by the maintainers (PRD PD-187). It takes effect when the pull request 
    Deleted: github.com, anna@example.com
    ```
 
-   For a login without a username the last line has the name only. Names and usernames are written as in the list, with the rule on the colon ("what `kexat get` shows", point 2), and several usernames are written as `kexat get` writes them. No output holds the new password, its length or the master password.
+   For a login without a username the last line has the name only. Names and usernames are written as in the list, and several usernames are written as `kexat get` writes them. No output holds the new password, its length or the master password.
 
 5. **Sentences and exit codes.** The exit code is 0 when the login was changed or deleted, 1 when nothing was changed, 2 for a wrong use of the command, a missing terminal included, and 4 when it is not known. The sentences go to standard error.
 
