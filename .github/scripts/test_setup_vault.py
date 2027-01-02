@@ -45,6 +45,7 @@ class Setup(unittest.TestCase):
         for name, script, code in (
             ("one prompt only", ASK + f'ask "{FIRST}"', 1),
             ("one prompt only, with a code of its own", ASK + f'ask "{FIRST}"; exit 3', 1),
+            ("the second prompt only", f'printf %s "{AGAIN}"', 1),
             ("ended by a signal", "kill -9 $$", 1),
             ("no such command", "exec /nonexistent/kexat", 127),
         ):

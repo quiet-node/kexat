@@ -2213,7 +2213,7 @@ Accepted by the maintainers (PRD PD-187). It takes effect when the pull request 
 
 ## Amendment (2027-01-01): a master password in 0.0.1
 
-**Status of this amendment.** Points 1, 2 and 6 are **accepted** by the maintainers' decisions of 2027-01-01 and, for the vectors in point 6, of 2027-01-02, recorded on ticket #744 (PRD PD-188). Points 3 to 5 are engineering matters, which draw the consequences, and **Proposed** until the CTO session accepts them under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. This section holds for 0.0.1 and the builds that correct it, and takes effect with the merge of the code that asks for the password.
+**Status of this amendment.** Points 1, 2 and 6 are **accepted** by the maintainers' decisions of 2027-01-01 and, for the vectors in point 6, of 2027-01-02, recorded on ticket #744 (PRD PD-188). That the decision of 2027-01-02 takes in the published vector of Argon2id, and so item 4, is how the CTO session clarified it there. Points 3 to 5 are engineering matters, which draw the consequences, and **Proposed** until the CTO session accepts them under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. This section holds for 0.0.1 and the builds that correct it, and takes effect with the merge of the code that asks for the password.
 
 **Context.** In 0.0.1 the key file lay open beside the database, and `kexatd` kept the vault open. A copy of the folder was enough to read every login, and so was a request to `kexatd`.
 

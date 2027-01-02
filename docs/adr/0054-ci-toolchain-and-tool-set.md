@@ -1135,7 +1135,7 @@ The labels `macos-15` and `xcode-27` now serve the job `rust` as well, so that t
 
 **Options considered.** An option, a variable or another input of `kexat` for the password: no, that is a way in that a person would have too. `expect` of macOS: one more program, and no test of it on the Linux machine of the script tests. A script for `python3`, which both jobs run already: chosen.
 
-**Decision.** In these two jobs `python3` also runs `.github/scripts/setup_vault.py`. It starts `kexat setup` at a pseudo terminal, types a made-up password after each of the two exact prompts (ADR 0060, amendment "the master password in the messages of 0.0.1"), hands on the exit code and fails after 120 seconds. Until the code that asks for the password is on `main`, it also accepts a setup without a prompt; then a pull request of its own ends that.
+**Decision.** In these two jobs `python3` also runs `.github/scripts/setup_vault.py`, in the version of the base commit, or of the pull request where the base does not have it yet. It starts `kexat setup` at a pseudo terminal, types a made-up password after each of the two exact prompts (ADR 0060, amendment "the master password in the messages of 0.0.1"), hands on the exit code and fails after 120 seconds. Until the code that asks for the password is on `main`, it also accepts a setup without a prompt; then a pull request of its own ends that.
 
 **Security implications.** `kexat` gets no other way to take the password. No check is removed: a failed setup still fails the job. No security claim is added.
 

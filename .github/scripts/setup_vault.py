@@ -5,7 +5,7 @@ Usage: setup_vault.py COMMAND [ARGUMENT ...]
 
 Each answer goes out only after its exact prompt: text typed earlier is lost when the echo is turned off, and other lines of the setup hold the word password too.
 
-Exit codes: that of the command; 1 when it asks for one of the two entries only, is ended by a signal or takes too long.
+Exit codes: that of the command; 1 when it asks for one of the two entries only, whichever it is, is ended by a signal or takes too long.
 """
 
 import contextlib
@@ -55,15 +55,16 @@ def run(command, seconds=SECONDS):
                 os.write(terminal, MADE_UP + b"\n")
     if status is None:
         with contextlib.suppress(OSError):  # It has ended just now.
-            os.killpg(child, signal.SIGKILL)  # pty.fork made it the leader of a group, which holds its children.
+            os.killpg(child, signal.SIGKILL)  # pty.fork made it the leader of a group. A child that a shell with job control moved to another group goes on.
     os.close(terminal)  # Before the wait: on macOS a process can wait at its end for its terminal to be read.
     if status is None:
         os.waitpid(child, 0)
         print(f"\nThe setup did not end within {seconds} seconds.", file=sys.stderr)
         return 1
     code = os.waitstatus_to_exitcode(status)
-    if code < 0 or len(waiting) == 1:
-        print(f"\nThe setup ended with {code} and left {len(waiting)} of {len(PROMPTS)} prompts out.", file=sys.stderr)
+    asked = [prompt for prompt in PROMPTS if prompt not in waiting or prompt in unread]
+    if code < 0 or len(asked) == 1:
+        print(f"\nThe setup ended with {code} and showed {len(asked)} of {len(PROMPTS)} prompts.", file=sys.stderr)
         return 1
     return code
 
