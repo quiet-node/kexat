@@ -12,6 +12,8 @@ use crate::{
     derive_database_key, derive_value_key, open_value, plaintext_part, seal_value,
 };
 
+mod key_file;
+
 /// The inputs and results of the key schedule.
 const KEYS: &str = include_str!("../../../Vectors/0.1/key-schedule.txt");
 /// The inputs of the seals, and the stored forms that are refused.
@@ -66,6 +68,7 @@ fn derived(master_key: &[u8; KEY_LENGTH], vault_id: VaultId, label: Label) -> [u
             assert_eq!(key.vault_id, vault_id);
             *key.bytes
         }
+        Label::KeyFileWrap | Label::KeyFile => panic!("no key from the master key has this label"),
     }
 }
 

@@ -180,8 +180,8 @@ impl<'a> MasterKey<'a> {
         Self(bytes)
     }
 
-    /// Lends the bytes, to derive a key from them or to encrypt them for the key file. The caller must neither
-    /// print them nor keep a copy: nothing here prevents it.
+    /// Lends the bytes, to derive a key from them or to encrypt them for the key file. The caller must
+    /// neither print them nor keep a copy: nothing here prevents it.
     #[must_use]
     pub const fn expose(&self) -> &'a [u8; KEY_LENGTH] {
         self.0

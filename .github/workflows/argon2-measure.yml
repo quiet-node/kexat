@@ -7,7 +7,7 @@ permissions:
   contents: read
 cache-mode: none
 concurrency:
-  group: argon2-measure
+  group: argon2-measure-${{ github.event.pull_request.head.sha }} # A later push leaves an earlier run alone.
   cancel-in-progress: true
 defaults:
   run:
@@ -54,10 +54,28 @@ jobs:
         run: |
           bash .github/scripts/start_cargo.sh cargo check --package kexat-types --package kexat-crypto
           bash .github/scripts/start_cargo.sh cargo check --manifest-path measure/Cargo.toml --target aarch64-apple-darwin
-      - name: Run the tests of kexat-types and kexat-crypto
+      # A library is not linked, so this needs no Mac. What the standard library does is not in these files: the job for the Mac reads the linked program.
+      - name: Stack in the release build for the Mac, from the machine code of the libraries
+        if: ${{ !cancelled() }}
         env:
           CARGO_NET_OFFLINE: true
-        run: bash .github/scripts/start_cargo.sh cargo test --package kexat-types --package kexat-crypto --no-fail-fast
+        run: |
+          bash .github/scripts/start_cargo.sh cargo build --release --package kexat-crypto --lib --target aarch64-apple-darwin --config 'build.rustflags=["--emit=asm"]'
+          find target/aarch64-apple-darwin/release -name '*.s' -size +0 -print0 | xargs -0 python3 -I measure/stack_depth.py
+      - name: Run the tests of kexat-types and kexat-crypto
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: |
+          bash .github/scripts/start_cargo.sh cargo test --package kexat-types --package kexat-crypto --no-run
+          time bash .github/scripts/start_cargo.sh cargo test --package kexat-types --package kexat-crypto --no-fail-fast
+      - name: Run clippy on them
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: |
+          bash .github/scripts/start_cargo.sh cargo clippy --package kexat-types --package kexat-crypto --all-targets --keep-going -- -D warnings
+          bash .github/scripts/start_cargo.sh cargo fmt --package kexat-types --package kexat-crypto --check
   mac:
     needs: compile
     if: ${{ !cancelled() }}

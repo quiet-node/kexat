@@ -294,9 +294,11 @@ version = "0.1.0"
 name = "kexatd"
 version = "0.0.1"
 dependencies = [
+ "kexat-crypto",
  "kexat-ipc",
  "kexat-store",
  "kexat-sys",
+ "kexat-types",
 ]
 
 [[package]]

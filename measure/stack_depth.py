@@ -1,6 +1,7 @@
 """Not for merge. Read the depth of the stack from the machine code of a linked program for the Mac (#744).
 
 Usage: otool -tvV PROGRAM | stack_depth.py
+   or: stack_depth.py ASSEMBLY_FILE ...   (what `rustc --emit=asm` writes, for a library on any machine)
 
 The depth of a function is its own part of the stack plus the deepest function that it calls, over every call in the code, whether a run takes it or not. What cannot be followed is printed as HOLE.
 """
@@ -36,6 +37,31 @@ def read(lines):
         elif match := NAME.match(line.rstrip()):
             name = match[1]
     return found
+
+
+def read_assembly(files):
+    """Read what rustc writes. Its functions get addresses that are made up."""
+    found, address = [], 1 << 32
+    for path in files:
+        with open(path, encoding="utf-8") as text:
+            lines = text.read().splitlines()
+        here, start = {}, len(found)
+        for line in lines:
+            if label := re.match(r'^"?([^\s":]+)"?:', line):
+                if re.match(r"^(?:L|l_|ltmp)", label[1]):
+                    here[label[1]] = address
+                else:
+                    found.append(Function(label[1], address))
+            elif (match := re.match(r"^\s+([a-z][a-z0-9.]*)(?:\s+(.*))?$", line)) and len(found) > start:
+                rest = (match[2] or "").partition(";")[0].strip().strip('"')
+                found[-1].body.append((address, match[1], rest, ""))
+                address += 4
+            elif re.match(r"^\s+\.inst\b", line):
+                found[-1].body.append((address, "raw", line.strip(), ""))
+                address += 4
+        for f in found[start:]:
+            f.body = [(at, word, hex(here[rest]) if word in ("b", "bl") and rest in here else rest, comment) for at, word, rest, comment in f.body]
+    return [f for f in found if f.body]
 
 
 def number(text, shift):
@@ -90,7 +116,9 @@ class Program:
         """Yield ("code", function), ("system", name) or ("end", name)."""
         end = f.body[-1][0] + 4
         for at, (_, word, rest, comment) in enumerate(f.body):
-            if word.startswith("blr") or word.startswith("bra"):
+            if word == "raw":
+                self.holes.setdefault(f.name, []).append(rest)
+            elif word.startswith("blr") or word.startswith("bra"):
                 self.holes.setdefault(f.name, []).append(f"{word} {rest}")
             elif word == "br":
                 near = [w for _, w, _, _ in f.body[max(0, at - 8):at]]
@@ -111,6 +139,10 @@ class Program:
                     for called in self.by_name[rest]:
                         if called is not f or word == "bl":
                             yield self.kind(called)
+                elif rest.lstrip("_") in ("memcpy", "memmove", "memset", "bzero", "memcmp"):
+                    yield "system", rest
+                elif ENDS.search(rest):
+                    yield "end", rest
                 else:
                     self.holes.setdefault(f.name, []).append(f"{word} {rest}")
 
@@ -145,7 +177,7 @@ class Program:
 
 def main():
     sys.setrecursionlimit(10000)
-    program = Program(read(sys.stdin))
+    program = Program(read_assembly(sys.argv[1:]) if sys.argv[1:] else read(sys.stdin))
     print(f"{len(program.functions)} functions")
     for root in [f for f in program.functions if ROOT.search(f.name)]:
         depth, path, seen = program.depth(root)
