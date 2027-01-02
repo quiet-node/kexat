@@ -111,3 +111,39 @@ jobs:
         run: |
           bash .github/scripts/start_cargo.sh cargo test --package kexat-files --package kexat-store --no-run
           time bash .github/scripts/start_cargo.sh cargo test --package kexat-files --package kexat-store --no-fail-fast
+  kexat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *check
+      - *checkout
+      - *toolchain
+      - run: rustup target add aarch64-apple-darwin
+      - *fetch
+      - name: Build kexat
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: bash .github/scripts/start_cargo.sh cargo build --package kexat-ipc --package kexat --keep-going
+      - name: Run clippy, for this machine and for the Mac
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: |
+          failed=0
+          for target in x86_64-unknown-linux-gnu aarch64-apple-darwin; do
+            echo "For $target:"
+            bash .github/scripts/start_cargo.sh cargo clippy --package kexat-ipc --lib --tests --keep-going --target "$target" -- -D warnings || failed=1
+            bash .github/scripts/start_cargo.sh cargo clippy --package kexat --bins --keep-going --target "$target" -- -D warnings || failed=1
+          done
+          exit "$failed"
+      - name: Run the tests of kexat-ipc and those inside kexat
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: |
+          bash .github/scripts/start_cargo.sh cargo test --package kexat-ipc --no-fail-fast
+          bash .github/scripts/start_cargo.sh cargo test --package kexat --bins --no-fail-fast
+      - name: Check their format
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/start_cargo.sh cargo fmt --package kexat-ipc --package kexat --check

@@ -5,15 +5,17 @@ use std::io::{self, Read, Write};
 use std::iter;
 use std::ops::RangeInclusive;
 
+use kexat_types::{LONGEST_MASTER_PASSWORD, MasterPassword, SHORTEST_MASTER_PASSWORD};
+
 use crate::BUILD;
 use crate::frame::{
     CLIENT_OUTDATED, CODE, Fields, FrameError, INVALID_REQUEST, Kind, REFUSAL, Rule, write_frame,
-    write_frame_with_secret,
+    write_frame_with_secrets,
 };
 
 const HELLO: Kind = Kind(0x0001, 0..=256);
 const HELLO_REPLY: Kind = Kind(0x8001, 0..=2_048);
-const SETUP: Kind = Kind(0x0060, 0..=0);
+const SETUP: Kind = Kind(0x0060, 0..=512);
 const SETUP_REPLY: Kind = Kind(0x8060, 0..=4_096);
 const CREATE_SECRET: Kind = Kind(0x0013, 0..=262_144);
 const CREATE_SECRET_REPLY: Kind = Kind(0x8013, 0..=131_072);
@@ -38,12 +40,16 @@ const COPY2_STALE: u16 = 0x000B;
 /// The tags of the hello. Its reply carries the build too.
 const HELLO_BUILD: u16 = 0x0010;
 const CLIENT_KIND: u16 = 0x0011;
-/// The tags of the request to save a login. The password has the highest one, so the frame rules on every
-/// other field have been checked before it is read (ADR 0060, amendment of 2026-12-31, point 2).
+/// The tags of the master password in every request after the hello, and of its second entry in setup. It
+/// comes after every other secret (ADR 0060, amendment of 2027-01-01 on the master password, point 3).
+const MASTER_PASSWORD: u16 = 0x0020;
+const AGAIN: u16 = 0x0021;
+/// The tags of the request to save a login. The secrets have the highest ones, so the frame rules on every
+/// other field have been checked before one is read (ADR 0060, amendment of 2026-12-31, point 2).
 const NAME: u16 = 0x0010;
 const USERNAME: u16 = 0x0011;
 const PASSWORD: u16 = 0x0015;
-/// The tag of the one own field of its reply, of the one field of the request for the list, and of the
+/// The tag of the one own field of its reply, of the optional field of the request for the list, and of the
 /// first repeated field of a part of the list.
 const ITEM_ID: u16 = 0x0010;
 /// The tags of the other fields of a part of the list. The nth id, name and username belong together.
@@ -59,15 +65,16 @@ pub const LONGEST_PASSWORD: usize = 1_024;
 /// The most logins in one part of the list (the same point).
 pub const MOST_LISTED: usize = 100;
 
-/// The states of the vault that 0.0.1 has (ADR 0060, amendment of 2026-12-31, point 4).
+/// The states of the vault that 0.0.1 has (ADR 0060, amendment of 2027-01-01 on the master password,
+/// point 4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VaultState {
     /// There is no vault yet.
     Uninitialized,
     /// Something is in the place of the vault, and it does not open.
     Degraded(Fault),
-    /// The vault is open.
-    Unlocked,
+    /// A vault is there and closed. That does not mean that it is in good order.
+    Locked,
 }
 
 impl VaultState {
@@ -76,7 +83,7 @@ impl VaultState {
         match self {
             Self::Uninitialized => (1, 0, 0),
             Self::Degraded(Fault { reason, detail }) => (2, reason, detail),
-            Self::Unlocked => (6, 0, 0),
+            Self::Locked => (3, 0, 0),
         }
     }
 
@@ -85,7 +92,7 @@ impl VaultState {
         match (state, reason, detail) {
             (1, 0, 0) => Some(Self::Uninitialized),
             (2, _, _) => Fault::new(reason, detail).map(Self::Degraded),
-            (6, 0, 0) => Some(Self::Unlocked),
+            (3, 0, 0) => Some(Self::Locked),
             _ => None,
         }
     }
@@ -120,8 +127,9 @@ impl Fault {
 /// Why `kexatd` did not set up a vault. The connection stays open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetupError {
-    /// A vault is open already. Setup has no field that could be wrong, so the code `invalid_request`
-    /// has this one meaning in its reply (ADR 0060, amendment of 2027-01-01 on setup).
+    /// A vault is there that this setup did not make. The code `invalid_request` has this one meaning in
+    /// the reply to setup: a frame with a wrong field gets a refusal frame (ADR 0060, amendment of
+    /// 2027-01-01 on the master password, points 1 and 6).
     VaultExists,
     /// Something is in the place of the vault, and it does not open. The state beside this
     /// error says why.
@@ -129,6 +137,8 @@ pub enum SetupError {
     /// This setup left no vault that opens, and no other error fits (ADR 0060, amendment of 2027-01-01
     /// on the first two programs, point 2).
     StorageError,
+    /// The two entries of the master password are not the same. Nothing was written.
+    EntriesDiffer,
 }
 
 impl SetupError {
@@ -138,6 +148,7 @@ impl SetupError {
             Self::VaultExists => 2,
             Self::VaultLocked => 3,
             Self::StorageError => 17,
+            Self::EntriesDiffer => 31,
         }
     }
 
@@ -148,23 +159,24 @@ impl SetupError {
             2 => Some(Err(Self::VaultExists)),
             3 => Some(Err(Self::VaultLocked)),
             17 => Some(Err(Self::StorageError)),
+            31 => Some(Err(Self::EntriesDiffer)),
             _ => None,
         }
     }
 }
 
-/// Whether the reply to setup can have `outcome` beside `state`, the state after the call (ADR 0060
-/// section 1, step 7). After a failed write there is no vault, or one that does not open: for a vault
-/// that opens, `kexatd` has repeated the last flush, and setup is done.
+/// Whether the reply to setup can have `outcome` beside `state`, the state after the call (ADR 0060,
+/// amendment of 2027-01-01 on the master password, point 6).
 const fn go_together(outcome: Result<(), SetupError>, state: VaultState) -> bool {
     matches!(
         (outcome, state),
-        (Ok(()) | Err(SetupError::VaultExists), VaultState::Unlocked)
+        (Ok(()) | Err(SetupError::VaultExists), VaultState::Locked)
             | (Err(SetupError::VaultLocked), VaultState::Degraded(_))
             | (
                 Err(SetupError::StorageError),
                 VaultState::Uninitialized | VaultState::Degraded(_)
             )
+            | (Err(SetupError::EntriesDiffer), VaultState::Uninitialized)
     )
 }
 
@@ -173,12 +185,15 @@ const fn go_together(outcome: Result<(), SetupError>, state: VaultState) -> bool
 pub enum CreateError {
     /// The name or the username is a text that cannot be saved.
     InvalidRequest,
-    /// No vault is open. The state beside this error says whether there is one.
+    /// No vault can be opened. The state beside this error says whether there is one.
     VaultLocked,
     /// The vault failed, and nobody knows whether the login was saved.
     StorageError,
     /// A saved login has this name and this username already.
     LoginExists,
+    /// The encrypted key in the key file did not open: the master password is wrong, or the key file is
+    /// damaged. Nobody can tell which (ADR 0060, amendment of 2027-01-01 on the master password, point 5).
+    KeyNotOpened,
 }
 
 impl CreateError {
@@ -189,6 +204,7 @@ impl CreateError {
             Self::VaultLocked => 3,
             Self::StorageError => 17,
             Self::LoginExists => 29,
+            Self::KeyNotOpened => 30,
         }
     }
 
@@ -200,20 +216,24 @@ impl CreateError {
             3 => Some(Err(Self::VaultLocked)),
             17 => Some(Err(Self::StorageError)),
             29 => Some(Err(Self::LoginExists)),
+            30 => Some(Err(Self::KeyNotOpened)),
             _ => None,
         }
     }
 }
 
 /// Whether the reply to the request to save a login can have `answer` beside `state`, the state after the
-/// call (ADR 0060 section 1, step 7). Only an open vault saves, or looks at the text and at the other
-/// logins. After a failure of the vault each state is possible, none included: its folder can be gone.
+/// call (ADR 0060, amendment of 2027-01-01 on the master password, point 7). After a failure of the vault
+/// each state is possible, none included: its folder can be gone.
 const fn answer_fits(answer: Result<[u8; 16], CreateError>, state: VaultState) -> bool {
     matches!(
         (answer, state),
         (
-            Ok(_) | Err(CreateError::InvalidRequest | CreateError::LoginExists),
-            VaultState::Unlocked
+            Ok(_)
+                | Err(CreateError::InvalidRequest
+                    | CreateError::LoginExists
+                    | CreateError::KeyNotOpened),
+            VaultState::Locked
         ) | (
             Err(CreateError::VaultLocked),
             VaultState::Uninitialized | VaultState::Degraded(_)
@@ -224,10 +244,12 @@ const fn answer_fits(answer: Result<[u8; 16], CreateError>, state: VaultState) -
 /// Why `kexatd` gives no part of the list. The connection stays open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListError {
-    /// No vault is open. The state beside this error says whether there is one.
+    /// No vault can be opened. The state beside this error says whether there is one.
     VaultLocked,
-    /// The system refused a step, or the vault is no longer in its place.
+    /// The system refused a step, the vault is no longer in its place, or the list cannot go on.
     StorageError,
+    /// As [`CreateError::KeyNotOpened`].
+    KeyNotOpened,
 }
 
 impl ListError {
@@ -236,6 +258,7 @@ impl ListError {
         match self {
             Self::VaultLocked => 3,
             Self::StorageError => 17,
+            Self::KeyNotOpened => 30,
         }
     }
 
@@ -245,17 +268,18 @@ impl ListError {
             0 => Some(Ok(())),
             3 => Some(Err(Self::VaultLocked)),
             17 => Some(Err(Self::StorageError)),
+            30 => Some(Err(Self::KeyNotOpened)),
             _ => None,
         }
     }
 }
 
 /// Whether the reply to the request for the list can have `outcome` beside `state`, the state after the
-/// call (ADR 0060, amendment of 2027-01-01 on the list, point 1).
+/// call (ADR 0060, amendment of 2027-01-01 on the master password, point 7).
 const fn list_fits(outcome: Result<(), ListError>, state: VaultState) -> bool {
     matches!(
         (outcome, state),
-        (Ok(()), VaultState::Unlocked)
+        (Ok(()) | Err(ListError::KeyNotOpened), VaultState::Locked)
             | (
                 Err(ListError::VaultLocked),
                 VaultState::Uninitialized | VaultState::Degraded(_)
@@ -304,15 +328,32 @@ impl ListPart {
     }
 }
 
-/// A request that follows the hello.
+/// A request that follows the hello. Its secrets are in the two buffers that the caller of [`read_request`]
+/// has lent, and a length here says how many bytes at the start of one of them belong to the secret.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Request {
-    /// To set up a vault.
-    Setup,
+    /// To set up a vault. Whether the two entries are the same is for `kexatd` to check, which answers with
+    /// [`SetupError::EntriesDiffer`] if not.
+    Setup {
+        /// The length of the first entry, which is in `master_password`.
+        master_password_length: usize,
+        /// The length of the second entry, which is in `secret`.
+        again_length: usize,
+    },
     /// To save a login.
-    CreateSecret(NewLogin),
-    /// To list the logins after the one with this item id, or from the start.
-    List(Option<[u8; 16]>),
+    CreateSecret {
+        /// The login, whose password is in `secret`.
+        login: NewLogin,
+        /// The length of the master password, which is in `master_password`.
+        master_password_length: usize,
+    },
+    /// To list logins.
+    List {
+        /// The item id after which the list goes on, or `None` for a list from the start.
+        after: Option<[u8; 16]>,
+        /// The length of the master password, which is in `master_password`.
+        master_password_length: usize,
+    },
 }
 
 /// The login of a request to save one. Its password is in the buffer that the caller of [`read_request`]
@@ -411,17 +452,28 @@ pub fn read_hello_reply(reader: &mut impl Read) -> Result<VaultState, ReplyError
     }
 }
 
-/// Writes the request to set up a vault. `op_id` is one more than that of the request before it.
+/// Writes the request to set up a vault with the two entries of its master password, which nobody has
+/// compared yet. `op_id` is one more than that of the request before it. Each entry goes to `writer`
+/// straight from the memory of the caller, in a call of its own, and is copied nowhere here.
 ///
 /// # Errors
 ///
 /// The error of `writer`.
-pub fn write_setup(writer: &mut impl Write, op_id: u64) -> io::Result<()> {
-    write_frame(writer, SETUP.0, op_id, [].into_iter())
+pub fn write_setup(
+    writer: &mut impl Write,
+    op_id: u64,
+    master_password: &MasterPassword<'_>,
+    again: &MasterPassword<'_>,
+) -> io::Result<()> {
+    let secrets = [
+        (MASTER_PASSWORD, master_password.expose()),
+        (AGAIN, again.expose()),
+    ];
+    write_frame_with_secrets(writer, SETUP.0, op_id, [].into_iter(), &secrets)
 }
 
-/// Writes the request to save a login. `op_id` is one more than that of the request before it. The
-/// password goes to `writer` straight from `password`, in a call of its own, and is copied nowhere here.
+/// Writes the request to save a login. `op_id` is one more than that of the request before it. Both
+/// passwords go to `writer` as in [`write_setup`].
 ///
 /// # Errors
 ///
@@ -433,6 +485,7 @@ pub fn write_create_secret(
     name: &str,
     username: &str,
     password: &[u8],
+    master_password: &MasterPassword<'_>,
 ) -> io::Result<()> {
     if !(NAME_LENGTHS.contains(&name.len())
         && USERNAME_LENGTHS.contains(&username.len())
@@ -441,57 +494,96 @@ pub fn write_create_secret(
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let fields = [(NAME, name.as_bytes()), (USERNAME, username.as_bytes())].into_iter();
-    write_frame_with_secret(writer, CREATE_SECRET.0, op_id, fields, PASSWORD, password)
+    let secrets = [
+        (PASSWORD, password),
+        (MASTER_PASSWORD, master_password.expose()),
+    ];
+    write_frame_with_secrets(writer, CREATE_SECRET.0, op_id, fields, &secrets)
 }
 
 /// Writes the request for a part of the list: the logins after the one with the item id `after`, or from the
-/// start. `op_id` is one more than that of the request before it.
+/// start. `op_id` is one more than that of the request before it. The master password goes to `writer` as in
+/// [`write_setup`].
 ///
 /// # Errors
 ///
 /// The error of `writer`.
-pub fn write_list(writer: &mut impl Write, op_id: u64, after: Option<[u8; 16]>) -> io::Result<()> {
+pub fn write_list(
+    writer: &mut impl Write,
+    op_id: u64,
+    after: Option<[u8; 16]>,
+    master_password: &MasterPassword<'_>,
+) -> io::Result<()> {
     let after = after.as_ref().map(|id| (ITEM_ID, id.as_slice()));
-    write_frame(writer, LIST.0, op_id, after.into_iter())
+    let secrets = [(MASTER_PASSWORD, master_password.expose())];
+    write_frame_with_secrets(writer, LIST.0, op_id, after.into_iter(), &secrets)
 }
 
-/// Reads a request after the hello, which has to have the id `op_id`: one to set up a vault, which has no
-/// field, one to save a login, or one for a part of the list. The password of a login is read straight into the start of `password`,
-/// and every length is checked before its value is read.
+/// Reads a request after the hello, which has to have the id `op_id`: one to set up a vault, one to save a
+/// login, or one for a part of the list. The master password is read straight into the start of
+/// `master_password`, and the password of a login or the second entry of setup into the start of `secret`.
+/// Every length is checked before its value is read.
 ///
 /// # Errors
 ///
-/// The first rule that the frame breaks. The caller answers as after [`read_hello`]. The password, or a part
-/// of it, can be in `password` then too, so the caller has to lend memory that is wiped when it is dropped,
-/// and to drop it after an error.
+/// The first rule that the frame breaks. The caller answers as after [`read_hello`]. A secret, or a part of
+/// one, can be in each of the two buffers then too, so the caller has to lend memory that is wiped when it
+/// is dropped, and to drop it after an error.
 pub fn read_request(
     reader: &mut impl Read,
     op_id: u64,
-    password: &mut [u8; LONGEST_PASSWORD],
+    secret: &mut [u8; LONGEST_PASSWORD],
+    master_password: &mut [u8; LONGEST_MASTER_PASSWORD],
 ) -> Result<Request, FrameError> {
     let (number, mut fields) = Fields::open(reader, &[SETUP, CREATE_SECRET, LIST], op_id)?;
     let request = if number == SETUP.0 {
-        Request::Setup
+        Request::Setup {
+            master_password_length: entry(&mut fields, MASTER_PASSWORD, master_password)?,
+            again_length: entry(&mut fields, AGAIN, secret)?,
+        }
     } else if number == LIST.0 {
-        Request::List(if fields.has(ITEM_ID)? {
-            Some(fields.field(ITEM_ID, Some)?)
-        } else {
-            None
-        })
+        Request::List {
+            after: if fields.has(ITEM_ID)? {
+                Some(fields.field(ITEM_ID, Some)?)
+            } else {
+                None
+            },
+            master_password_length: entry(&mut fields, MASTER_PASSWORD, master_password)?,
+        }
     } else {
-        Request::CreateSecret(NewLogin {
-            name: fields.bytes(NAME, NAME_LENGTHS)?,
-            username: fields.bytes(USERNAME, USERNAME_LENGTHS)?,
-            password_length: fields.secret(PASSWORD, password)?,
-        })
+        Request::CreateSecret {
+            login: NewLogin {
+                name: fields.bytes(NAME, NAME_LENGTHS)?,
+                username: fields.bytes(USERNAME, USERNAME_LENGTHS)?,
+                password_length: fields.secret(PASSWORD, 1..=LONGEST_PASSWORD, secret)?,
+            },
+            master_password_length: entry(&mut fields, MASTER_PASSWORD, master_password)?,
+        }
     };
     fields.finish()?;
     Ok(request)
 }
 
-/// Writes the reply to setup. `state` is the state of the vault after it: open after `Ok` and
-/// [`SetupError::VaultExists`], degraded with [`SetupError::VaultLocked`], and none or degraded with
-/// [`SetupError::StorageError`].
+/// Reads the next field, an entry of the master password, straight into the start of `buffer` and returns
+/// its length. It fails as [`Fields::secret`] does, and with [`Rule::Value`] for a character that a master
+/// password cannot have: that is a rule of the frame here (ADR 0060, amendment of 2027-01-01 on the master
+/// password, point 1).
+fn entry<R: Read>(
+    fields: &mut Fields<'_, R>,
+    tag: u16,
+    buffer: &mut [u8],
+) -> Result<usize, FrameError> {
+    let lengths = SHORTEST_MASTER_PASSWORD..=LONGEST_MASTER_PASSWORD;
+    let length = fields.secret(tag, lengths, buffer)?;
+    match buffer.get(..length).map(MasterPassword::new) {
+        Some(Ok(_)) => Ok(length),
+        _ => Err(fields.invalid(Rule::Value)),
+    }
+}
+
+/// Writes the reply to setup. `state` is the state of the vault after it: locked after `Ok` and
+/// [`SetupError::VaultExists`], degraded with [`SetupError::VaultLocked`], none or degraded with
+/// [`SetupError::StorageError`], and none with [`SetupError::EntriesDiffer`].
 ///
 /// # Errors
 ///
@@ -531,9 +623,9 @@ pub fn read_setup_reply(
 }
 
 /// Writes the reply to the request to save a login. `answer` is the item id of the login that was saved,
-/// and `state` is the state of the vault after the call: open after `Ok`, [`CreateError::InvalidRequest`]
-/// and [`CreateError::LoginExists`], none or degraded with [`CreateError::VaultLocked`], and any with
-/// [`CreateError::StorageError`].
+/// and `state` is the state of the vault after the call: locked after `Ok`, [`CreateError::InvalidRequest`],
+/// [`CreateError::LoginExists`] and [`CreateError::KeyNotOpened`], none or degraded with
+/// [`CreateError::VaultLocked`], and any with [`CreateError::StorageError`].
 ///
 /// # Errors
 ///
@@ -586,8 +678,8 @@ pub fn read_create_secret_reply(
 }
 
 /// Writes the reply to the request for a part of the list. `state` is the state of the vault after the call:
-/// open after `Ok`, none or degraded with [`ListError::VaultLocked`], and any with
-/// [`ListError::StorageError`].
+/// locked after `Ok` and [`ListError::KeyNotOpened`], none or degraded with [`ListError::VaultLocked`], and
+/// any with [`ListError::StorageError`].
 ///
 /// # Errors
 ///
@@ -738,7 +830,7 @@ fn common_fields<R: Read, T>(
     fields.field(BACKUP_STALE, zero::<1>)?;
     fields.field(NOTICE, zero::<1>)?;
     let state = fields.field(VAULT_STATE, |bytes| {
-        Some(u16::from_be_bytes(bytes)).filter(|state| matches!(state, 1 | 2 | 6))
+        Some(u16::from_be_bytes(bytes)).filter(|state| matches!(state, 1..=3))
     })?;
     let reason = fields.field(STATE_REASON, |bytes| {
         Some(u16::from_be_bytes(bytes)).filter(|reason| matches!(reason, 0 | 4 | 5 | 10..=13))

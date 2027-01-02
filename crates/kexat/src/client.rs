@@ -12,6 +12,7 @@ use kexat_ipc::message::{
 };
 use kexat_ipc::stream::TimedStream;
 use kexat_sys::{PeerRefused, check_peer, monotonic_now};
+use kexat_types::MasterPassword;
 
 use crate::add::Login;
 use crate::problem::Problem;
@@ -53,18 +54,25 @@ fn hello(stream: &UnixStream, limit: Duration) -> Result<VaultState, Problem> {
     exchange(stream, limit, write_hello, read_hello_reply)
 }
 
-/// Asks for a new vault, on a connection after its hello. The connection ends with this call.
+/// Asks for a new vault with the two entries of its master password, on a connection after its hello. The
+/// connection ends with this call.
 ///
 /// # Errors
 ///
 /// The problem that `kexatd` names, and [`Problem::NoAnswer`] if it is not known what became of the
 /// request.
-pub(crate) fn setup(stream: UnixStream, limit: Duration) -> Result<(), Problem> {
-    let write = |stream: &mut TimedStream<'_>| write_setup(stream, REQUEST_OP_ID);
+pub(crate) fn setup(
+    stream: UnixStream,
+    limit: Duration,
+    first: &MasterPassword<'_>,
+    again: &MasterPassword<'_>,
+) -> Result<(), Problem> {
+    let write = |stream: &mut TimedStream<'_>| write_setup(stream, REQUEST_OP_ID, first, again);
     let read = |stream: &mut TimedStream<'_>| read_setup_reply(stream, REQUEST_OP_ID);
     match exchange(&stream, limit, write, read)? {
-        (Ok(()), VaultState::Unlocked) => Ok(()),
+        (Ok(()), VaultState::Locked) => Ok(()),
         (Err(SetupError::VaultExists), _) => Err(Problem::VaultExists),
+        (Err(SetupError::EntriesDiffer), _) => Err(Problem::EntriesDiffer),
         (Err(SetupError::StorageError), VaultState::Uninitialized) => Err(Problem::Storage),
         (Err(SetupError::VaultLocked | SetupError::StorageError), VaultState::Degraded(fault)) => {
             Err(Problem::of(fault))
@@ -89,6 +97,7 @@ pub(crate) fn save(
     limit: Duration,
     login: &Login,
     password: &[u8],
+    master_password: &MasterPassword<'_>,
 ) -> Result<(), Problem> {
     let write = |stream: &mut TimedStream<'_>| {
         write_create_secret(
@@ -97,13 +106,15 @@ pub(crate) fn save(
             &login.name,
             &login.username,
             password,
+            master_password,
         )
     };
     let read = |stream: &mut TimedStream<'_>| read_create_secret_reply(stream, REQUEST_OP_ID);
     let answer = exchange(&stream, limit, write, read).map_err(|_| Problem::SaveUnknown)?;
     match answer {
-        (Ok(_), VaultState::Unlocked) => Ok(()),
+        (Ok(_), VaultState::Locked) => Ok(()),
         (Err(CreateError::LoginExists), _) => Err(Problem::LoginExists),
+        (Err(CreateError::KeyNotOpened), _) => Err(Problem::KeyNotOpened),
         (Err(CreateError::InvalidRequest), _) => Err(Problem::Names),
         (Err(CreateError::VaultLocked), VaultState::Uninitialized) => Err(Problem::NoVault),
         (Err(CreateError::VaultLocked), VaultState::Degraded(fault)) => Err(Problem::of(fault)),
@@ -115,25 +126,32 @@ pub(crate) fn save(
 }
 
 /// Asks for the whole list, part after part, on a connection after its hello. The connection ends with this
-/// call. The logins come in the order of their ids. One that is saved while this runs can be missing.
+/// call. The logins come in the order of their ids. One that is saved while this runs can be missing. Every
+/// part needs the master password, because nothing stays open between two requests.
 ///
 /// # Errors
 ///
 /// The problem that `kexatd` names, and [`Problem::NoList`] for `storage_error`, for every missing or invalid
 /// answer, and for a list with more than [`MOST_PARTS`] parts. No part of the list is given then.
-pub(crate) fn list(stream: UnixStream, limit: Duration) -> Result<Vec<ListedLogin>, Problem> {
+pub(crate) fn list(
+    stream: UnixStream,
+    limit: Duration,
+    master_password: &MasterPassword<'_>,
+) -> Result<Vec<ListedLogin>, Problem> {
     let mut logins: Vec<ListedLogin> = Vec::new();
     for op_id in (REQUEST_OP_ID..).take(MOST_PARTS) {
         let after = logins.last().map(|login| login.id);
-        let write = |stream: &mut TimedStream<'_>| write_list(stream, op_id, after);
+        let write =
+            |stream: &mut TimedStream<'_>| write_list(stream, op_id, after, master_password);
         let read = |stream: &mut TimedStream<'_>| read_list_reply(stream, op_id, after);
         match exchange(&stream, limit, write, read).map_err(|_| Problem::NoList)? {
-            (Ok(part), VaultState::Unlocked) => {
+            (Ok(part), VaultState::Locked) => {
                 logins.extend(part.logins);
                 if !part.more {
                     return Ok(logins);
                 }
             }
+            (Err(ListError::KeyNotOpened), _) => return Err(Problem::KeyNotOpened),
             (Err(ListError::VaultLocked), VaultState::Uninitialized) => {
                 return Err(Problem::NoVault);
             }
@@ -175,11 +193,46 @@ mod tests {
 
     use kexat_ipc::frame::{FrameError, Rule, write_refusal};
     use kexat_ipc::message::{
-        Fault, LONGEST_PASSWORD, ListPart, Request, read_hello, read_request,
-        write_create_secret_reply, write_hello_reply, write_list_reply, write_setup_reply,
+        self, Fault, LONGEST_PASSWORD, ListPart, Request, read_hello, write_create_secret_reply,
+        write_hello_reply, write_list_reply, write_setup_reply,
     };
+    use kexat_types::LONGEST_MASTER_PASSWORD;
 
     use super::*;
+
+    /// Two made-up master passwords.
+    const MASTER: &[u8] = b"made-up master password";
+    const AGAIN: &[u8] = b"made-up master password again";
+
+    /// The master password of these bytes.
+    fn master(bytes: &[u8]) -> MasterPassword<'_> {
+        MasterPassword::new(bytes).unwrap()
+    }
+
+    /// Reads a request, checks its master password, and returns it with the other secret.
+    fn read_request(
+        theirs: &mut UnixStream,
+        op_id: u64,
+    ) -> Result<(Request, [u8; LONGEST_PASSWORD]), FrameError> {
+        let (mut secret, mut password) = ([0; LONGEST_PASSWORD], [0; LONGEST_MASTER_PASSWORD]);
+        let request = message::read_request(theirs, op_id, &mut secret, &mut password)?;
+        let length = match &request {
+            Request::Setup {
+                master_password_length,
+                ..
+            }
+            | Request::CreateSecret {
+                master_password_length,
+                ..
+            }
+            | Request::List {
+                master_password_length,
+                ..
+            } => *master_password_length,
+        };
+        assert!(password[..length] == *MASTER);
+        Ok((request, secret))
+    }
 
     const LONG: Duration = Duration::from_secs(5);
 
@@ -210,11 +263,11 @@ mod tests {
         let greeted = against(
             |theirs| {
                 read_hello(theirs).unwrap();
-                write_hello_reply(theirs, VaultState::Unlocked).unwrap();
+                write_hello_reply(theirs, VaultState::Locked).unwrap();
             },
             |ours| hello(&ours, LONG),
         );
-        assert_eq!(greeted, Ok(VaultState::Unlocked));
+        assert_eq!(greeted, Ok(VaultState::Locked));
         let (op_id, rule) = (1, Rule::Kind);
         for (error, problem) in [
             (FrameError::Outdated { op_id }, Problem::OtherBuild),
@@ -232,13 +285,16 @@ mod tests {
         drop(theirs);
         assert_eq!(hello(&ours, LONG), Err(Problem::NoAnswer));
         let limit = Duration::from_millis(100);
-        let asked = against(|_| {}, |ours| setup(ours, limit));
+        let asked = against(
+            |_| {},
+            |ours| setup(ours, limit, &master(MASTER), &master(AGAIN)),
+        );
         assert_eq!(asked, Err(Problem::NoAnswer));
     }
 
     #[test]
     fn each_outcome_of_setup_has_its_result() {
-        let (none, open) = (VaultState::Uninitialized, VaultState::Unlocked);
+        let (none, open) = (VaultState::Uninitialized, VaultState::Locked);
         let damaged = VaultState::Degraded(Fault::new(5, 0).unwrap());
         for (outcome, state, result) in [
             (Ok(()), open, Ok(())),
@@ -246,6 +302,11 @@ mod tests {
                 Err(SetupError::VaultExists),
                 open,
                 Err(Problem::VaultExists),
+            ),
+            (
+                Err(SetupError::EntriesDiffer),
+                none,
+                Err(Problem::EntriesDiffer),
             ),
             (Err(SetupError::VaultLocked), damaged, Err(Problem::Damaged)),
             (Err(SetupError::StorageError), none, Err(Problem::Storage)),
@@ -256,11 +317,16 @@ mod tests {
             ),
         ] {
             let act = move |theirs: &mut UnixStream| {
-                let request = read_request(theirs, 2, &mut [0; LONGEST_PASSWORD]).unwrap();
-                assert!(matches!(request, Request::Setup));
+                let (request, again) = read_request(theirs, 2).unwrap();
+                let Request::Setup { again_length, .. } = request else {
+                    panic!("another request");
+                };
+                assert!(again[..again_length] == *AGAIN);
                 write_setup_reply(theirs, 2, state, outcome).unwrap();
             };
-            let asked = against(act, |ours| setup(ours, LONG));
+            let asked = against(act, |ours| {
+                setup(ours, LONG, &master(MASTER), &master(AGAIN))
+            });
             assert_eq!(asked, result, "{outcome:?}");
         }
     }
@@ -278,9 +344,8 @@ mod tests {
             username: "made-up person".into(),
         };
         let serve = move |theirs: &mut UnixStream| {
-            let mut password = [0; LONGEST_PASSWORD];
-            let request = read_request(theirs, 2, &mut password).unwrap();
-            let Request::CreateSecret(sent) = request else {
+            let (request, password) = read_request(theirs, 2).unwrap();
+            let Request::CreateSecret { login: sent, .. } = request else {
                 panic!("another request");
             };
             assert_eq!(sent.name, b"made-up site");
@@ -288,12 +353,14 @@ mod tests {
             assert!(password[..sent.password_length] == *PASSWORD);
             act(theirs);
         };
-        against(serve, |ours| save(ours, limit, &login, PASSWORD))
+        against(serve, |ours| {
+            save(ours, limit, &login, PASSWORD, &master(MASTER))
+        })
     }
 
     #[test]
     fn each_answer_to_a_login_has_its_result() {
-        let (none, open) = (VaultState::Uninitialized, VaultState::Unlocked);
+        let (none, open) = (VaultState::Uninitialized, VaultState::Locked);
         let damaged = VaultState::Degraded(Fault::new(5, 0).unwrap());
         let unknown = Err(Problem::SaveUnknown);
         for (answer, state, result) in [
@@ -302,6 +369,11 @@ mod tests {
                 Err(CreateError::LoginExists),
                 open,
                 Err(Problem::LoginExists),
+            ),
+            (
+                Err(CreateError::KeyNotOpened),
+                open,
+                Err(Problem::KeyNotOpened),
             ),
             (Err(CreateError::InvalidRequest), open, Err(Problem::Names)),
             (Err(CreateError::VaultLocked), none, Err(Problem::NoVault)),
@@ -330,7 +402,7 @@ mod tests {
         let closed = |theirs: &mut UnixStream| theirs.shutdown(Shutdown::Both).unwrap();
         assert_eq!(save_against(LONG, closed), unknown);
         let to_another = |theirs: &mut UnixStream| {
-            write_create_secret_reply(theirs, 3, VaultState::Unlocked, Ok([7; 16])).unwrap();
+            write_create_secret_reply(theirs, 3, VaultState::Locked, Ok([7; 16])).unwrap();
         };
         assert_eq!(save_against(LONG, to_another), unknown);
         for error in [
@@ -363,8 +435,8 @@ mod tests {
     ) -> Result<Vec<ListedLogin>, Problem> {
         let act = move |theirs: &mut UnixStream| {
             for (op_id, (after, state, answer)) in (2..).zip(replies) {
-                let request = read_request(theirs, op_id, &mut [0; LONGEST_PASSWORD]).unwrap();
-                let Request::List(asked) = request else {
+                let (request, _) = read_request(theirs, op_id).unwrap();
+                let Request::List { after: asked, .. } = request else {
                     panic!("another request");
                 };
                 assert_eq!(asked, after.map(|number| [number; 16]));
@@ -373,12 +445,12 @@ mod tests {
             }
             then(theirs);
         };
-        against(act, |ours| list(ours, LONG))
+        against(act, |ours| list(ours, LONG, &master(MASTER)))
     }
 
     #[test]
     fn a_list_comes_whole_from_all_its_parts() {
-        let open = VaultState::Unlocked;
+        let open = VaultState::Locked;
         let nothing = list_from(vec![(None, open, Ok(part(0..0, false)))], |_| {});
         assert_eq!(nothing, Ok(vec![]));
         let replies = vec![
@@ -397,13 +469,14 @@ mod tests {
 
     #[test]
     fn a_list_that_does_not_come_whole_is_a_problem() {
-        let (none, open) = (VaultState::Uninitialized, VaultState::Unlocked);
+        let (none, open) = (VaultState::Uninitialized, VaultState::Locked);
         let damaged = VaultState::Degraded(Fault::new(5, 0).unwrap());
         let locked = ListError::VaultLocked;
         let storage = ListError::StorageError;
         for (error, state, problem) in [
             (locked, none, Problem::NoVault),
             (locked, damaged, Problem::Damaged),
+            (ListError::KeyNotOpened, open, Problem::KeyNotOpened),
             (storage, none, Problem::NoList),
             (storage, open, Problem::NoList),
             (storage, damaged, Problem::NoList),
@@ -421,9 +494,8 @@ mod tests {
         // The second part starts with the last login of the first one. Who takes it gets a good end after it.
         let again = move |theirs: &mut UnixStream| {
             let (part, last) = (part(2..4, true), part(4..5, false));
-            let mut password = [0; LONGEST_PASSWORD];
             for (op_id, part) in [(3, part), (4, last)] {
-                if read_request(theirs, op_id, &mut password).is_ok() {
+                if read_request(theirs, op_id).is_ok() {
                     write_list_reply(theirs, op_id, open, Ok(&part)).unwrap();
                 }
             }
@@ -435,18 +507,17 @@ mod tests {
     #[test]
     fn a_list_without_an_end_is_a_problem() {
         let endless = |theirs: &mut UnixStream| {
-            let mut password = [0; LONGEST_PASSWORD];
             for op_id in 2_u64.. {
-                let Ok(Request::List(_)) = read_request(theirs, op_id, &mut password) else {
+                let Ok((Request::List { .. }, _)) = read_request(theirs, op_id) else {
                     return;
                 };
                 let mut part = part(0..1, true);
                 part.logins[0].id[..8].copy_from_slice(&op_id.to_be_bytes());
-                write_list_reply(theirs, op_id, VaultState::Unlocked, Ok(&part)).unwrap();
+                write_list_reply(theirs, op_id, VaultState::Locked, Ok(&part)).unwrap();
             }
         };
         assert_eq!(
-            against(endless, |ours| list(ours, LONG)),
+            against(endless, |ours| list(ours, LONG, &master(MASTER))),
             Err(Problem::NoList)
         );
     }

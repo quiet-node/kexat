@@ -31,6 +31,62 @@ type Move<'a> = &'a dyn Fn(&Path, &Path);
 /// A way to end a setup after the step with this number. Says whether it has ended there.
 type Way = fn(&Place, usize) -> bool;
 
+/// The password of every vault in the tests. It is made up.
+const PASSWORD: &[u8] = b"made-up master password";
+/// The master key of every vault that [`made_vault`] makes. It is made up.
+const MASTER_KEY: &[u8] = b"made-up master key for the tests";
+
+/// A password in a buffer that is longer than it, as `kexatd` has it.
+fn typed(password: &[u8]) -> SecretBuf {
+    let mut buffer = SecretBuf::new(128).unwrap();
+    buffer.expose_mut()[..password.len()].copy_from_slice(password);
+    buffer
+}
+
+/// The function of the module, with [`PASSWORD`].
+fn create(folder: &Path) -> Result<(), StoreError> {
+    super::create(folder, typed(PASSWORD), PASSWORD.len())
+}
+
+/// The function of the module, with [`PASSWORD`].
+fn open(folder: &Path) -> Result<OpenVault, StoreError> {
+    super::open(folder, typed(PASSWORD), PASSWORD.len())
+}
+
+/// The vault id in the key file of a vault that [`made_vault`] has made, and its known master key.
+fn read_key_file(path: &Path) -> Result<(VaultId, SecretBuf), StoreError> {
+    let vault_id = super::read_key_file(path, &mut [0; KEY_FILE_READ])?.vault_id;
+    let mut master_key = SecretBuf::new(KEY_LENGTH).unwrap();
+    master_key.expose_mut().copy_from_slice(MASTER_KEY);
+    Ok((vault_id, master_key))
+}
+
+/// Opens a vault that [`made_vault`] has made as [`open`] does, but without Argon2id, which would take
+/// most of the time of the tests.
+pub(crate) fn open_known(folder: &Path) -> Result<OpenVault, StoreError> {
+    let (_, folder) = find(folder)?;
+    let (vault_id, master_key) = read_key_file(&folder.join(KEY_FILE))?;
+    open_database(&folder, vault_id, master_key)
+}
+
+/// Makes a vault with [`PASSWORD`] and [`MASTER_KEY`]. Its two files can name different vaults.
+fn made_vault(folder: &Path, in_key_file: VaultId, in_database: VaultId) -> Store {
+    database::start().unwrap();
+    let mut master_key = SecretBuf::new(KEY_LENGTH).unwrap();
+    master_key.expose_mut().copy_from_slice(MASTER_KEY);
+    new_folder(folder).unwrap();
+    let password = typed(PASSWORD);
+    let key_file = seal_key_file(in_key_file, &master_key, &password, PASSWORD.len()).unwrap();
+    write_new(&folder.join(KEY_FILE), &key_file).unwrap();
+    let key = derive_key(&master_key, in_key_file).unwrap();
+    let row = VaultRow {
+        vault_id: in_database,
+        key_epoch: KeyEpoch::FIRST,
+    };
+    let database = Database::create(&folder.join(DATABASE), &key).unwrap();
+    Store::create(database, row).unwrap()
+}
+
 /// A folder of one test, which goes when the test ends. The vault of the test is `vault` in it.
 pub(crate) struct Place(pub(crate) PathBuf);
 
@@ -46,7 +102,9 @@ impl Place {
 
     pub(crate) fn with_vault(test: &str) -> Self {
         let place = Self::new(test);
-        create(&place.vault()).unwrap();
+        let vault_id = VaultId::from_bytes(random_id().unwrap()).unwrap();
+        let store = made_vault(&place.vault(), vault_id, vault_id);
+        store.close().unwrap();
         place
     }
 
@@ -76,11 +134,23 @@ impl Place {
             .map(|folder| folder.is_dir().then(|| content(&folder)))
     }
 
-    /// An open is refused with this error and changes nothing.
+    /// An open is refused with this error, and a look too if it can see the cause. Neither changes
+    /// anything.
     #[track_caller]
     pub(crate) fn refuses(&self, error: StoreError, case: &str) {
+        use StoreError::{Damaged, DataMissing, KeyNotOpened};
+
         let before = self.look();
-        assert_eq!(self.refusal(), Some(error), "{case}");
+        let only_by_open = matches!(error, KeyNotOpened | Damaged | DataMissing(12))
+            && !self.vault().join(JOURNAL).exists();
+        let seen = (!only_by_open).then_some(error);
+        assert_eq!(look(&self.vault()).err(), seen, "{case}");
+        if error == KeyNotOpened {
+            assert_eq!(self.refusal(), Some(error), "{case}");
+        } else {
+            let refusal = open_known(&self.vault()).err();
+            assert_eq!(refusal, Some(error), "{case}");
+        }
         assert!(self.look() == before, "{case}");
     }
 
@@ -130,10 +200,15 @@ fn a_setup_with_another_provider_leaves_the_folder_empty() {
         "folder::tests::a_setup_with_another_provider_leaves_the_folder_empty",
         || {
             let place = Place::new("provider");
-            let refused = create_as(&place.vault(), &OTHER_PROVIDER);
+            let refused = super::create_as(
+                &place.vault(),
+                typed(PASSWORD),
+                PASSWORD.len(),
+                &OTHER_PROVIDER,
+            );
             assert_eq!(refused, Err(StoreError::Guard));
             assert_eq!(fs::read_dir(&place.0).unwrap().count(), 0);
-            assert_eq!(create_as(&place.vault(), &database::BUILD), Ok(()));
+            assert_eq!(create(&place.vault()), Ok(()));
         },
     );
 }
@@ -166,28 +241,60 @@ pub(crate) fn holds(bytes: &[u8], part: &[u8]) -> bool {
 }
 
 #[test]
-fn a_new_vault_opens_with_the_id_and_the_key_of_its_key_file() {
+fn a_new_vault_opens_and_shares_nothing_with_another_one_of_the_same_password() {
     let [first, second] = ["first", "second"].map(|test| {
-        let place = Place::with_vault(test);
-        let key_file = fs::read(place.vault().join(KEY_FILE)).unwrap();
+        let place = Place::new(test);
+        create(&place.vault()).unwrap();
+        let read = |name| fs::read(place.vault().join(name)).unwrap();
+        let (key_file, database) = (read(KEY_FILE), read(DATABASE));
+        let mut master_key = Vec::new();
         for _ in 0..2 {
             let opened = open(&place.vault()).unwrap();
             let vault = opened.store.vault().unwrap();
             assert_eq!(vault.vault_id.as_bytes()[..], key_file[9..25]);
             assert_eq!(vault.key_epoch, KeyEpoch::FIRST);
-            assert!(opened.master_key.expose() == &key_file[25..]);
+            master_key = opened.master_key.expose().to_vec();
+            assert!(!holds(&key_file, &master_key) && !holds(&key_file, PASSWORD));
             opened.store.close().unwrap();
         }
-        key_file
+        [key_file, database, master_key]
     });
-    // Each vault has an id and a key of its own.
-    assert!(first[9..25] != second[9..25]);
-    assert!(first[25..] != second[25..]);
+    // The vault id, the salt, the nonce, and the encrypted master key with its tag.
+    for part in [9_usize..25, 25..41, 41..65, 65..97, 97..113] {
+        assert!(first[0][part.clone()] != second[0][part]);
+    }
+    assert!(first[1] != second[1] && first[2] != second[2]);
+}
+
+/// Nobody can tell a wrong password from a damaged key file, and nothing counts the tries (ADR 0008,
+/// amendment of 2027-01-01, point 7).
+#[test]
+fn a_wrong_password_changes_nothing_and_the_right_one_opens_afterwards() {
+    let place = Place::new("wrong");
+    create(&place.vault()).unwrap();
+    let before = place.look();
+    // One more character, another case, and one character less of the buffer.
+    for (wrong, length) in [
+        (&b"made-up master password "[..], 24),
+        (b"made-up Master password", 23),
+        (PASSWORD, 22),
+    ] {
+        let refused = super::open(&place.vault(), typed(wrong), length).err();
+        assert_eq!(refused, Some(StoreError::KeyNotOpened));
+        assert!(place.look() == before);
+    }
+    // No password: too short, and longer than the buffer.
+    for length in [14, 129] {
+        let refused = super::open(&place.vault(), typed(PASSWORD), length).err();
+        assert_eq!(refused, Some(StoreError::Storage));
+    }
+    assert_eq!(place.refusal(), None);
 }
 
 #[test]
 fn a_vault_is_a_private_folder_with_two_private_files() {
-    let place = Place::with_vault("private");
+    let place = Place::new("private");
+    create(&place.vault()).unwrap();
     assert!(content(&place.0).keys().eq(["vault"]));
     let names: Vec<_> = content(&place.vault()).into_keys().collect();
     assert_eq!(names, [DATABASE, KEY_FILE]);
@@ -363,8 +470,8 @@ fn a_create_makes_nothing_in_a_folder_that_it_cannot_read() {
 /// The key in memory is right, so only the open from the disk can notice it.
 #[test]
 fn a_key_file_that_changed_on_the_disk_ends_the_create() {
-    // A byte of the vault id and one of the master key.
-    for position in [9, 56] {
+    // The version and a byte of the encrypted master key.
+    for position in [8, 70] {
         let place = Place::new(&format!("changed-{position}"));
         let key_file = place.setup().join(KEY_FILE);
         let database = place.setup().join(DATABASE);
@@ -376,8 +483,8 @@ fn a_key_file_that_changed_on_the_disk_ends_the_create() {
                 is_changed = true;
             }
         });
-        // The derived key then differs too, and the database does not open.
-        assert_eq!(created.unwrap(), Err(StoreError::Damaged), "{position}");
+        // Nobody has typed a wrong password here (ADR 0008, amendment of 2027-01-01, point 5).
+        assert_eq!(created.unwrap(), Err(StoreError::Storage), "{position}");
         assert_eq!(place.refusal(), Some(StoreError::NotFound));
         create(&place.vault()).unwrap();
         assert_eq!(place.refusal(), None);
@@ -395,6 +502,7 @@ fn a_path_that_names_no_vault_is_refused() {
     for path in paths {
         assert_eq!(create(&path), Err(StoreError::Storage), "{path:?}");
         assert_eq!(open(&path).err(), Some(StoreError::Storage), "{path:?}");
+        assert_eq!(look(&path), Err(StoreError::Storage), "{path:?}");
     }
     assert!(content(&place.0).is_empty());
     assert!(!relative.exists() && !relative.with_extension("new").exists());
@@ -406,12 +514,14 @@ fn a_link_above_the_vault_is_followed() {
     let place = Place::new("linked");
     let [real, link] = ["real", "link"].map(|name| place.path(name));
     assert_eq!(open(&link.join("vault")).err(), Some(StoreError::NotFound));
+    assert_eq!(look(&link.join("vault")), Err(StoreError::NotFound));
     assert_eq!(create(&link.join("vault")), Err(StoreError::Storage));
     fs::create_dir_all(real.join("home")).unwrap();
     symlink(&real, &link).unwrap();
     for parent in ["", "home"] {
         create(&link.join(parent).join("vault")).unwrap();
         for above in [&link, &real] {
+            assert_eq!(look(&above.join(parent).join("vault")), Ok(()));
             let opened = open(&above.join(parent).join("vault")).unwrap();
             opened.store.close().unwrap();
         }
@@ -432,6 +542,7 @@ fn a_linked_vault_folder_is_refused_with_a_slash_at_its_end_too() {
         let link = Path::new(&link);
         let refused = open(link).err();
         assert_eq!(refused, Some(StoreError::NotPrivate), "{end:?}");
+        assert_eq!(look(link), Err(StoreError::NotPrivate), "{end:?}");
         assert_eq!(create(link), Err(StoreError::Exists), "{end:?}");
     }
     assert!(content(&real) == before);
@@ -452,7 +563,7 @@ fn only_a_missing_folder_means_no_vault() {
 /// A key file is refused by the number of its check.
 #[test]
 fn a_missing_or_damaged_file_is_refused() {
-    use StoreError::{Damaged, DataMissing};
+    use StoreError::{Damaged, DataMissing, KeyNotOpened};
 
     let place = Place::with_vault("damaged");
     let other = Place::with_vault("damaged-other");
@@ -461,6 +572,8 @@ fn a_missing_or_damaged_file_is_refused() {
     let [other_key_file, other_database] = read(&other).map(Result::unwrap);
     let longer = [&key_file[..], &[0]].concat();
     let without_id = [&key_file[..9], &[0; 16], &key_file[25..]].concat();
+    // Version 1 had the master key in the clear, here a made-up one. No code reads it any more.
+    let version_1 = [b"KEXATKEY", &[1][..], &[0x11; 16], &[0x22; 32]].concat();
     // `None` stands for no file.
     let mut cases = vec![
         (KEY_FILE, None, DataMissing(0)),
@@ -468,12 +581,17 @@ fn a_missing_or_damaged_file_is_refused() {
         (KEY_FILE, Some(key_file[..8].to_vec()), DataMissing(7)),
         (KEY_FILE, Some(flipped(&key_file, 0)), DataMissing(8)),
         (KEY_FILE, Some(flipped(&key_file, 8)), DataMissing(9)),
-        (KEY_FILE, Some(key_file[..56].to_vec()), DataMissing(10)),
+        (KEY_FILE, Some(version_1), DataMissing(9)),
+        (KEY_FILE, Some(key_file[..112].to_vec()), DataMissing(10)),
         (KEY_FILE, Some(longer), DataMissing(10)),
         (KEY_FILE, Some(without_id), DataMissing(11)),
-        // Another vault id, another key, and both.
-        (KEY_FILE, Some(flipped(&key_file, 9)), Damaged),
-        (KEY_FILE, Some(flipped(&key_file, 56)), Damaged),
+        // The vault id, the salt, the nonce, the encrypted master key and the tag. Then the whole file of
+        // another vault with the same password.
+        (KEY_FILE, Some(flipped(&key_file, 9)), KeyNotOpened),
+        (KEY_FILE, Some(flipped(&key_file, 25)), KeyNotOpened),
+        (KEY_FILE, Some(flipped(&key_file, 41)), KeyNotOpened),
+        (KEY_FILE, Some(flipped(&key_file, 65)), KeyNotOpened),
+        (KEY_FILE, Some(flipped(&key_file, 97)), KeyNotOpened),
         (KEY_FILE, Some(other_key_file), Damaged),
         (DATABASE, None, DataMissing(0)),
         (DATABASE, Some(other_database), Damaged),
@@ -691,25 +809,13 @@ fn a_database_that_names_another_vault_is_refused_and_keeps_its_log() {
     let folder = place.vault();
     let [in_key_file, in_database] =
         [[0x11; 16], [0x22; 16]].map(|id| VaultId::from_bytes(id).unwrap());
-    let mut master_key = SecretBuf::new(KEY_LENGTH).unwrap();
-    master_key
-        .expose_mut()
-        .copy_from_slice(b"made-up master key for the tests");
-    new_folder(&folder).unwrap();
-    let key_file = encode_key_file(in_key_file, &master_key).unwrap();
-    write_new(&folder.join(KEY_FILE), key_file.expose()).unwrap();
-    let key = derive_key(&master_key, in_key_file).unwrap();
-    let row = VaultRow {
-        vault_id: in_database,
-        key_epoch: KeyEpoch::FIRST,
-    };
-    let database = Database::create(&folder.join(DATABASE), &key).unwrap();
-    let store = Store::create(database, row).unwrap();
+    let store = made_vault(&folder, in_key_file, in_database);
     save_in_log(&store, 2);
     drop(store);
 
     assert!(!fs::read(folder.join(LOG)).unwrap().is_empty());
     place.refuses(StoreError::DataMissing(12), "another id");
+    assert_eq!(place.refusal(), Some(StoreError::DataMissing(12)));
     assert!(!fs::read(folder.join(LOG)).unwrap().is_empty());
 }
 
@@ -849,16 +955,17 @@ fn the_database_and_its_log_show_neither_the_table_nor_the_id_nor_a_key() {
                 (&b"vault"[..], "the name of the table"),
                 (&vault_id.as_bytes()[..], "the vault id"),
                 (master_key.expose(), "the master key"),
+                (PASSWORD, "the password"),
                 (database_key.expose(), "the key of the database"),
             ] {
                 assert!(!holds(&bytes, part), "{what} is in {name:?}");
             }
         }
     }
-    // The search finds what is there.
+    // The search finds what is there, and the key file holds no secret in the clear.
     let bytes = fs::read(&key_file).unwrap();
-    assert!(holds(&bytes, vault_id.as_bytes()) && holds(&bytes, master_key.expose()));
-    assert!(!holds(&bytes, database_key.expose()));
+    assert!(holds(&bytes, vault_id.as_bytes()) && !holds(&bytes, master_key.expose()));
+    assert!(!holds(&bytes, database_key.expose()) && !holds(&bytes, PASSWORD));
 }
 
 thread_local! {
@@ -958,11 +1065,16 @@ fn an_end_after_any_step_leaves_no_vault_or_a_whole_one() {
             if is_last {
                 break;
             }
-            // Without a vault the next setup works at once.
+            // Without a vault the next setup works at once. Argon2id takes long, so only the one that
+            // finds every file runs whole, and the others show that nothing is in its way.
             if !place.vault().exists() {
-                create(&place.vault()).unwrap();
+                if last == 11 {
+                    create(&place.vault()).unwrap();
+                    assert_eq!(place.refusal(), None, "{way} {last}");
+                } else {
+                    assert_eq!(remove_leftover(&place.setup()), Ok(()), "{way} {last}");
+                }
                 assert!(!place.setup().exists(), "{way} {last}");
-                assert_eq!(place.refusal(), None, "{way} {last}");
             }
         }
         // Eleven steps come before the rename and one after it. The last round is a whole `create`.

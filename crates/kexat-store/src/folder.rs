@@ -367,12 +367,15 @@ fn seal_key_file(
     let header = encode_header(vault_id, &salt, &nonce).map_err(|_| StoreError::Storage)?;
     let mut sealed = SecretBuf::new(SEALED_MASTER_KEY_LENGTH).map_err(|_| StoreError::Storage)?;
     let buffer: &mut [u8; SEALED_MASTER_KEY_LENGTH] = array(&mut sealed)?;
-    let plaintext = buffer.first_chunk_mut().ok_or(StoreError::Storage)?;
-    *plaintext = *borrowed(master_key)?.expose();
+    let plaintext = buffer.first_chunk_mut::<KEY_LENGTH>();
+    plaintext
+        .ok_or(StoreError::Storage)?
+        .copy_from_slice(borrowed(master_key)?.expose());
     let mut key_memory = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
     let key = wrapping_key(vault_id, &salt, password, length, &mut key_memory)?;
     seal_master_key(&key, &nonce, &KeyFileHeader(&header), buffer)
         .map_err(|_| StoreError::Storage)?;
+    drop(key_memory);
     Ok([&header[..], sealed.expose()].concat())
 }
 
@@ -397,6 +400,7 @@ fn open_key_file(
     let (nonce, header) = (key_file.nonce, KeyFileHeader(key_file.header));
     let opened = open_master_key(&key, nonce, &header, array(&mut buffer)?)
         .map_err(|_| StoreError::KeyNotOpened)?;
+    drop(key_memory);
     master_key.expose_mut().copy_from_slice(opened.expose());
     Ok(master_key)
 }
@@ -415,8 +419,8 @@ fn wrapping_key<'a>(
     memory: &'a mut SecretBuf,
 ) -> Result<WrappingKey<'a>, StoreError> {
     let mut password_memory = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
-    let buffer: &SecretBuf = password.borrow();
-    let typed = buffer.expose().get(..length).ok_or(StoreError::Storage)?;
+    let typed = Borrow::<SecretBuf>::borrow(&password).expose();
+    let typed = typed.get(..length).ok_or(StoreError::Storage)?;
     let typed = MasterPassword::new(typed).map_err(|_| StoreError::Storage)?;
     let password_key = derive_password_key(&typed, salt, array(&mut password_memory)?);
     drop(password);

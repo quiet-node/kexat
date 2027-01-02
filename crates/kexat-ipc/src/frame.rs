@@ -7,7 +7,7 @@ use kexat_wire::{EncodeError, Writer};
 
 /// The one protocol version of 0.0.1.
 const PROTO: u16 = 1;
-/// The most bytes of a frame in front of its secret, or of a whole frame that has none. The longest is a
+/// The most bytes of a frame in front of its secrets, or of a whole frame that has none. The longest is a
 /// part of the list with 100 logins: the header, 70 bytes for the code and the eight fields of every
 /// reply, for each login an id, a name and a username of 256 bytes each with their heads, and the field
 /// that says whether the list goes on.
@@ -178,15 +178,16 @@ impl<'r, R: Read> Fields<'r, R> {
         Ok(value)
     }
 
-    /// Reads the next field, a secret of 1 to `N` bytes, straight into the start of `buffer` and returns
-    /// its length. It fails as [`Fields::head`] does. After an error of the stream a part of the secret
-    /// can be in `buffer`.
-    pub(crate) fn secret<const N: usize>(
+    /// Reads the next field, a secret whose length is one of `lengths`, straight into the start of `buffer`
+    /// and returns its length. It fails as [`Fields::head`] does. After an error of the stream a part of the
+    /// secret can be in `buffer`.
+    pub(crate) fn secret(
         &mut self,
         tag: u16,
-        buffer: &mut [u8; N],
+        lengths: RangeInclusive<usize>,
+        buffer: &mut [u8],
     ) -> Result<usize, FrameError> {
-        let length = self.head(tag, 1..=N)?;
+        let length = self.head(tag, lengths)?;
         let value = buffer.get_mut(..length);
         fill(self.reader, value.ok_or(self.invalid(Rule::FieldLength))?)?;
         Ok(length)
@@ -224,48 +225,41 @@ pub(crate) fn write_frame<'a>(
     op_id: u64,
     fields: impl Iterator<Item = (u16, &'a [u8])> + Clone,
 ) -> io::Result<()> {
-    write_start(writer, kind, op_id, fields, None)
+    write_frame_with_secrets(writer, kind, op_id, fields, &[])
 }
 
-/// Writes one frame like [`write_frame`], with the field `tag` behind `fields`. Its value is a secret: it
-/// goes to `writer` in a second call, straight from the memory of the caller, and is copied nowhere here.
-pub(crate) fn write_frame_with_secret<'a>(
+/// Writes one frame like [`write_frame`], with the fields `secrets` behind `fields`. The value of each goes
+/// to `writer` in a call of its own, straight from the memory of the caller, and is copied nowhere here.
+pub(crate) fn write_frame_with_secrets<'a>(
     writer: &mut impl Write,
     kind: u16,
     op_id: u64,
     fields: impl Iterator<Item = (u16, &'a [u8])> + Clone,
-    tag: u16,
-    secret: &[u8],
-) -> io::Result<()> {
-    write_start(writer, kind, op_id, fields, Some((tag, secret.len())))?;
-    writer.write_all(secret)
-}
-
-/// Writes a frame up to the value of its secret, or all of it if it has none. `secret` is the tag and the
-/// length of that field. The errors are those of [`write_frame`].
-fn write_start<'a>(
-    writer: &mut impl Write,
-    kind: u16,
-    op_id: u64,
-    fields: impl Iterator<Item = (u16, &'a [u8])> + Clone,
-    secret: Option<(u16, usize)>,
+    secrets: &[(u16, &[u8])],
 ) -> io::Result<()> {
     let mut buffer = vec![0; LONGEST_START];
-    let start = encode(&mut buffer, kind, op_id, fields, secret);
-    writer.write_all(start.map_err(|_| io::ErrorKind::InvalidInput)?)
+    let start = encode(&mut buffer, kind, op_id, fields, secrets);
+    writer.write_all(start.map_err(|_| io::ErrorKind::InvalidInput)?)?;
+    for (tag, secret) in secrets {
+        let length = u32::try_from(secret.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
+        writer.write_all(&[&tag.to_be_bytes()[..], &length.to_be_bytes()].concat())?;
+        writer.write_all(secret)?;
+    }
+    Ok(())
 }
 
-/// Puts what [`write_start`] writes into `buffer`, or fails as [`Writer`] does if it does not fit.
+/// Puts a frame up to the first of `secrets` into `buffer`, or fails as [`Writer`] does if it does not fit.
+/// The header counts the secrets too, so a frame that is too long with them fails here.
 fn encode<'a, 'b>(
     buffer: &'b mut [u8],
     kind: u16,
     op_id: u64,
     fields: impl Iterator<Item = (u16, &'a [u8])> + Clone,
-    secret: Option<(u16, usize)>,
+    secrets: &[(u16, &[u8])],
 ) -> Result<&'b [u8], EncodeError> {
     let number = |length| u32::try_from(length).map_err(|_| EncodeError::LengthOutOfBounds);
     let lengths = fields.clone().map(|(_, value)| value.len());
-    let lengths = lengths.chain(secret.map(|(_, length)| length));
+    let lengths = lengths.chain(secrets.iter().map(|(_, secret)| secret.len()));
     let length = lengths.fold(0, |sum: usize, length| {
         sum.saturating_add(length).saturating_add(FIELD_HEAD.into())
     });
@@ -277,10 +271,6 @@ fn encode<'a, 'b>(
     for (tag, value) in fields {
         frame.array(&tag.to_be_bytes())?;
         frame.bytes(value, 0..=u32::MAX)?;
-    }
-    if let Some((tag, length)) = secret {
-        frame.array(&tag.to_be_bytes())?;
-        frame.array(&number(length)?.to_be_bytes())?;
     }
     frame.finish()
 }

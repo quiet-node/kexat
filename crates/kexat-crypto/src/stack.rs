@@ -2,12 +2,11 @@
 
 use zeroize::zeroize_stack;
 
-/// How many bytes of the stack are wiped. ADR 0045 (amendment of 2026-12-31) measured 1,920 bytes for
-/// the deepest computation, in an earlier state of this library (commit `937c414f`) and not in this
-/// one; 1,024 of them are assumed for a function of the system. Argon2id is not in that number: its
-/// depth has to be measured before its code merges (ADR 0045, "Argon2id for the master password"). The
-/// finished program is measured again (#557). A thread that calls this crate needs a stack that is
-/// larger than this.
+/// How many bytes of the stack are wiped. The deepest computation is Argon2id with 7,888 bytes, measured
+/// on 2027-01-02 in a release build for macOS 26, as ADR 0045 (amendment of 2027-01-01) asks. The other
+/// computations need at most 1,920. In each number, 1,024 bytes are assumed for a function of the
+/// system. The finished program is measured again (#557). A thread that calls this crate needs a stack
+/// that is larger than this.
 const WIPED_BYTES: usize = 16 * 1024;
 
 /// Runs a computation on secrets, then wipes the stack that it used, where the packages leave copies
