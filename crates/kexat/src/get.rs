@@ -27,16 +27,16 @@ const NO_USERNAME: &str = "\"\"";
 /// The characters of a byte in the hexadecimal form, with the space behind it.
 const BYTE_ROOM: usize = 3;
 
-/// The words after `kexat get`, as they were typed.
+/// The words after `kexat get`, `kexat change` or `kexat delete`, as they were typed.
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) struct Words {
     name: OsString,
-    /// Empty for the login without a username, `None` for any username.
+    /// Empty for the login without a username, `None` if it was not typed.
     username: Option<OsString>,
 }
 
 impl Words {
-    /// Reads the words after `kexat get`: the name, and behind it the username or nothing. There are no
+    /// Reads the words after the command: the name, and behind it the username or nothing. There are no
     /// options, because a name can look like one.
     ///
     /// # Errors
@@ -54,7 +54,7 @@ impl Words {
     /// # Errors
     ///
     /// [`Problem::NoLogin`] if no login can have one of them.
-    fn texts(&self) -> Result<(&str, Option<&str>), Problem> {
+    pub(crate) fn texts(&self) -> Result<(&str, Option<&str>), Problem> {
         let name = text(&self.name).filter(|name| !name.is_empty());
         let username = self
             .username
@@ -136,14 +136,26 @@ fn show(
             write_login(&username, password, bytes, output).map_err(|_| Problem::NotShown)
         }
         Revealed::Several(usernames) if usernames.is_empty() => Err(Problem::TooManyLogins),
-        Revealed::Several(mut usernames) => {
-            usernames.sort_by_cached_key(|username| sort_key(username));
-            let lines: String = usernames.iter().map(|username| line(username)).collect();
-            let written = output.write_all(lines.as_bytes());
-            written.map_err(|_| Problem::NotShown)?;
+        Revealed::Several(usernames) => {
+            write_usernames(usernames, output)?;
             Err(Problem::SeveralLogins)
         }
     }
+}
+
+/// Writes a line for each of these usernames, in the order of the list.
+///
+/// # Errors
+///
+/// [`Problem::NotShown`] if `output` does not take everything.
+pub(crate) fn write_usernames(
+    mut usernames: Vec<String>,
+    output: &mut impl Write,
+) -> Result<(), Problem> {
+    usernames.sort_by_cached_key(|username| sort_key(username));
+    let lines: String = usernames.iter().map(|username| line(username)).collect();
+    let written = output.write_all(lines.as_bytes());
+    written.map_err(|_| Problem::NotShown)
 }
 
 /// The line for one of several usernames.

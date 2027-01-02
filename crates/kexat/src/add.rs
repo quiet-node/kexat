@@ -1,7 +1,7 @@
 //! `kexat add`: a login that a person types in the terminal, or one from the words of the command with its
 //! password on standard input.
 
-use std::ffi::OsString;
+use std::ffi::{CStr, OsString};
 use std::fs::File;
 use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::AsFd;
@@ -155,19 +155,32 @@ fn add_from_terminal(
         username: username.map_or_else(|| ask("Username (may be empty): "), Ok)?,
     };
     login.check()?;
-    let (password, length) = ask_hidden(c"Password (not shown): ", unread)?;
+    let (password, length) = ask_password(c"Password (not shown): ", unread)?;
+    ask_and_save(stream, &login, filled(&password, length)?)
+}
+
+/// Asks twice for the password of a login, the first time with this question, and returns its buffer with its
+/// length. `unread` gives the problem of a question without an answer.
+///
+/// # Errors
+///
+/// Those of `unread`, [`Problem::EmptyPassword`] and [`Problem::PasswordsDiffer`].
+pub(crate) fn ask_password(
+    question: &CStr,
+    unread: fn(HiddenError) -> Problem,
+) -> Result<(SecretBuf, usize), Problem> {
+    let (password, length) = ask_hidden(question, unread)?;
     if length == 0 {
         return Err(Problem::EmptyPassword);
     }
-    // It also finds a password of which a closed terminal handed over only a part.
+    // It also finds a password of which a closed terminal handed over only a part. Only the comparison needs
+    // it, and the next question can wait long, so it is wiped here (AGENTS.md section 7.2).
     let (again, again_length) = ask_hidden(c"The same password again: ", unread)?;
-    let password = filled(&password, length)?;
-    if !same_password(password, filled(&again, again_length)?) {
-        return Err(Problem::PasswordsDiffer);
+    if same_password(filled(&password, length)?, filled(&again, again_length)?) {
+        Ok((password, length))
+    } else {
+        Err(Problem::PasswordsDiffer)
     }
-    // Only the comparison needed it, and the next question can wait long (AGENTS.md section 7.2).
-    drop(again);
-    ask_and_save(stream, &login, password)
 }
 
 /// Asks for the master password and sends the login with it.
@@ -260,7 +273,7 @@ fn ask_text(prompt: &str, mut input: impl Read, mut output: impl Write) -> Resul
 }
 
 /// The problem of a question for the password of the login that has no answer.
-const fn unread(error: HiddenError) -> Problem {
+pub(crate) const fn unread(error: HiddenError) -> Problem {
     match error {
         HiddenError::NoTerminal => Problem::NoTerminal,
         HiddenError::TooLong => Problem::LongTyped,

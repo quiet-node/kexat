@@ -1,11 +1,12 @@
 #![forbid(unsafe_code)]
-//! `kexat` of version 0.0.1 and its four commands, `kexat setup`, `kexat add`, `kexat list` and `kexat get`
-//! (ADR 0059, amendment of 2026-12-31). It never opens the vault: it starts `kexatd` and asks it over the
+//! `kexat` of version 0.0.1 and its six commands, `kexat setup`, `kexat add`, `kexat list`, `kexat get`,
+//! `kexat change` and `kexat delete` (ADR 0059, amendment of 2026-12-31). It never opens the vault: it starts `kexatd` and asks it over the
 //! socket in the folder of Kexat.
 
 mod add;
 mod client;
 mod daemon;
+mod edit;
 mod get;
 mod hidden;
 mod list;
@@ -46,6 +47,10 @@ enum Command {
     List,
     /// Show one login with its password.
     Get(get::Words),
+    /// Replace the password of one login.
+    Change(get::Words),
+    /// Delete one login.
+    Delete(get::Words),
 }
 
 /// Runs the command, and turns its result into a sentence and an exit code.
@@ -71,6 +76,8 @@ fn run(words: impl Iterator<Item = OsString>) -> Result<(), Problem> {
         Command::Add(what) => add::add(what).map(|()| SAVED),
         Command::List => return list::list(),
         Command::Get(words) => return get::get(&words),
+        Command::Change(words) => return edit::change(&words),
+        Command::Delete(words) => return edit::delete(&words),
     }?;
     // What was asked for is done also when nobody can read this, so the exit code stays 0.
     let _ = writeln!(io::stdout(), "{done}");
@@ -88,6 +95,8 @@ fn command(mut words: impl Iterator<Item = OsString>) -> Result<Command, Problem
         Some("list") if words.next().is_none() => Ok(Command::List),
         Some("add") => add::options(words).map(Command::Add),
         Some("get") => get::Words::read(words).map(Command::Get),
+        Some("change") => get::Words::read(words).map(Command::Change),
+        Some("delete") => get::Words::read(words).map(Command::Delete),
         _ => Err(Problem::Usage),
     }
 }
@@ -207,12 +216,24 @@ mod tests {
     }
 
     #[test]
-    fn only_the_four_words_are_commands() {
+    fn only_the_six_words_are_commands() {
         assert_eq!(read(&["setup"]), Ok(Command::Setup));
         assert!(matches!(read(&["add"]), Ok(Command::Add(_))));
         assert_eq!(read(&["list"]), Ok(Command::List));
         assert!(matches!(read(&["get", "made up"]), Ok(Command::Get(_))));
-        let others: [&[&str]; 15] = [
+        assert!(matches!(
+            read(&["change", "made up", ""]),
+            Ok(Command::Change(_))
+        ));
+        assert!(matches!(
+            read(&["delete", "made up"]),
+            Ok(Command::Delete(_))
+        ));
+        let others: [&[&str]; 19] = [
+            &["change"],
+            &["change", "made up", "me", "me"],
+            &["delete"],
+            &["delete", "made up", "me", "--force"],
             &["get"],
             &["get", "made up", "me", "me"],
             &[],

@@ -989,10 +989,10 @@ fn a_write_that_the_system_refuses_loses_no_confirmed_login() {
     assert_eq!(length(log(&place)), 0);
 }
 
-/// One `kill -9` of a child, at the time of this many saves after one that it confirmed. Every login
-/// that was confirmed is there, and at most the one after it, whole.
-fn kill_while_saving(place: &Place, saves: f64) {
-    let mut child = saving_child("login::tests::child_saves_until_it_is_killed", place)
+/// One `kill -9` of a child that does this test, at the time of this many saves after one that it confirmed.
+/// Gives back the vault, which is whole, and the last number that the child confirmed.
+fn kill_while_saving(test: &str, place: &Place, saves: f64) -> (OpenVault, usize) {
+    let mut child = saving_child(test, place)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -1020,15 +1020,7 @@ fn kill_while_saving(place: &Place, saves: f64) {
         .database
         .read(|db| db.query_one("PRAGMA integrity_check", (), |row| row.get::<_, String>(0)));
     assert_eq!(check, Ok("ok".to_owned()));
-    let found = saved(&vault);
-    // The numbers start at 0.
-    let certain = last.saturating_add(1);
-    assert!(
-        (certain..=certain.saturating_add(1)).contains(&found.len()),
-        "{} saved, {certain} confirmed, killed after {saves} saves",
-        found.len()
-    );
-    assert!(found == numbered(found.len()));
+    (vault, last)
 }
 
 /// 15 kills for each vault, spread over the time of one save and a little past its end: 1,050 kills on
@@ -1047,7 +1039,418 @@ fn a_kill_at_any_point_loses_no_confirmed_login() {
             // The kills of this vault fall between those of the vault before.
             let shift = f64::from(vault) / f64::from(VAULTS);
             for kill in 0_u32..15 {
-                kill_while_saving(&place, (f64::from(kill) + shift) / 12.0);
+                let saves = (f64::from(kill) + shift) / 12.0;
+                let child = "login::tests::child_saves_until_it_is_killed";
+                let (vault, last) = kill_while_saving(child, &place, saves);
+                let found = saved(&vault);
+                // Every login that was confirmed is there, and at most the one after it, whole. The
+                // numbers start at 0.
+                let certain = last.saturating_add(1);
+                assert!(
+                    (certain..=certain.saturating_add(1)).contains(&found.len()),
+                    "{} saved, {certain} confirmed, killed after {saves} saves",
+                    found.len()
+                );
+                assert!(found == numbered(found.len()));
+            }
+        }
+    });
+}
+
+/// Every row as it is stored: the item id, the version id and the sealed bytes, in the order of the ids.
+fn rows(vault: &OpenVault) -> Vec<([u8; 16], [u8; 16], Vec<u8>)> {
+    let sql = "SELECT item_id, version_id, sealed FROM login ORDER BY item_id";
+    let database = &vault.store.database;
+    database
+        .read(|db| {
+            db.prepare(sql)?
+                .query_map((), |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                .collect()
+        })
+        .unwrap()
+}
+
+/// Changes a password, with room for three usernames.
+fn change(
+    vault: &mut OpenVault,
+    name: &str,
+    username: Option<&str>,
+    password: &[u8],
+) -> Result<Edited, StoreError> {
+    vault.change_password(name.as_bytes(), username.map(str::as_bytes), password, 3)
+}
+
+/// Deletes a login, with room for three usernames.
+fn delete(vault: &mut OpenVault, name: &str, username: Option<&str>) -> Result<Edited, StoreError> {
+    vault.delete_login(name.as_bytes(), username.map(str::as_bytes), 3)
+}
+
+/// Saves these names and usernames, each with the password `made-up old`, and gives back the vault.
+fn filled(place: &Place, logins: &[(&str, &str)]) -> OpenVault {
+    let mut vault = opened(place);
+    for (name, username) in logins {
+        vault.add_login(name, username, b"made-up old").unwrap();
+    }
+    vault
+}
+
+/// The logins that the next two tests change and delete one by one, each as the command names it.
+const NAMED: [(&str, &str, Option<&str>); 5] = [
+    ("two", "first", Some("first")),
+    ("two", "", Some("")),
+    ("one", "first", Some("first")),
+    ("none", "", None),
+    ("none too", "", Some("")),
+];
+
+#[test]
+fn a_change_replaces_the_password_of_one_login_and_nothing_else() {
+    let place = Place::with_vault("login-change");
+    let logins = NAMED.map(|(name, username, _)| (name, username));
+    drop(filled(&place, &logins));
+    let mut expected: Vec<Login> = logins
+        .iter()
+        .map(|(name, username)| login(name, username, b"made-up old"))
+        .collect();
+    let longest = [b'x'; 1_024];
+    // The same new password twice is a change like any other.
+    for password in [
+        &b"made up \xFF\0 "[..],
+        b"made up \xFF\0 ",
+        PASSWORD,
+        &longest,
+    ] {
+        for (index, (name, username, asked)) in NAMED.into_iter().enumerate() {
+            let mut vault = opened(&place);
+            let before = rows(&vault);
+            let changed = change(&mut vault, name, asked, password);
+            assert_eq!(changed, Ok(Edited::Done), "{name} {username}");
+            vault.store.close().unwrap();
+
+            let vault = opened(&place);
+            expected[index] = login(name, username, password);
+            let mut sorted = expected.clone();
+            sorted.sort();
+            assert!(saved(&vault) == sorted, "{name} {username}");
+            assert!(search(&vault, name, Some(username)) == one(username, password));
+            // One row has another version and other sealed bytes, whose nonce, behind the first byte, is new. The ids and every
+            // other row are the same.
+            let after = rows(&vault);
+            assert_eq!(after.len(), before.len());
+            let differ: Vec<_> = before.iter().zip(&after).filter(|(a, b)| a != b).collect();
+            let [(old, new)] = differ[..] else {
+                panic!("{} rows differ", differ.len());
+            };
+            assert_eq!(old.0, new.0);
+            assert_ne!(old.1, new.1);
+            assert_ne!(old.2[1..25], new.2[1..25]);
+        }
+    }
+    assert_no_canary(&place);
+}
+
+#[test]
+fn a_delete_takes_one_login_and_nothing_else() {
+    let place = Place::with_vault("login-delete");
+    let mut vault = filled(&place, &NAMED.map(|(name, username, _)| (name, username)));
+    vault.add_login(NAME, USERNAME, PASSWORD).unwrap();
+    for (name, username, asked) in NAMED.into_iter().chain([(NAME, USERNAME, Some(USERNAME))]) {
+        let before = saved(&vault);
+        let deleted = delete(&mut vault, name, asked);
+        assert_eq!(deleted, Ok(Edited::Done), "{name} {username}");
+        vault.store.close().unwrap();
+        vault = opened(&place);
+        let mut expected = before.clone();
+        expected.retain(|(other, user, _)| {
+            (other.as_str(), user.as_deref().unwrap_or_default()) != (name, username)
+        });
+        assert_eq!(expected.len().saturating_add(1), before.len());
+        assert!(saved(&vault) == expected, "{name} {username}");
+        let again = delete(&mut vault, name, Some(username));
+        assert_eq!(again, Ok(Edited::NoLogin), "{name} {username}");
+    }
+    assert!(saved(&vault).is_empty());
+    // The name and the username are free again.
+    vault.add_login("two", "first", b"made up").unwrap();
+    assert_no_canary(&place);
+}
+
+/// With a name alone nothing is changed that has a username, not even the only login with that name.
+#[test]
+fn a_login_that_is_not_named_in_full_is_not_touched() {
+    let place = Place::with_vault("login-not-in-full");
+    let mut vault = filled(
+        &place,
+        &[
+            ("one", "first"),
+            ("two", "first"),
+            ("two", ""),
+            ("three", "first"),
+            ("three", "second"),
+            ("three", "third"),
+            ("four", "first"),
+            ("four", "second"),
+            ("four", "third"),
+            ("four", ""),
+        ],
+    );
+    let listed = |vault: &OpenVault, name: &str| -> Edited {
+        let (entries, _) = vault.list_logins(None, 100).unwrap();
+        let entries = entries.into_iter().filter(|entry| entry.name == name);
+        Edited::NotInFull(entries.map(|entry| entry.username).collect())
+    };
+    let before = rows(&vault);
+    let cases = [
+        ("one", None, listed(&vault, "one")),
+        ("two", None, listed(&vault, "two")),
+        ("three", None, listed(&vault, "three")),
+        // One more than there is room for.
+        ("four", None, Edited::NotInFull(vec![])),
+        ("one", Some(""), Edited::NoLogin),
+        ("one", Some("First"), Edited::NoLogin),
+        ("one", Some("firs"), Edited::NoLogin),
+        ("One", Some("first"), Edited::NoLogin),
+        ("on", None, Edited::NoLogin),
+        ("", None, Edited::NoLogin),
+        ("five", None, Edited::NoLogin),
+    ];
+    for (name, username, expected) in cases {
+        let found = change(&mut vault, name, username, b"made-up new");
+        assert_eq!(found.as_ref(), Ok(&expected), "{name} {username:?}");
+        let found = delete(&mut vault, name, username);
+        assert_eq!(found, Ok(expected), "{name} {username:?}");
+        assert!(rows(&vault) == before, "{name} {username:?}");
+    }
+    for (name, username) in [(&b"one\xFF"[..], None), (b"one", Some(&b"first\xFF"[..]))] {
+        let found = vault.change_password(name, username, b"made-up new", 3);
+        assert_eq!(found, Ok(Edited::NoLogin));
+        let found = vault.delete_login(name, username, 3);
+        assert_eq!(found, Ok(Edited::NoLogin));
+    }
+    assert!(rows(&vault) == before);
+}
+
+/// Each way in which a change or a delete fails leaves every row as it was.
+#[test]
+fn a_failed_change_or_delete_changes_nothing() {
+    let place = Place::with_vault("login-edit-failed");
+    let mut vault = filled(&place, &[("made-up name", "first"), ("other", "")]);
+    let before = rows(&vault);
+    for password in [vec![], vec![b'x'; 65_537]] {
+        let failed = change(&mut vault, "other", None, &password);
+        assert_eq!(failed, Err(StoreError::Storage));
+        assert!(rows(&vault) == before);
+    }
+    // A link to a row that is not there fails at the commit, and a row that SQLite passes over is no
+    // change of one row.
+    let link = "INSERT INTO made_up VALUES (2)";
+    let pass = "SELECT RAISE(IGNORE)";
+    for (when, action, error) in [
+        ("AFTER", link, StoreError::Storage),
+        ("BEFORE", pass, StoreError::Damaged),
+    ] {
+        run(
+            &vault,
+            &format!(
+                "CREATE TABLE made_up (
+                    link INTEGER REFERENCES vault (only_row) DEFERRABLE INITIALLY DEFERRED
+                );
+                CREATE TRIGGER one {when} UPDATE ON login BEGIN {action}; END;
+                CREATE TRIGGER two {when} DELETE ON login BEGIN {action}; END"
+            ),
+        );
+        let failed = change(&mut vault, "other", None, b"made-up new");
+        assert_eq!(failed, Err(error), "{when}");
+        let failed = delete(&mut vault, "other", None);
+        assert_eq!(failed, Err(error), "{when}");
+        assert!(rows(&vault) == before, "{when}");
+        run(
+            &vault,
+            "DROP TRIGGER one; DROP TRIGGER two; DROP TABLE made_up",
+        );
+    }
+    drop(vault);
+
+    // No room for the long password, as in the test of a save.
+    let mut vault = opened(&place);
+    run(&vault, "PRAGMA cache_size = 10; PRAGMA max_page_count = 10");
+    let failed = change(&mut vault, "other", None, &PASSWORD.repeat(2700));
+    assert_eq!(failed, Err(StoreError::Storage));
+    drop(vault);
+    let mut vault = opened(&place);
+    assert!(rows(&vault) == before);
+    assert_no_canary(&place);
+    assert_eq!(delete(&mut vault, "other", None), Ok(Edited::Done));
+}
+
+#[test]
+fn a_damaged_login_ends_the_change_and_the_delete_that_meet_it() {
+    let place = Place::with_vault("login-edit-row");
+    let mut vault = filled(&place, &[("made-up name", "first")]);
+    // It does not open under another id, and no random id comes before this one.
+    run(
+        &vault,
+        &format!(
+            "INSERT INTO login SELECT x'{:032X}', version_id, sealed FROM login",
+            1
+        ),
+    );
+    let before = rows(&vault);
+    for (name, username) in [("made-up name", Some("first")), ("other", None)] {
+        let changed = change(&mut vault, name, username, b"made-up new");
+        assert_eq!(changed, Err(StoreError::Damaged));
+        let deleted = delete(&mut vault, name, username);
+        assert_eq!(deleted, Err(StoreError::Damaged));
+    }
+    assert!(rows(&vault) == before);
+
+    let place = Place::with_vault("login-edit-page");
+    let whole = save_long(&place);
+    let file = place.vault().join(DATABASE);
+    for (case, bytes) in damaged(&whole) {
+        for deletes in [false, true] {
+            fs::write(&file, &whole).unwrap();
+            let mut vault = opened(&place);
+            // Both as in the test of a save.
+            run(&vault, "PRAGMA shrink_memory");
+            fs::write(&file, &bytes).unwrap();
+            let asked = Some("made-up username");
+            let edited = if deletes {
+                delete(&mut vault, "made-up name", asked)
+            } else {
+                change(&mut vault, "made-up name", asked, b"made-up new")
+            };
+            assert_eq!(edited, Err(StoreError::Damaged), "{case} {deletes}");
+        }
+    }
+}
+
+/// While another connection reads, the log cannot be emptied. The change counts all the same, and the next
+/// save empties the log.
+#[test]
+fn a_change_counts_when_the_log_cannot_be_emptied() {
+    let place = Place::with_vault("login-edit-log");
+    let mut vault = filled(&place, &[("one", ""), ("two", "")]);
+    let reader = opened(&place);
+    run(&reader, "BEGIN; SELECT count(*) FROM login");
+    let changed = change(&mut vault, "one", None, b"made-up new");
+    assert_eq!(changed, Ok(Edited::Done));
+    assert_eq!(delete(&mut vault, "two", None), Ok(Edited::Done));
+    assert!(fs::metadata(log(&place)).unwrap().len() > 0);
+    run(&reader, "COMMIT");
+    drop((reader, vault));
+
+    let mut vault = opened(&place);
+    assert!(saved(&vault) == [login("one", "", b"made-up new")]);
+    vault.add_login("three", "", b"made up").unwrap();
+    assert_eq!(fs::metadata(log(&place)).unwrap().len(), 0);
+}
+
+/// The environment variable that tells [`child_edits_once`] to delete.
+const DELETES: &str = "KEXAT_TEST_DELETES";
+
+/// The work of a child: one change to a long password, or one delete. In a normal run it does nothing.
+#[test]
+fn child_edits_once() {
+    let Some(folder) = env::var_os(CHILD_FOLDER) else {
+        return;
+    };
+    let mut vault = open_known(Path::new(&folder)).unwrap();
+    run(&vault, "PRAGMA cache_size = 10");
+    let edited = if env::var_os(DELETES).is_some() {
+        delete(&mut vault, "made-up name", None)
+    } else {
+        change(&mut vault, "made-up name", None, &PASSWORD.repeat(2700))
+    };
+    assert_eq!(edited, Ok(Edited::Done));
+}
+
+#[test]
+fn an_edit_that_ends_at_a_step_is_done_or_not_and_leaves_no_clear_text() {
+    let other = login("other", "", b"made-up old");
+    let old = login("made-up name", "", b"made-up old");
+    let new = login("made-up name", "", &PASSWORD.repeat(2700));
+    for (deletes, done) in [
+        (false, vec![new, other.clone()]),
+        (true, vec![other.clone()]),
+    ] {
+        // The first step is before the commit, the second one after it.
+        for (last, expected) in [(1, vec![old.clone(), other.clone()]), (2, done)] {
+            let place = Place::with_vault("login-edit-step");
+            drop(filled(&place, &[("made-up name", ""), ("other", "")]));
+            let mut child = saving_child("login::tests::child_edits_once", &place);
+            if deletes {
+                child.env(DELETES, "1");
+            }
+            assert!(ends_after(child, last));
+            assert_no_canary(&place);
+            assert!(saved(&opened(&place)) == expected, "{deletes} {last}");
+        }
+    }
+}
+
+/// The password of the round with this number.
+fn round_password(round: usize) -> Vec<u8> {
+    [PASSWORD, format!("{round:04}").as_bytes()].concat()
+}
+
+/// The work of a child until it is killed: in each round one change, one delete and one save of the login that
+/// it deleted, then the line that the round is done. In a normal run it does nothing.
+#[test]
+fn child_edits_until_it_is_killed() {
+    let Some(folder) = env::var_os(CHILD_FOLDER) else {
+        return;
+    };
+    let mut vault = open_known(Path::new(&folder)).unwrap();
+    // After a kill behind the change or the delete, the next child goes on with the next round.
+    let (_, _, password) = saved(&vault).swap_remove(0);
+    let last = str::from_utf8(password.strip_prefix(PASSWORD).unwrap()).unwrap();
+    for round in last.parse::<usize>().unwrap().saturating_add(1)..10_000 {
+        let password = round_password(round);
+        let changed = change(&mut vault, "changed", None, &password);
+        assert_eq!(changed, Ok(Edited::Done));
+        let deleted = delete(&mut vault, "deleted", None);
+        assert!(matches!(deleted, Ok(Edited::Done | Edited::NoLogin)));
+        vault.add_login("deleted", "", &password).unwrap();
+        // One write, as in the child that only saves.
+        let mut output = io::stdout().lock();
+        let line = format!("\nsaved {round}\n");
+        output.write_all(line.as_bytes()).unwrap();
+        output.flush().unwrap();
+    }
+}
+
+/// As `a_kill_at_any_point_loses_no_confirmed_login`, for a change and a delete: 15 kills for each vault, spread over the time of
+/// one round and a little past its end, 300 on Linux and 15 on a Mac.
+#[test]
+fn a_kill_at_any_point_leaves_the_old_or_the_new_login() {
+    let test = "login::tests::a_kill_at_any_point_leaves_the_old_or_the_new_login";
+    alone(test, || {
+        const VAULTS: u32 = if cfg!(target_os = "linux") { 20 } else { 1 };
+        for vault in 0..VAULTS {
+            let place = Place::with_vault("login-edit-kill");
+            let mut vault_now = opened(&place);
+            for name in ["changed", "deleted"] {
+                let password = round_password(0);
+                vault_now.add_login(name, "", &password).unwrap();
+            }
+            drop(vault_now);
+            let shift = f64::from(vault) / f64::from(VAULTS);
+            for kill in 0_u32..15 {
+                let rounds = (f64::from(kill) + shift) / 12.0;
+                let child = "login::tests::child_edits_until_it_is_killed";
+                let (vault, last) = kill_while_saving(child, &place, rounds);
+                let (old, new) = (round_password(last), round_password(last.saturating_add(1)));
+                let changed = |password: &[u8]| login("changed", "", password);
+                let deleted = |password: &[u8]| login("deleted", "", password);
+                // In the order of the work, from the confirmed round to the whole next one.
+                let possible = [
+                    vec![changed(&old), deleted(&old)],
+                    vec![changed(&new), deleted(&old)],
+                    vec![changed(&new)],
+                    vec![changed(&new), deleted(&new)],
+                ];
+                assert!(possible.contains(&saved(&vault)), "{last} {rounds}");
             }
         }
     });
