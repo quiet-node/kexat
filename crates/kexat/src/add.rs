@@ -43,14 +43,17 @@ impl Login {
     ///
     /// [`Problem::Names`] for an empty name, a text over 256 bytes and a control character.
     fn check(&self) -> Result<(), Problem> {
-        let fits =
-            |text: &str| text.len() <= LONGEST_TEXT && !text.chars().any(|sign| sign.is_control());
         if !self.name.is_empty() && fits(&self.name) && fits(&self.username) {
             Ok(())
         } else {
             Err(Problem::Names)
         }
     }
+}
+
+/// Whether a login can have this name or username. A name must not be empty either.
+pub(crate) fn fits(text: &str) -> bool {
+    text.len() <= LONGEST_TEXT && !text.chars().any(char::is_control)
 }
 
 /// What the words after `kexat add` ask for.

@@ -6,12 +6,12 @@ use std::path::Path;
 use std::time::Duration;
 
 use kexat_ipc::message::{
-    CreateError, ListError, ListedLogin, ReplyError, SetupError, VaultState,
-    read_create_secret_reply, read_hello_reply, read_list_reply, read_setup_reply,
-    write_create_secret, write_hello, write_list, write_setup,
+    CreateError, ListError, ListedLogin, ReplyError, Revealed, SetupError, VaultState,
+    read_create_secret_reply, read_hello_reply, read_list_reply, read_reveal_reply,
+    read_setup_reply, write_create_secret, write_hello, write_list, write_reveal, write_setup,
 };
 use kexat_ipc::stream::TimedStream;
-use kexat_sys::{PeerRefused, check_peer, monotonic_now};
+use kexat_sys::{PeerRefused, SecretBuf, check_peer, monotonic_now};
 use kexat_types::MasterPassword;
 
 use crate::add::Login;
@@ -151,20 +151,53 @@ pub(crate) fn list(
                     return Ok(logins);
                 }
             }
-            (Err(ListError::KeyNotOpened), _) => return Err(Problem::KeyNotOpened),
-            (Err(ListError::VaultLocked), VaultState::Uninitialized) => {
-                return Err(Problem::NoVault);
-            }
-            (Err(ListError::VaultLocked), VaultState::Degraded(fault)) => {
-                return Err(Problem::of(fault));
-            }
-            // `read_list_reply` refuses the two pairs that are here beside `storage_error`.
-            (Ok(_) | Err(ListError::VaultLocked | ListError::StorageError), _) => {
-                return Err(Problem::NoList);
-            }
+            // `read_list_reply` refuses this pair.
+            (Ok(_), _) => return Err(Problem::NoList),
+            (Err(error), state) => return Err(not_read(error, state, Problem::NoList)),
         }
     }
     Err(Problem::NoList)
+}
+
+/// Asks for the login with this name and this username, or the only one with this name, on a connection after
+/// its hello. The connection ends with this call. The password of one login is read straight into the start of
+/// `password`, which has to be as long as the longest one.
+///
+/// # Errors
+///
+/// The problem that `kexatd` names, and [`Problem::NotArrived`] for `storage_error` and for every missing or
+/// invalid answer.
+pub(crate) fn reveal(
+    stream: UnixStream,
+    limit: Duration,
+    (name, username): (&str, Option<&str>),
+    master_password: &MasterPassword<'_>,
+    password: &mut SecretBuf,
+) -> Result<Revealed, Problem> {
+    let write = |stream: &mut TimedStream<'_>| {
+        write_reveal(stream, REQUEST_OP_ID, name, username, master_password)
+    };
+    let password = password.expose_mut().try_into();
+    let password = password.map_err(|_| Problem::NotArrived)?;
+    let read = |stream: &mut TimedStream<'_>| read_reveal_reply(stream, REQUEST_OP_ID, password);
+    match exchange(&stream, limit, write, read).map_err(|_| Problem::NotArrived)? {
+        (Ok(found), VaultState::Locked) => Ok(found),
+        // `read_reveal_reply` refuses this pair.
+        (Ok(_), _) => Err(Problem::NotArrived),
+        (Err(error), state) => Err(not_read(error, state, Problem::NotArrived)),
+    }
+}
+
+/// The problem of a request that only reads, from its error and the state beside it. `lost` is the one for a
+/// cause that nobody knows.
+fn not_read(error: ListError, state: VaultState, lost: Problem) -> Problem {
+    match (error, state) {
+        (ListError::KeyNotOpened, _) => Problem::KeyNotOpened,
+        (ListError::VaultLocked, VaultState::Uninitialized) => Problem::NoVault,
+        (ListError::VaultLocked, VaultState::Degraded(fault)) => Problem::of(fault),
+        // The replies of `kexatd` never have `vault_locked` here.
+        (ListError::VaultLocked | ListError::StorageError, _) => lost,
+    }
 }
 
 /// Sends one request and reads its reply, both within `limit`.
@@ -187,14 +220,14 @@ fn exchange<'a, T>(
 
 #[cfg(test)]
 mod tests {
-    use std::io::Read;
+    use std::io::{Read, Write};
     use std::net::Shutdown;
     use std::thread;
 
     use kexat_ipc::frame::{FrameError, Rule, write_refusal};
     use kexat_ipc::message::{
         self, Fault, LONGEST_PASSWORD, ListPart, Request, read_hello, write_create_secret_reply,
-        write_hello_reply, write_list_reply, write_setup_reply,
+        write_hello_reply, write_list_reply, write_reveal_reply, write_setup_reply,
     };
     use kexat_types::LONGEST_MASTER_PASSWORD;
 
@@ -226,6 +259,10 @@ mod tests {
                 ..
             }
             | Request::List {
+                master_password_length,
+                ..
+            }
+            | Request::Reveal {
                 master_password_length,
                 ..
             } => *master_password_length,
@@ -416,6 +453,84 @@ mod tests {
             assert_eq!(save_against(LONG, refuse), unknown);
         }
     }
+
+    /// What [`reveal`] makes of the answer that `act` gives, with the buffer for the password.
+    fn reveal_from(
+        act: impl FnOnce(&mut UnixStream) + Send + 'static,
+    ) -> (Result<Revealed, Problem>, Vec<u8>) {
+        let mut password = SecretBuf::new(LONGEST_PASSWORD).unwrap();
+        let answer_once = |theirs: &mut UnixStream| {
+            let (request, _) = read_request(theirs, 2).unwrap();
+            let Request::Reveal { name, username, .. } = request else {
+                panic!("another request");
+            };
+            assert_eq!(
+                (&name[..], username.as_deref()),
+                (&b"made up"[..], Some(&b"me"[..]))
+            );
+            act(theirs);
+        };
+        let found = against(answer_once, |ours| {
+            let asked = ("made up", Some("me"));
+            reveal(ours, LONG, asked, &master(MASTER), &mut password)
+        });
+        (found, password.expose().to_vec())
+    }
+
+    #[test]
+    fn each_answer_to_a_login_to_show_has_its_result() {
+        let (none, open) = (VaultState::Uninitialized, VaultState::Locked);
+        let damaged = VaultState::Degraded(Fault::new(5, 0).unwrap());
+        let one = Revealed::One {
+            username: "me".to_owned(),
+            password_length: 7,
+        };
+        for (answer, state, result) in [
+            (Ok(Revealed::None), open, Ok(Revealed::None)),
+            (Ok(one.clone()), open, Ok(one)),
+            (
+                Err(ListError::KeyNotOpened),
+                open,
+                Err(Problem::KeyNotOpened),
+            ),
+            (Err(ListError::VaultLocked), none, Err(Problem::NoVault)),
+            (Err(ListError::VaultLocked), damaged, Err(Problem::Damaged)),
+            (Err(ListError::StorageError), open, Err(Problem::NotArrived)),
+            (Err(ListError::StorageError), none, Err(Problem::NotArrived)),
+        ] {
+            let is_one = matches!(answer, Ok(Revealed::One { .. }));
+            let (found, password) = reveal_from(move |theirs| {
+                let answer = answer.as_ref().map_err(|error| *error);
+                write_reveal_reply(theirs, 2, state, answer, b"made up").unwrap();
+            });
+            assert_eq!(found, result);
+            assert_eq!(password.starts_with(b"made up"), is_one);
+        }
+    }
+
+    #[test]
+    fn without_a_valid_answer_no_login_is_shown() {
+        let lost = Err(Problem::NotArrived);
+        let closed = |theirs: &mut UnixStream| theirs.shutdown(Shutdown::Both).unwrap();
+        assert_eq!(reveal_from(closed).0, lost);
+        let to_another = |theirs: &mut UnixStream| {
+            write_reveal_reply(theirs, 3, VaultState::Locked, Ok(&Revealed::None), b"").unwrap();
+        };
+        assert_eq!(reveal_from(to_another).0, lost);
+        let cut_off = |theirs: &mut UnixStream| {
+            let one = Revealed::One {
+                username: String::new(),
+                password_length: 7,
+            };
+            let mut frame = Vec::new();
+            let open = VaultState::Locked;
+            write_reveal_reply(&mut frame, 2, open, Ok(&one), b"made up").unwrap();
+            theirs.write_all(&frame[..frame.len() - 1]).unwrap();
+            theirs.shutdown(Shutdown::Both).unwrap();
+        };
+        assert_eq!(reveal_from(cut_off).0, lost);
+    }
+
     /// A part of a made-up list with the logins of these numbers.
     fn part(numbers: impl Iterator<Item = u8>, more: bool) -> ListPart {
         let login = |number| ListedLogin {

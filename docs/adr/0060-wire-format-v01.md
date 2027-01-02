@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. The fields of the fixed lines rest on the Proposed amendments pending PRD OQ-149, OQ-165 and OQ-169. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent (PRD OQ-175, open). Amended 2026-12-31 (see Amendment, sections 1 to 3 for Kexat 0.0.1; accepted by the CTO session, PRD PD-112, PD-186): these sections hold for 0.0.1 only, with new calls for the terminal; for 0.1 the ADR stays Proposed. Amended 2027-01-01 (see Amendment, the fuzz target of the decoder; accepted by the maintainers): the fuzz target may follow the code of the decoder, and is due before the first real secret. Amended 2027-01-01 (see Amendment, the code for a second setup; accepted by the CTO session, PRD PD-112, PD-144): in 0.0.1 setup answers code 2 when a vault is open. Amended 2027-01-01 (see Amendment, the first two programs; Proposed until the CTO session's approval comment, PRD PD-112): what state reason 4 and code 17 mean in 0.0.x, which state may stand beside which code, no reason leads to deleting a vault, and `stop` comes later. Amended 2027-01-01 (see Amendment, the answers to `create_secret` in 0.0.x; Proposed until the CTO session's approval comment, PRD PD-112): code 29 for a login that exists already, code 28 not used in 0.0.x, which state may stand beside which code, and what `kexat` says when nobody knows whether the login was saved. Amended 2027-01-01 (see Amendment, the answers to the list in 0.0.1; Proposed until the CTO session's approval comment, PRD PD-112): which state may stand beside which code of the list, and which parts of a list `kexat` refuses. Amended 2027-01-01 (see Amendment, the master password in the messages of 0.0.1; that each command sends the password and that no vault stays open is accepted 2027-01-01 by the maintainers, the rest is Proposed until the CTO session's approval comment, PRD PD-112, PD-188): the field of the password, codes 30 and 31, and new tables of codes and states.
+Proposed 2026-12-22. Answers, for release 0.1, the socket frame format that ADR 0044 left open at M0 and the core-courier frame format that ADR 0050 records as a recommendation. Carries dated amendments of 2026-12-22 to ADRs 0007, 0014, 0029, 0044, 0050 and 0056, proposed with this ADR and accepted only with it. The parts that rest on ADR 0057 (Proposed) hold only if that ADR is accepted, and the 2-second hello deadline and the one live owner connection hold only if the ADR 0007 amendment of 2026-12-11 (Proposed; PRD OQ-63) is accepted. The fields of the fixed lines rest on the Proposed amendments pending PRD OQ-149, OQ-165 and OQ-169. Admits no dependency. No new security claim; in SEC 11.3.1 one stated limit is reworded, since the reply-withheld code of 0.1 says that the request may have been sent (PRD OQ-175, open). Amended 2026-12-31 (see Amendment, sections 1 to 3 for Kexat 0.0.1; accepted by the CTO session, PRD PD-112, PD-186): these sections hold for 0.0.1 only, with new calls for the terminal; for 0.1 the ADR stays Proposed. Amended 2027-01-01 (see Amendment, the fuzz target of the decoder; accepted by the maintainers): the fuzz target may follow the code of the decoder, and is due before the first real secret. Amended 2027-01-01 (see Amendment, the code for a second setup; accepted by the CTO session, PRD PD-112, PD-144): in 0.0.1 setup answers code 2 when a vault is open. Amended 2027-01-01 (see Amendment, the first two programs; Proposed until the CTO session's approval comment, PRD PD-112): what state reason 4 and code 17 mean in 0.0.x, which state may stand beside which code, no reason leads to deleting a vault, and `stop` comes later. Amended 2027-01-01 (see Amendment, the answers to `create_secret` in 0.0.x; Proposed until the CTO session's approval comment, PRD PD-112): code 29 for a login that exists already, code 28 not used in 0.0.x, which state may stand beside which code, and what `kexat` says when nobody knows whether the login was saved. Amended 2027-01-01 (see Amendment, the answers to the list in 0.0.1; Proposed until the CTO session's approval comment, PRD PD-112): which state may stand beside which code of the list, and which parts of a list `kexat` refuses. Amended 2027-01-01 (see Amendment, the master password in the messages of 0.0.1; that each command sends the password and that no vault stays open is accepted 2027-01-01 by the maintainers, the rest is Proposed until the CTO session's approval comment, PRD PD-112, PD-188): the field of the password, codes 30 and 31, and new tables of codes and states. Amended 2027-01-02 (see Amendment, `reveal` in 0.0.1; Proposed until the CTO session's approval comment, PRD PD-112): in 0.0.1 `reveal` names the login by its name and, where needed, its username.
 
 ## Date
 
@@ -646,3 +646,60 @@ A login that was answered with code 0 can also be lost without the vault. Three 
 **Evidence.** VERIFIED 2027-01-01 by reading the repository: the limit of 10 seconds (SA 4.1), the order of the checks of a folder (`crates/kexat-store/src/folder.rs`), and that the length, the magic and the version of a key file are checked in the order that gives a file of version 1 detail 9 (`crates/kexat-files/src/key_file.rs`). UNVERIFIED: the time of one run of Argon2id on a Mac.
 
 **Revisit conditions.** One run takes more than 1 second; a way in without the password, such as Touch ID; a command that changes the password; a call of 0.0.1 needs more than one request besides the list.
+
+## Amendment (2027-01-02): `reveal` in 0.0.1
+
+**Status of this amendment: Proposed** until the CTO session accepts it under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. It holds for 0.0.1 and the builds that correct it, and takes effect with the merge of the command `kexat get`. What the command shows is in ADR 0059, "what `kexat get` shows".
+
+**Context.** The amendment of 2026-12-31 lets `reveal` (`0x0018`) name a login by its item id. A person knows the name, not the id. And since each request now opens the vault by itself, a list that finds the id and a `reveal` after it would run Argon2id at least twice.
+
+**Options considered.**
+
+- The list first, then `reveal` with the id: not chosen. It costs a run of Argon2id and a check of the database more for every part of the list, and it hands every name and username to `kexat`.
+- `reveal` with the name, and with the username where one is needed: chosen. It is one request with one open, and no build that uses the old fields has been published.
+
+**Decision.**
+
+1. **Fields.** These replace the three rows on `reveal` in the two tables of the amendment of 2026-12-31. The tags are those of `create_secret`, and the caps of section 2 stay.
+
+   | Direction | Tag | Field | Rule |
+   |---|---|---|---|
+   | request | `0x0010` | name | Required, 1 to 256 bytes |
+   | request | `0x0011` | username | Optional, 0 to 256 bytes. Empty means the login without a username; no field means any username |
+   | request | `0x0020` | master password, secret | Required, as in the amendment on the master password, point 2 |
+   | reply, code 0 | `0x0011` | username | Required, 0 to 256 bytes, empty for none |
+   | reply, code 0 | `0x0015` | password, secret | Required, 1 to 1,024 bytes |
+   | reply, code 6 | `0x0011` | username | 2 to 100 times, or not at all when more than 100 logins have the name. Each as above |
+
+   A username in a reply has to be UTF-8, otherwise `kexat` refuses the reply as an invalid value. With every other code the reply has only the common fields. Section 2 leaves a reply with more fields to codes outside the PD-10 set. For this call code 6 is outside it: it hides no cause, and the usernames go only to a caller who has given the master password.
+
+2. **What matches.** The name has to be equal byte for byte, and so does the username if the request has one (ADR 0059, "saved logins in 0.0.x", point 1). For this call `kexatd` does not check whether the two are texts that a login can have: one that no login can have matches none. So a reply has no code 2. This replaces, for `reveal` only, the check of the text and the code for it in point 2 of the amendment of 2026-12-31. A frame that breaks the rules of section 1 or of the table above is handled as in every other call.
+
+3. **The work.** It goes as in point 7 of the amendment on the master password: look, note of the place, open, the search between two looks at the place, close, answer. The search opens one login after the other, each in a secret buffer that is wiped before the next one. With a username in the request it ends at the match, because no second login can have both. Without one it goes on to the last login, or to the 101st match. The password of the first match is copied into a secret buffer of its own, and that copy is wiped as soon as a second login matches. `kexatd` has closed the vault, and wiped its keys and the master password, before it answers; the copy of the password is wiped after the reply is written.
+
+4. **Codes and states.** These pairs are all there are. `kexatd` sends no other one, and `kexat` refuses any other one as an invalid value.
+
+   | Code | When | State |
+   |---|---|---|
+   | 0 | One login matches | 3 |
+   | 3, `vault_locked` | The look gave 1 or 2, or the open, or a page or login that fails its check, gave 2 | 1 or 2 |
+   | 4, `nothing_available` | No login matches | 3 |
+   | 6, `ambiguous_secret` | The request has no username, and several logins have the name | 3 |
+   | 17, `storage_error` | A read failed, or the vault is in another place | 1, 2 or 3, from a new look |
+   | 30, `key_not_opened` | The key did not open | 3 |
+
+   A login that matches and has no password counts as one that fails its check, and so does the one login to show when its password is longer than the field takes. No build of 0.0.1 saves either.
+
+   One case gets no reply: a username that the reply would carry is longer than 256 bytes. No reply has room for it, so `kexatd` sends nothing and ends the connection, and `kexat` says that the login did not arrive whole. No build of 0.0.1 saves such a username.
+
+5. **A damaged login.** The list reads every login and refuses at the first damaged one. `reveal` refuses in the same way when it meets one. With a username it can find its login before it gets to the damaged one, and then it answers with code 0. Both are right: the login that it shows has passed its own check. To read on would open logins that the request does not need, and would keep back a login that is whole.
+
+6. **Calls that change or delete.** Their master password is settled by point 2 of the amendment on the master password. Nothing else about them is decided here.
+
+**Security implications.** Until now no reply carried a secret. Whoever may connect and knows the master password can get a saved password, as ADR 0059, amendment of 2026-12-31, item 3 and "a master password in 0.0.1", point 4 say. The codes 4 and 6 come only after the key has opened. No check is loosened, and no security claim is added.
+
+**Consequences.** A name that fits several logins needs a second command, and with it a second run of Argon2id. An earlier version of a login cannot be asked for; the change that saves versions has to add the field.
+
+**Evidence.** VERIFIED 2027-01-02 by reading the repository: codes 4 and 6 and the caps (section 2), and that a login is found only by opening it, because the table has no column for the name (ADR 0059, "saved logins in 0.0.x", point 2).
+
+**Revisit conditions.** Versions or deleted records come to 0.0.1; a record of another kind than a login is saved.

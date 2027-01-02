@@ -52,7 +52,7 @@ fn show(mut logins: Vec<ListedLogin>, output: &mut impl Write) -> Result<(), Pro
 }
 
 /// What decides the place of a text: its lower case, then the text itself.
-fn sort_key(text: &str) -> (String, String) {
+pub(crate) fn sort_key(text: &str) -> (String, String) {
     (text.to_lowercase(), text.to_owned())
 }
 
@@ -111,20 +111,27 @@ mod tests {
         assert_eq!(shown(&logins), "a\\u{a}b\\u{2028}c\td\\u{9}e\\u{202e}f\n");
     }
 
-    /// Nor does a name together with the tab behind it, which some terminals turn into spaces.
+    /// Nor does a name together with the username, also when a terminal shows the tab as spaces or, at the end
+    /// of a row, as nothing. Each question is cut at every place.
     #[test]
     fn no_line_holds_a_question_for_the_master_password() {
         for question in [hidden::QUESTION, hidden::QUESTION_AGAIN] {
-            let question = question.to_str().unwrap();
-            let (start, middle) = (question.trim_end(), format!("my {question}me"));
-            for login in [
-                (start, ""),
-                (start, " me"),
-                (middle.as_str(), middle.as_str()),
-                ("", question),
-            ] {
-                let line = shown(&[login]);
-                assert!(!line.replace('\t', " ").contains(question), "{line}");
+            let question = question.to_str().unwrap().trim_end();
+            let middle = format!("my {question} me");
+            for (cut, _) in question.char_indices() {
+                let (start, end) = question.split_at(cut);
+                for login in [
+                    (start, end),
+                    (start.trim_end(), end.trim_start()),
+                    (middle.as_str(), middle.as_str()),
+                    (question, ""),
+                ] {
+                    let line = shown(&[login]);
+                    for line in [line.replace('\t', ""), line] {
+                        let words: Vec<_> = line.split_whitespace().collect();
+                        assert!(!words.join(" ").contains(question), "{line}");
+                    }
+                }
             }
         }
     }

@@ -445,6 +445,162 @@ fn the_list_shows_an_absent_username_as_an_empty_one() {
     }
 }
 
+/// What the search found, for a comparison: the usernames, and the password of a single login.
+/// More logins than asked for are no username and no password.
+type Found = Option<(Vec<String>, Option<Vec<u8>>)>;
+
+/// Searches with room for three usernames.
+fn search(vault: &OpenVault, name: &str, username: Option<&str>) -> Result<Found, StoreError> {
+    let username = username.map(str::as_bytes);
+    Ok(match vault.find_by_name(name.as_bytes(), username, 3)? {
+        FoundLogin::None => None,
+        FoundLogin::One { username, password } => {
+            Some((vec![username], Some(password.expose().to_vec())))
+        }
+        FoundLogin::Several(usernames) => Some((usernames, None)),
+    })
+}
+
+/// A single login as [`search`] gives it.
+fn one(username: &str, password: &[u8]) -> Result<Found, StoreError> {
+    Ok(Some((vec![username.to_owned()], Some(password.to_vec()))))
+}
+
+#[test]
+fn the_search_gives_a_password_only_for_a_single_login() {
+    let place = Place::with_vault("login-search-name");
+    let mut vault = opened(&place);
+    assert_eq!(search(&vault, "one", None), Ok(None));
+    // A password can be any bytes.
+    for (name, username, password) in [
+        ("one", "first", &b"made up \xFF\0 "[..]),
+        ("none", "", PASSWORD),
+        ("two", "first", b"made up 1"),
+        ("two", "", b"made up 2"),
+        ("four", "first", b"made up 3"),
+        ("four", "second", b"made up 4"),
+        ("four", "third", b"made up 5"),
+    ] {
+        vault.add_login(name, username, password).unwrap();
+    }
+    // Several usernames come in the order of the list.
+    let listed = |vault: &OpenVault, name: &str| -> Result<Found, StoreError> {
+        let (entries, _) = vault.list_logins(None, 100)?;
+        let entries = entries.into_iter().filter(|entry| entry.name == name);
+        Ok(Some((entries.map(|entry| entry.username).collect(), None)))
+    };
+    // No username in the search is any username, and an empty one is the login without one.
+    assert_eq!(
+        search(&vault, "one", None),
+        one("first", b"made up \xFF\0 ")
+    );
+    assert_eq!(
+        search(&vault, "one", Some("first")),
+        one("first", b"made up \xFF\0 ")
+    );
+    assert_eq!(search(&vault, "none", None), one("", PASSWORD));
+    assert_eq!(search(&vault, "none", Some("")), one("", PASSWORD));
+    assert_eq!(search(&vault, "two", None), listed(&vault, "two"));
+    assert_eq!(
+        search(&vault, "two", Some("first")),
+        one("first", b"made up 1")
+    );
+    assert_eq!(search(&vault, "two", Some("")), one("", b"made up 2"));
+    // As many as there is room for, and then one and two more.
+    assert_eq!(search(&vault, "four", None), listed(&vault, "four"));
+    for username in ["", "fifth"] {
+        vault.add_login("four", username, b"made up 6").unwrap();
+        assert_eq!(search(&vault, "four", None), Ok(Some((vec![], None))));
+    }
+    assert_eq!(
+        search(&vault, "four", Some("second")),
+        one("second", b"made up 4")
+    );
+    // Both have to be equal byte for byte.
+    for (name, username) in [
+        ("One", None),
+        ("one ", None),
+        ("on", None),
+        ("", None),
+        ("one", Some("")),
+        ("one", Some("First")),
+        ("none", Some("first")),
+    ] {
+        assert_eq!(
+            search(&vault, name, username),
+            Ok(None),
+            "{name:?} {username:?}"
+        );
+    }
+    let no_text = vault.find_by_name(b"one\xFF", None, 3);
+    assert!(matches!(no_text, Ok(FoundLogin::None)));
+    drop(vault);
+    assert_no_canary(&place);
+}
+
+/// Only a search with a username can end before it gets to the damaged login (ADR 0060, amendment
+/// "`reveal` in 0.0.1", point 5).
+#[test]
+fn a_damaged_login_ends_the_search_that_meets_it() {
+    for (id, behind) in [(format!("{:032X}", 1), false), ("FF".repeat(16), true)] {
+        let place = Place::with_vault("login-search-row");
+        let mut vault = opened(&place);
+        vault
+            .add_login("made-up name", "first", b"made up")
+            .unwrap();
+        // It does not open under another id. No random id comes before the one or after the other.
+        run(
+            &vault,
+            &format!("INSERT INTO login SELECT x'{id}', version_id, sealed FROM login"),
+        );
+        let found = search(&vault, "made-up name", Some("first"));
+        let expected = if behind {
+            one("first", b"made up")
+        } else {
+            Err(StoreError::Damaged)
+        };
+        assert_eq!(found, expected, "{id}");
+        for (name, username) in [("made-up name", None), ("other", None), ("other", Some(""))] {
+            let found = search(&vault, name, username);
+            assert_eq!(found, Err(StoreError::Damaged), "{id} {name} {username:?}");
+        }
+    }
+}
+
+/// No save writes such a login, but the layout has it.
+#[test]
+fn a_login_without_a_password_counts_as_damaged() {
+    let place = Place::with_vault("login-search-no-password");
+    let vault = opened(&place);
+    let payload = LoginPayload {
+        name: "made-up name",
+        password: None,
+        username: None,
+    };
+    insert_sealed(&vault, &payload);
+    assert_eq!(
+        search(&vault, "made-up name", None),
+        Err(StoreError::Damaged)
+    );
+    assert_eq!(search(&vault, "other", None), Ok(None));
+}
+
+#[test]
+fn a_damaged_page_of_a_login_ends_the_search() {
+    let place = Place::with_vault("login-search-page");
+    let whole = save_long(&place);
+    let file = place.vault().join(DATABASE);
+    for (case, bytes) in damaged(&whole) {
+        fs::write(&file, &whole).unwrap();
+        let vault = opened(&place);
+        // Both as in the test of a save.
+        run(&vault, "PRAGMA shrink_memory");
+        fs::write(&file, &bytes).unwrap();
+        let found = search(&vault, "made-up name", Some("made-up username"));
+        assert_eq!(found, Err(StoreError::Damaged), "{case}");
+    }
+}
+
 /// Prints how long the whole list takes with 1,000 logins, in parts of 100, and sets no limit.
 #[test]
 fn the_time_of_a_list_with_many_logins_is_printed() {

@@ -29,7 +29,7 @@ impl Read for Peer<'_> {
     }
 }
 
-/// The eight messages of the crate. A request has the operation id 2, since it follows the hello.
+/// The ten messages of the crate. A request has the operation id 2, since it follows the hello.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Reader {
     Hello,
@@ -40,10 +40,14 @@ enum Reader {
     CreateReply,
     List,
     ListReply,
+    Reveal,
+    RevealReply,
 }
-use Reader::{Create, CreateReply, Hello, HelloReply, List, ListReply, Setup, SetupReply};
+use Reader::{
+    Create, CreateReply, Hello, HelloReply, List, ListReply, Reveal, RevealReply, Setup, SetupReply,
+};
 
-const READERS: [Reader; 8] = [
+const READERS: [Reader; 10] = [
     Hello,
     HelloReply,
     Setup,
@@ -52,8 +56,10 @@ const READERS: [Reader; 8] = [
     CreateReply,
     List,
     ListReply,
+    Reveal,
+    RevealReply,
 ];
-const REPLIES: [Reader; 4] = [HelloReply, SetupReply, CreateReply, ListReply];
+const REPLIES: [Reader; 5] = [HelloReply, SetupReply, CreateReply, ListReply, RevealReply];
 
 /// The made-up login of these tests, and the id of its record.
 const NAME: &[u8] = b"Made-up mail";
@@ -84,6 +90,10 @@ enum Got {
     /// The id after which the list goes on, and the master password.
     After(Option<[u8; 16]>, Vec<u8>),
     Listed(Result<ListPart, ListError>, VaultState),
+    /// The name, the username and the master password.
+    Wanted(Vec<u8>, Option<Vec<u8>>, Vec<u8>),
+    /// What was found, and the password.
+    Found(Result<Revealed, ListError>, Vec<u8>, VaultState),
 }
 type Outcome = Result<Got, ReplyError>;
 type Answer = Result<[u8; 16], CreateError>;
@@ -100,6 +110,8 @@ impl Reader {
             CreateReply => (0x8013, 2, 128 * 1024),
             List => (0x0061, 2, 4 * 1024),
             ListReply => (0x8061, 2, 128 * 1024),
+            Reveal => (0x0018, 2, 4 * 1024),
+            RevealReply => (0x8018, 2, 128 * 1024),
         }
     }
 
@@ -107,7 +119,7 @@ impl Reader {
         match self {
             Hello => read_hello(peer).map(|()| Got::Nothing).map_err(Frame),
             HelloReply => read_hello_reply(peer).map(Got::State),
-            Setup | Create | List => {
+            Setup | Create | List | Reveal => {
                 let (outcome, secret, master) = request(peer);
                 let secret = |length| start(&secret, length);
                 let master = |length| start(&master, length);
@@ -132,6 +144,14 @@ impl Reader {
                         assert_eq!(secret(0), []);
                         Got::After(after, master(master_password_length))
                     }
+                    Request::Reveal {
+                        name,
+                        username,
+                        master_password_length,
+                    } => {
+                        assert_eq!(secret(0), []);
+                        Got::Wanted(name, username, master(master_password_length))
+                    }
                 })
             }
             SetupReply => {
@@ -142,6 +162,17 @@ impl Reader {
             }
             ListReply => {
                 read_list_reply(peer, 2, None).map(|(answer, state)| Got::Listed(answer, state))
+            }
+            RevealReply => {
+                let mut password = [UNTOUCHED; LONGEST_PASSWORD];
+                let (answer, state) = read_reveal_reply(peer, 2, &mut password)?;
+                let length = match answer {
+                    Ok(Revealed::One {
+                        password_length, ..
+                    }) => password_length,
+                    _ => 0,
+                };
+                Ok(Got::Found(answer, start(&password, length), state))
             }
         }
     }
@@ -174,6 +205,11 @@ impl Reader {
         if (self, code) == (ListReply, 0) {
             fields.extend(listed(&part(1, false)));
         }
+        if self == RevealReply {
+            let own = FOUND.into_iter().find(|(_, own, _)| *own == code);
+            let found = own.and_then(|(found, ..)| found().ok());
+            fields.extend(found.iter().flat_map(shown));
+        }
         fields
     }
 
@@ -184,7 +220,8 @@ impl Reader {
             SetupReply => RESULTS.map(|(_, code, beside)| (code, beside)).to_vec(),
             CreateReply => ANSWERS.map(|(_, code, beside)| (code, beside)).to_vec(),
             ListReply => LISTS.map(|(_, code, beside)| (code, beside)).to_vec(),
-            Hello | Setup | Create | List => Vec::new(),
+            RevealReply => FOUND.map(|(_, code, beside)| (code, beside)).to_vec(),
+            Hello | Setup | Create | List | Reveal => Vec::new(),
         }
     }
 
@@ -194,7 +231,10 @@ impl Reader {
             (Create, 0) => vec![0, 257, 0x0100_0000, 0xFFFF_FFFF],
             (Create, 1) => vec![257, 0x0100_0000, 0xFFFF_FFFF],
             (Create, 2) => vec![0, 1025, 0x0100_0000, 0xFFFF_FFFF],
-            (Create | Setup, _) => vec![0, 14, 129, 0x0100_0000, 0xFFFF_FFFF],
+            (Reveal, 0) => vec![0, 257, 0x0100_0000, 0xFFFF_FFFF],
+            (Reveal, 1) | (RevealReply, 9) => vec![257, 0x0100_0000, 0xFFFF_FFFF],
+            (RevealReply, 10) => vec![0, 1025, 0x0100_0000, 0xFFFF_FFFF],
+            (Create | Setup | Reveal, _) => vec![0, 14, 129, 0x0100_0000, 0xFFFF_FFFF],
             _ => {
                 let near = (0..=size.saturating_add(8)).filter(|length| *length != size);
                 near.chain([0xFFFF_FFFF]).collect()
@@ -210,8 +250,13 @@ impl Reader {
             HelloReply => self.reply(0, [2, 4, 12], BUILD),
             SetupReply => self.reply(3, [2, 4, 12], BUILD),
             Create => login(NAME, USERNAME, PASSWORD),
-            CreateReply | ListReply => self.reply(0, [3, 0, 0], BUILD),
+            CreateReply | ListReply | RevealReply => self.reply(0, [3, 0, 0], BUILD),
             List => vec![field(0x10, &ID), field(0x20, MASTER)],
+            Reveal => vec![
+                field(0x10, NAME),
+                field(0x11, USERNAME),
+                field(0x20, MASTER),
+            ],
         }
     }
 
@@ -325,6 +370,38 @@ fn listed(part: &ListPart) -> Vec<Vec<u8>> {
     ids.chain(names).chain(usernames).chain(more).collect()
 }
 
+/// The own fields of the reply to the request to show a login, with the made-up password.
+fn shown(found: &Revealed) -> Vec<Vec<u8>> {
+    let username = |text: &String| field(0x11, text.as_bytes());
+    match found {
+        Revealed::None => vec![],
+        Revealed::One { username: text, .. } => vec![username(text), field(0x15, PASSWORD)],
+        Revealed::Several(usernames) => usernames.iter().map(username).collect(),
+    }
+}
+
+/// One login with the made-up username and password.
+fn one() -> Revealed {
+    Revealed::One {
+        username: str::from_utf8(USERNAME).unwrap().to_owned(),
+        password_length: PASSWORD.len(),
+    }
+}
+
+/// Several logins, whose usernames are made up.
+fn several(count: usize) -> Revealed {
+    Revealed::Several((0..count).map(|at| format!("somebody {at}")).collect())
+}
+
+/// Writes the reply to the request to show a login, with the made-up password.
+fn write_found(
+    to: &mut impl Write,
+    state: VaultState,
+    answer: Result<&Revealed, ListError>,
+) -> io::Result<()> {
+    write_reveal_reply(to, 2, state, answer, PASSWORD)
+}
+
 fn refusal(proto: u16, op_id: u64, code: u32) -> Vec<u8> {
     frame(proto, 0x8000, op_id, &number(0x01, 2, code))
 }
@@ -381,6 +458,17 @@ const LISTS: [(Result<(), ListError>, u32, &[u32]); 4] = [
     (Err(ListError::KeyNotOpened), 30, &[3]),
 ];
 
+/// The same for a login that is to be shown, with one example of each answer, from the amendment on that call.
+type Example = fn() -> Result<Revealed, ListError>;
+const FOUND: [(Example, u32, &[u32]); 6] = [
+    (|| Ok(one()), 0, &[3]),
+    (|| Err(ListError::VaultLocked), 3, &[1, 2]),
+    (|| Ok(Revealed::None), 4, &[3]),
+    (|| Ok(several(2)), 6, &[3]),
+    (|| Err(ListError::StorageError), 17, &[1, 2, 3]),
+    (|| Err(ListError::KeyNotOpened), 30, &[3]),
+];
+
 const REFUSALS: [(ReplyError, u32); 2] = [(ReplyError::Outdated, 1), (ReplyError::Refused, 2)];
 
 /// Every frame of protocol version 1 that a reader accepts, with what it means. Of the frames with a
@@ -391,6 +479,7 @@ fn valid(reader: Reader) -> Vec<(Vec<u8>, Outcome)> {
             Setup => Got::Entries(MASTER.to_vec(), AGAIN.to_vec()),
             Create => Got::Login([NAME, USERNAME, PASSWORD, MASTER].map(<[u8]>::to_vec)),
             List => Got::After(Some(ID), MASTER.to_vec()),
+            Reveal => Got::Wanted(NAME.to_vec(), Some(USERNAME.to_vec()), MASTER.to_vec()),
             _ => Got::Nothing,
         };
         return vec![(reader.frame(&reader.fields()), Ok(got))];
@@ -415,6 +504,12 @@ fn valid(reader: Reader) -> Vec<(Vec<u8>, Outcome)> {
                 for (outcome, code, beside) in LISTS {
                     let answer = outcome.map(|()| part(1, false));
                     add(code, beside, Got::Listed(answer, state));
+                }
+            }
+            RevealReply => {
+                for (answer, code, beside) in FOUND {
+                    let password = if code == 0 { PASSWORD } else { &[] };
+                    add(code, beside, Got::Found(answer(), password.to_vec(), state));
                 }
             }
             _ => {
@@ -468,6 +563,29 @@ fn one_example_of_each_message_has_the_bytes_of_the_record() {
         0012 00000008 736f6d65626f6479 0013 00000001 01";
     let list = |to: &mut Vec<u8>| write_list_reply(to, 2, VaultState::Locked, Ok(&part(1, true)));
     is(written(list), expected);
+    let reveal =
+        |username| written(|to| write_reveal(to, 2, "Made-up mail", username, &master(MASTER)));
+    let expected = "0000002f 0001 0018 0000000000000002 0010 0000000c 4d6164652d7570206d61696c
+        0020 00000017 6d6164652d7570206d61737465722070617373776f7264";
+    is(reveal(None), expected);
+    let expected = "0000003d 0001 0018 0000000000000002 0010 0000000c 4d6164652d7570206d61696c
+        0011 00000008 736f6d65626f6479
+        0020 00000017 6d6164652d7570206d61737465722070617373776f7264";
+    is(reveal(Some("somebody")), expected);
+    let common = "0004 00000001 00
+        0005 00000001 00 0006 00000002 0003 0007 00000002 0000 0008 00000004 00000000
+        0009 00000002 0000 000a 00000001 00 000b 00000001 00";
+    let found = |answer| written(|to| write_found(to, VaultState::Locked, Ok(&answer)));
+    let expected = format!(
+        "0000006a 0001 8018 0000000000000002 0001 00000002 0000 {common}
+        0011 00000008 736f6d65626f6479 0015 00000010 6d6164652d75702070617373776f7264"
+    );
+    is(found(one()), &expected);
+    let expected = format!(
+        "00000066 0001 8018 0000000000000002 0001 00000002 0006 {common}
+        0011 0000000a 736f6d65626f64792030 0011 0000000a 736f6d65626f64792031"
+    );
+    is(found(several(2)), &expected);
     let refused = |error| written(|to| write_refusal(to, &error));
     let expected = "00000008 0001 8000 0000000000000001 0001 00000002 0001";
     is(refused(FrameError::Outdated { op_id: 1 }), expected);
@@ -504,6 +622,11 @@ fn one_example_of_each_message_has_the_bytes_of_the_record() {
             let outcome = write_list_reply(&mut bytes, 2, state, result.map(|()| &part));
             check(ListReply, code, beside, outcome, bytes);
         }
+        for (answer, code, beside) in FOUND {
+            let mut bytes = Vec::new();
+            let outcome = write_found(&mut bytes, state, answer().as_ref().map_err(|error| *error));
+            check(RevealReply, code, beside, outcome, bytes);
+        }
     }
 }
 
@@ -539,7 +662,7 @@ fn the_header_is_checked_in_the_order_of_the_record() {
         }
         // The side that serves requests accepts each request after the hello.
         let accepted: &[u16] = match reader {
-            Setup | Create | List => &[0x0013, 0x0060, 0x0061],
+            Setup | Create | List | Reveal => &[0x0013, 0x0018, 0x0060, 0x0061],
             _ => &[own, 0x8000],
         };
         let refused = |kind: &u16| !accepted.contains(kind);
@@ -592,14 +715,26 @@ fn a_refusal_frame_is_read_with_any_version_and_only_with_its_one_length() {
 
 #[test]
 fn each_field_is_checked_before_its_value_is_read() {
-    for reader in [Hello, HelloReply, Setup, SetupReply, Create, CreateReply] {
+    for reader in [
+        Hello,
+        HelloReply,
+        Setup,
+        SetupReply,
+        Create,
+        CreateReply,
+        Reveal,
+        RevealReply,
+    ] {
         let fields = reader.fields();
         for (place, own) in fields.iter().enumerate() {
             let (before, after) = (&fields[..place], &fields[place + 1..]);
             let start = HEADER + before.concat().len();
             let with = |new: &[Vec<u8>]| reader.frame(&[before, new, after].concat());
             let size = own.len() - HEAD;
-            reader.refuses(&with(&[]), Tag, start + HEAD);
+            // The username of the request to show a login is the one field here that can be left out.
+            if (reader, place) != (Reveal, 1) {
+                reader.refuses(&with(&[]), Tag, start + HEAD);
+            }
             // A tag that no table has, and those of other replies: a detail, a wait, peer fields.
             for other in [0u16, 2, 3, 0x12, 0x13, 0x14, 0x7FFF] {
                 let new = [&other.to_be_bytes()[..], &own[2..]].concat();
@@ -675,7 +810,7 @@ fn only_the_codes_states_reasons_and_details_of_this_release_are_read() {
 
 #[test]
 fn a_reply_is_refused_when_its_code_and_its_state_contradict_each_other() {
-    for reader in [SetupReply, CreateReply, ListReply] {
+    for reader in [SetupReply, CreateReply, ListReply, RevealReply] {
         for (code, beside) in reader.codes() {
             for (_, numbers) in states() {
                 let mut fields = reader.reply(code, numbers, BUILD);
@@ -770,7 +905,8 @@ fn a_request_needs_all_its_fields_in_their_order() {
 }
 
 /// The places of the master password, and of the second entry of setup, in the fields of a request.
-const MASTER_PLACES: [(Reader, usize); 4] = [(Setup, 0), (Setup, 1), (Create, 3), (List, 1)];
+const MASTER_PLACES: [(Reader, usize); 5] =
+    [(Setup, 0), (Setup, 1), (Create, 3), (List, 1), (Reveal, 2)];
 
 /// The fields of `reader` with `value` in the field at `place`.
 fn with_value(reader: Reader, place: usize, value: &[u8]) -> Vec<Vec<u8>> {
@@ -794,7 +930,9 @@ fn a_master_password_is_read_at_its_bounds_and_as_it_was_sent() {
             let (outcome, taken) = reader.read(&bytes);
             let read = match outcome.unwrap() {
                 Got::Entries(first, second) => [first, second][place].clone(),
-                Got::Login([.., master]) | Got::After(_, master) => master,
+                Got::Login([.., master]) | Got::After(_, master) | Got::Wanted(.., master) => {
+                    master
+                }
                 other => panic!("{other:?}"),
             };
             assert_eq!((&read[..], taken), (value, bytes.len()));
@@ -900,12 +1038,18 @@ impl Write for Places<Vec<u8>> {
 
 #[test]
 fn a_secret_goes_between_the_stream_and_the_memory_of_the_caller_only() {
-    let mut streams = [(); 3].map(|()| Places(Vec::new(), Vec::new()));
-    let [setup, login, list] = &mut streams;
+    let mut streams = [(); 4].map(|()| Places(Vec::new(), Vec::new()));
+    let [setup, login, list, reveal] = &mut streams;
     write_setup(setup, 2, &master(MASTER), &master(AGAIN)).unwrap();
     create(login, "Made-up mail", "somebody", PASSWORD).unwrap();
     write_list(list, 2, Some(ID), &master(MASTER)).unwrap();
-    let secrets = [&[MASTER, AGAIN][..], &[PASSWORD, MASTER], &[MASTER]];
+    write_reveal(reveal, 2, "Made-up mail", None, &master(MASTER)).unwrap();
+    let secrets = [
+        &[MASTER, AGAIN][..],
+        &[PASSWORD, MASTER],
+        &[MASTER],
+        &[MASTER],
+    ];
     for (Places(bytes, calls), secrets) in streams.into_iter().zip(secrets) {
         // One call with every field that is not secret, then for each secret one with its tag and length
         // and one with its value from where it was.
@@ -1069,6 +1213,127 @@ fn a_part_of_the_list_that_would_be_refused_is_not_written() {
 }
 
 #[test]
+fn what_was_found_is_read_at_its_bounds_and_as_it_was_sent() {
+    let locked = VaultState::Locked;
+    let long = [b'x'; LONGEST_PASSWORD];
+    let several = |count: usize| Revealed::Several(vec!["\u{202e}x".repeat(64); count]);
+    let one = |username: String, password_length| Revealed::One {
+        username,
+        password_length,
+    };
+    for (found, password) in [
+        (one(String::new(), 1), &b"\xFF"[..]),
+        (one("\u{e9}".repeat(128), 1024), &long),
+        (one("name".to_owned(), 4), b"\0\x1B\r\n"),
+        (several(0), b""),
+        (several(2), b""),
+        (several(100), b""),
+        (
+            Revealed::Several(vec![String::new(), "name".to_owned()]),
+            b"",
+        ),
+    ] {
+        // Only the bytes that belong to the password leave the buffer.
+        let buffer = [password, b"made up, not sent"].concat();
+        let bytes = written(|to| write_reveal_reply(to, 2, locked, Ok(&found), &buffer));
+        assert!(bytes.len() <= HEADER + RevealReply.numbers().2);
+        let (got, length) = (
+            Got::Found(Ok(found), password.to_vec(), locked),
+            bytes.len(),
+        );
+        assert_eq!(RevealReply.read(&bytes), (Ok(got), length));
+    }
+    // A name and a username are bytes, and no username is another request than an empty one.
+    for (name, username) in [
+        (&b"x"[..], None),
+        (&long[..256], Some(&b""[..])),
+        (b"\xFF\0", Some(&long[..256])),
+        (b"x", Some(b"\xC3\n")),
+    ] {
+        let own = username.map(|text| field(0x11, text));
+        let fields = [Some(field(0x10, name)), own, Some(field(0x20, MASTER))];
+        let bytes = Reveal.frame(&fields.into_iter().flatten().collect::<Vec<_>>());
+        let got = Got::Wanted(name.to_vec(), username.map(<[u8]>::to_vec), MASTER.to_vec());
+        assert_eq!(Reveal.read(&bytes), (Ok(got), bytes.len()));
+    }
+}
+
+#[test]
+fn an_answer_with_other_fields_than_its_code_has_is_refused() {
+    let username = || field(0x11, USERNAME);
+    let password = || field(0x15, PASSWORD);
+    for (code, own, rule) in [
+        (0, vec![], Tag),
+        (0, vec![username()], Tag),
+        (0, vec![password()], Tag),
+        (0, vec![username(), username()], Tag),
+        (0, vec![username(), password(), password()], TrailingBytes),
+        (0, vec![field(0x11, b"\xFF"), password()], Value),
+        (4, vec![username()], TrailingBytes),
+        (6, vec![username()], Value),
+        (6, vec![username(), username(), password()], TrailingBytes),
+        (6, vec![username(), field(0x11, b"\xC3")], Value),
+        (6, vec![username(), field(0x11, &[b'x'; 257])], FieldLength),
+        (6, vec![username(); 101], TrailingBytes),
+        (17, vec![username()], TrailingBytes),
+        (30, vec![username(), password()], TrailingBytes),
+    ] {
+        let common = RevealReply.reply(99, [3, 0, 0], BUILD)[1..].to_vec();
+        let fields = [vec![number(0x01, 2, code)], common, own].concat();
+        let bytes = RevealReply.frame(&fields);
+        RevealReply.refuses(&bytes, rule, bytes.len());
+    }
+}
+
+#[test]
+fn a_message_on_a_login_to_show_that_would_be_refused_is_not_written() {
+    let long = "x".repeat(257);
+    let refused = |write: &dyn Fn(&mut Vec<u8>) -> io::Result<()>| {
+        let mut bytes = Vec::new();
+        let outcome = write(&mut bytes);
+        assert_eq!(outcome.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(bytes, []);
+    };
+    for (name, username) in [("", None), (&*long, None), ("name", Some(&*long))] {
+        refused(&|to| write_reveal(to, 2, name, username, &master(MASTER)));
+    }
+    let one = |username: &str, password_length| Revealed::One {
+        username: username.to_owned(),
+        password_length,
+    };
+    for found in [
+        several(1),
+        several(101),
+        Revealed::Several(vec![String::new(), long.clone()]),
+        one(&long, 1),
+        one("", 0),
+        one("", 1025),
+        one("", 2001),
+    ] {
+        refused(&|to| write_reveal_reply(to, 2, VaultState::Locked, Ok(&found), &[b'x'; 2000]));
+    }
+}
+
+/// As in the test of the requests.
+#[test]
+fn a_shown_password_goes_between_the_stream_and_the_memory_of_the_caller_only() {
+    let mut sent = Places(Vec::new(), Vec::new());
+    write_found(&mut sent, VaultState::Locked, Ok(&one())).unwrap();
+    let Places(bytes, calls) = sent;
+    assert_eq!(calls.len(), 3);
+    assert_eq!(calls[1].1, HEAD);
+    assert_eq!(calls[2], (PASSWORD.as_ptr(), PASSWORD.len()));
+    let mut password = [UNTOUCHED; LONGEST_PASSWORD];
+    let mut stream = Places(&bytes[..], Vec::new());
+    let (answer, _) = read_reveal_reply(&mut stream, 2, &mut password).unwrap();
+    assert_eq!(answer, Ok(one()));
+    let straight = (password.as_ptr(), PASSWORD.len());
+    assert_eq!(stream.1.last(), Some(&straight));
+    let read: usize = stream.1.iter().map(|(_, length)| *length).sum();
+    assert_eq!(read, bytes.len());
+}
+
+#[test]
 fn a_valid_message_is_read_whole_and_a_cut_one_is_an_error_of_the_stream() {
     for reader in READERS {
         for (bytes, outcome) in valid(reader) {
@@ -1102,7 +1367,7 @@ fn a_changed_byte_gives_another_valid_message_or_an_error() {
                 let end = HEADER + usize::try_from(length).unwrap();
                 assert!(taken <= end, "{taken} of {end}: {input:02x?}");
                 let expected = match &outcome {
-                    // A login, an item id and a list can have other bytes: then these are what was read.
+                    // A login, an item id, a list and a username can have other bytes: then these are what was read.
                     // So can a master password.
                     Ok(Got::Entries(first, second)) => {
                         written(|to| write_setup(to, 2, &master(first), &master(second)))
@@ -1119,6 +1384,15 @@ fn a_changed_byte_gives_another_valid_message_or_an_error() {
                     }
                     Ok(Got::After(after, password)) => {
                         written(|to| write_list(to, 2, *after, &master(password)))
+                    }
+                    // A request for the list can turn into this one.
+                    Ok(Got::Wanted(name, username, typed)) => {
+                        let username = username.iter().map(|text| field(0x11, text));
+                        let fields = [field(0x10, name)].into_iter().chain(username);
+                        Reveal.frame(&fields.chain([field(0x20, typed)]).collect::<Vec<_>>())
+                    }
+                    Ok(Got::Found(Ok(found), password, state)) => {
+                        written(|to| write_reveal_reply(to, 2, *state, Ok(found), password))
                     }
                     Ok(Got::Listed(Ok(part), state)) => {
                         written(|to| write_list_reply(to, 2, *state, Ok(part)))

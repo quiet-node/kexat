@@ -21,8 +21,8 @@ pub(crate) const QUESTION_AGAIN: &CStr = c"Master password again (not shown): ";
 /// The room for an answer: the longest one and the two bytes more that [`read_hidden`] needs.
 const HIDDEN_ROOM: usize = LONGEST_HIDDEN + 2;
 
-/// Opens the terminal of this process. Each command does this first of all, so that without a terminal
-/// nothing is started and nothing waits.
+/// Opens the terminal of this process. Each command does this first of all, and `kexat get` right after the
+/// check of its output, so that without a terminal nothing is started and nothing waits.
 ///
 /// # Errors
 ///

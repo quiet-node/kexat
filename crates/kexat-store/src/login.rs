@@ -1,7 +1,8 @@
-//! Saves a login as one row of the table `login`, and lists the saved logins. A row holds two ids and the
-//! sealed bytes, in which the name, the username and the password stand together (ADR 0013, ADR 0051).
+//! Saves a login as one row of the table `login`, lists the saved logins and finds one by its name. A row
+//! holds two ids and the sealed bytes, in which the name, the username and the password stand together
+//! (ADR 0013, ADR 0051).
 
-use std::ops::ControlFlow;
+use std::{mem, ops::ControlFlow};
 
 use kexat_crypto::{
     SEAL_OVERHEAD, ValueKey, ValuePlace, derive_value_key, equal_bytes, open_value, plaintext_part,
@@ -27,6 +28,21 @@ pub struct LoginEntry {
     pub name: String,
     /// The username, which is empty for a login without one.
     pub username: String,
+}
+
+/// What a search by name found.
+pub enum FoundLogin {
+    /// No saved login fits.
+    None,
+    /// One login fits.
+    One {
+        /// Its username, which is empty for a login without one.
+        username: String,
+        /// Its password.
+        password: SecretBuf,
+    },
+    /// Several logins fit. These are their usernames, or none when there are more than asked for.
+    Several(Vec<String>),
 }
 
 impl OpenVault {
@@ -130,6 +146,57 @@ impl OpenVault {
         Ok((entries, next.is_some()))
     }
 
+    /// Finds the login with this name and this username, both byte for byte. An empty username means the
+    /// login without one, and `None` means any username. Of several logins it gives the usernames, at most
+    /// `most` or none at all, in the order of their ids.
+    ///
+    /// It opens one login after the other. With a username it ends at the login that fits, because no
+    /// second one can. Only then a damaged login behind it is not met (ADR 0060, amendment "`reveal` in
+    /// 0.0.1", points 3 and 5). It holds one password at most, and wipes it when a second login fits.
+    ///
+    /// # Errors
+    ///
+    /// After either error the caller drops the vault.
+    ///
+    /// - [`StoreError::Damaged`] when a page of the database or a login that it opens does not pass its
+    ///   check, or a login that fits has no password.
+    /// - [`StoreError::Storage`] when the system or the database refuses a step.
+    pub fn find_by_name(
+        &self,
+        name: &[u8],
+        username: Option<&[u8]>,
+        most: usize,
+    ) -> Result<FoundLogin, StoreError> {
+        let mut key_buffer = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
+        let key = self.value_key(&mut key_buffer)?;
+        let mut found = FoundLogin::None;
+        // As in the list, the error of a login goes through `read` as a value.
+        let ended = self.store.database.read(|db| {
+            Ok(find_login(db, &key, None, |_, login| {
+                if !fits(login, name, username) {
+                    return ControlFlow::Continue(());
+                }
+                match found_with(mem::replace(&mut found, FoundLogin::None), login) {
+                    Ok(now) => found = now,
+                    Err(error) => return ControlFlow::Break(Err(error)),
+                }
+                if let FoundLogin::Several(usernames) = &mut found
+                    && usernames.len() > most
+                {
+                    usernames.clear();
+                    return ControlFlow::Break(Ok(()));
+                }
+                if username.is_some() {
+                    ControlFlow::Break(Ok(()))
+                } else {
+                    ControlFlow::Continue(())
+                }
+            }))
+        })??;
+        ended.unwrap_or(Ok(()))?;
+        Ok(found)
+    }
+
     /// Derives the key that seals the logins of this vault into `buffer`, which has [`KEY_LENGTH`] bytes.
     ///
     /// # Errors
@@ -186,18 +253,50 @@ fn is_saved(
     username: &str,
 ) -> Result<bool, StoreError> {
     let found = find_login(db, key, None, |_, saved| {
-        // `&` and not `&&`, so the username is compared whatever the name gave. Only the lengths can
-        // end one of the two comparisons early.
-        let saved_username = saved.username.unwrap_or_default();
-        if equal_bytes(saved.name.as_bytes(), name.as_bytes())
-            & equal_bytes(saved_username.as_bytes(), username.as_bytes())
-        {
+        if fits(saved, name.as_bytes(), Some(username.as_bytes())) {
             ControlFlow::Break(())
         } else {
             ControlFlow::Continue(())
         }
     })?;
     Ok(found.is_some())
+}
+
+/// Whether the login has this name and this username. An absent username counts as equal to an empty one,
+/// and `None` takes any.
+fn fits(login: &LoginPayload<'_>, name: &[u8], username: Option<&[u8]>) -> bool {
+    let saved = login.username.unwrap_or_default().as_bytes();
+    // `&` and not `&&`, so the username is compared whatever the name gave. Only the lengths can end one
+    // of the two comparisons early.
+    equal_bytes(login.name.as_bytes(), name) & username.is_none_or(|text| equal_bytes(saved, text))
+}
+
+/// What the search has found with one more login that fits. A second one wipes the password of the first.
+///
+/// # Errors
+///
+/// [`StoreError::Damaged`] when the login has no password, [`StoreError::Storage`] when there is no buffer
+/// for it.
+fn found_with(before: FoundLogin, login: &LoginPayload<'_>) -> Result<FoundLogin, StoreError> {
+    let saved = login.password.as_ref().ok_or(StoreError::Damaged)?.expose();
+    let username = login.username.unwrap_or_default().to_owned();
+    Ok(match before {
+        FoundLogin::None => {
+            let mut password = SecretBuf::new(saved.len()).map_err(|error| match error {
+                SecretBufError::Length => StoreError::Damaged,
+                SecretBufError::Memory | SecretBufError::Lock => StoreError::Storage,
+            })?;
+            password.expose_mut().copy_from_slice(saved);
+            FoundLogin::One { username, password }
+        }
+        FoundLogin::One {
+            username: first, ..
+        } => FoundLogin::Several(vec![first, username]),
+        FoundLogin::Several(mut usernames) => {
+            usernames.push(username);
+            FoundLogin::Several(usernames)
+        }
+    })
 }
 
 /// Opens the saved logins after the id `after`, or all of them, and gives each to `visit` until that

@@ -2,8 +2,9 @@
 
 use kexat_ipc::message::Fault;
 
-/// Why there is no new vault, no saved login or no list, or why it is not known. It holds nothing from outside this
-/// program, so no foreign text or system error can reach the terminal (AGENTS.md section 7.4).
+/// Why there is no new vault, no saved login, no list or no login on the screen, or why it is not known. It
+/// holds nothing from outside this program, so no foreign text or system error can reach the terminal
+/// (AGENTS.md section 7.4).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Problem {
     /// The words after `kexat` are no command.
@@ -12,6 +13,8 @@ pub(crate) enum Problem {
     NoTerminal,
     /// `kexat add --password-stdin` has a terminal as its standard input.
     ShownInput,
+    /// The output of `kexat get` is no terminal.
+    HiddenOutput,
     /// `HOME` names no folder.
     NoHome,
     /// The home folder is not that of the user who runs this program, as with `sudo` on macOS.
@@ -80,7 +83,7 @@ pub(crate) enum Problem {
     NoInput,
     /// macOS refused the limit for core dumps or the locked memory, so no password may be read.
     SystemRefused,
-    /// There is no vault to save a login in or to list.
+    /// There is no vault to save a login in, to list or to show a login from.
     NoVault,
     /// A login with this name and this username was there before.
     LoginExists,
@@ -89,7 +92,16 @@ pub(crate) enum Problem {
     /// The list did not come whole: a part is missing or is not one that `kexatd` may send, the answer is
     /// `storage_error`, or the list has too many parts.
     NoList,
-    /// The list is there, and the output of this program did not take all of it.
+    /// No login has the name and the username, or none can have them.
+    NoLogin,
+    /// Several logins have the name, and their usernames are on the screen.
+    SeveralLogins,
+    /// More logins have the name than an answer has room for.
+    TooManyLogins,
+    /// The login did not come whole: the answer is missing, is not one that `kexatd` may send, or is
+    /// `storage_error`.
+    NotArrived,
+    /// The list or the login is there, and the output of this program did not take all of it.
     NotShown,
 }
 
@@ -111,7 +123,7 @@ impl Problem {
     /// has saved nothing.
     pub(crate) const fn exit_code(self) -> u8 {
         match self {
-            Self::Usage | Self::NoTerminal | Self::ShownInput => 2,
+            Self::Usage | Self::NoTerminal | Self::ShownInput | Self::HiddenOutput => 2,
             Self::LoginExists => 3,
             Self::SaveUnknown => 4,
             _ => 1,
@@ -123,13 +135,16 @@ impl Problem {
     pub(crate) const fn sentence(self) -> &'static str {
         match self {
             Self::Usage => {
-                "The commands are kexat setup, kexat add [--name <name>] [--username <username>], which asks in the terminal for the password and for what is not given, and kexat add --name <name> [--username <username>] --password-stdin, which reads the password from standard input: a program that hands over a password has seen it. kexat list shows the names and the usernames of the saved logins."
+                "The commands are kexat setup, kexat add [--name <name>] [--username <username>], which asks in the terminal for the password and for what is not given, and kexat add --name <name> [--username <username>] --password-stdin, which reads the password from standard input: a program that hands over a password has seen it. kexat list shows the names and the usernames of the saved logins. kexat get <name> [<username>] asks for the master password and shows one of them with its password in the terminal."
             }
             Self::NoTerminal => {
                 "Kexat asks for the master password in a terminal on macOS and has none here, so nothing was done: open a Terminal window and run the command there."
             }
             Self::ShownInput => {
                 "With --password-stdin, the terminal would show the password that you type, so nothing was saved: leave --password-stdin out, and Kexat asks for the password."
+            }
+            Self::HiddenOutput => {
+                "Kexat shows a password only in a terminal window, and the output of this command goes somewhere else, so nothing was asked and nothing is shown: type the command yourself in a terminal window, without > or | behind it, and with ssh -t if you run it over ssh."
             }
             Self::NoHome => {
                 "Your home folder was not found, so nothing was done: open a new Terminal window and run the command again."
@@ -231,8 +246,20 @@ impl Problem {
             Self::NoList => {
                 "The list of your logins did not arrive whole, so none of it is shown: run the command again, and if this comes back, free some space on the disk and restart your Mac."
             }
+            Self::NoLogin => {
+                "No saved login has this name, or none has it with this username, so nothing is shown: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for."
+            }
+            Self::SeveralLogins => {
+                "Several logins have this name, so no password is shown: run kexat get again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for."
+            }
+            Self::TooManyLogins => {
+                "More than 100 logins have this name, so no password and no username is shown: run kexat list to find the username, and run kexat get again with the name and that username. Where \\u{...} stands in a name or username, type the sign that it stands for."
+            }
+            Self::NotArrived => {
+                "The login did not arrive whole, so nothing of it is shown: run the command again, and if this comes back, free some space on the disk and restart your Mac."
+            }
             Self::NotShown => {
-                "The list of your logins could not be written in full, so do not rely on what is there: run the command again."
+                "What you asked for could not be written in full, so do not rely on what is there: run the command again."
             }
         }
     }
@@ -271,6 +298,7 @@ mod tests {
             (Problem::Usage, 2),
             (Problem::NoTerminal, 2),
             (Problem::ShownInput, 2),
+            (Problem::HiddenOutput, 2),
             (Problem::LoginExists, 3),
             (Problem::SaveUnknown, 4),
             (Problem::NoVault, 1),
@@ -282,6 +310,10 @@ mod tests {
             (Problem::OtherKeyFile, 1),
             (Problem::AnswerLost, 1),
             (Problem::NoList, 1),
+            (Problem::NoLogin, 1),
+            (Problem::SeveralLogins, 1),
+            (Problem::TooManyLogins, 1),
+            (Problem::NotArrived, 1),
             (Problem::NotShown, 1),
             (Problem::Damaged, 1),
             (Problem::NoAnswer, 1),
@@ -325,6 +357,39 @@ mod tests {
             (
                 Problem::AnswerLost,
                 "The answer to this setup was lost, but there is a vault: run kexat list to see whether your master password opens it.",
+            ),
+        ] {
+            assert_eq!(problem.sentence(), sentence, "{problem:?}");
+        }
+    }
+
+    /// ADR 0059, amendment "what `kexat get` shows", point 6, fixes these sentences.
+    #[test]
+    fn the_sentences_about_a_shown_login_are_those_of_the_record() {
+        for (problem, sentence) in [
+            (
+                Problem::HiddenOutput,
+                "Kexat shows a password only in a terminal window, and the output of this command goes somewhere else, so nothing was asked and nothing is shown: type the command yourself in a terminal window, without > or | behind it, and with ssh -t if you run it over ssh.",
+            ),
+            (
+                Problem::NoLogin,
+                "No saved login has this name, or none has it with this username, so nothing is shown: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for.",
+            ),
+            (
+                Problem::SeveralLogins,
+                "Several logins have this name, so no password is shown: run kexat get again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for.",
+            ),
+            (
+                Problem::TooManyLogins,
+                "More than 100 logins have this name, so no password and no username is shown: run kexat list to find the username, and run kexat get again with the name and that username. Where \\u{...} stands in a name or username, type the sign that it stands for.",
+            ),
+            (
+                Problem::NotArrived,
+                "The login did not arrive whole, so nothing of it is shown: run the command again, and if this comes back, free some space on the disk and restart your Mac.",
+            ),
+            (
+                Problem::NotShown,
+                "What you asked for could not be written in full, so do not rely on what is there: run the command again.",
             ),
         ] {
             assert_eq!(problem.sentence(), sentence, "{problem:?}");

@@ -7,10 +7,10 @@ use std::sync::mpsc::{Receiver, SyncSender};
 
 use kexat_crypto::equal_bytes;
 use kexat_ipc::message::{
-    CreateError, Fault, ListError, ListPart, ListedLogin, MOST_LISTED, NewLogin, SetupError,
-    VaultState,
+    CreateError, Fault, LONGEST_PASSWORD, ListError, ListPart, ListedLogin, MOST_LISTED, NewLogin,
+    Revealed, SetupError, VaultState,
 };
-use kexat_store::{DATABASE, ItemId, KEY_FILE, LoginEntry, OpenVault, StoreError};
+use kexat_store::{DATABASE, FoundLogin, ItemId, KEY_FILE, LoginEntry, OpenVault, StoreError};
 use kexat_sys::SecretBuf;
 
 /// The folder of the vault in the folder of Kexat. Only `kexat_store::create` makes it.
@@ -26,12 +26,20 @@ pub(crate) type Saved = Result<[u8; 16], CreateError>;
 /// code for the reply.
 pub(crate) type Listed = Result<(ListPart, Place), ListError>;
 
+/// The answer to a request to show a login: what was found, with the password if it is one login, or the code
+/// for the reply.
+pub(crate) type Shown = Result<(Revealed, Option<SecretBuf>), ListError>;
+
 /// The step that saves a name, a username and a password.
 type AddLogin = fn(&mut OpenVault, &str, &str, &[u8]) -> Result<ItemId, StoreError>;
 
 /// The step that reads the logins after this item id, at most so many, and whether more follow.
 type ListLogins =
     fn(&OpenVault, Option<[u8; 16]>, usize) -> Result<(Vec<LoginEntry>, bool), StoreError>;
+
+/// The step that finds the login with this name and this username, or any username. Of several logins it gives
+/// at most so many usernames, or none.
+type FindLogin = fn(&OpenVault, &[u8], Option<&[u8]>, usize) -> Result<FoundLogin, StoreError>;
 
 /// The steps of the store: those of [`STORE`], or a test in front of some of them.
 pub(crate) struct Steps {
@@ -40,6 +48,7 @@ pub(crate) struct Steps {
     pub(crate) open: fn(&Path, SecretBuf, usize) -> Result<OpenVault, StoreError>,
     pub(crate) add: AddLogin,
     pub(crate) list: ListLogins,
+    pub(crate) find: FindLogin,
 }
 
 /// The steps as the store has them, the only ones outside the tests.
@@ -49,6 +58,7 @@ pub(crate) const STORE: Steps = Steps {
     open: kexat_store::open,
     add: OpenVault::add_login,
     list: OpenVault::list_logins,
+    find: OpenVault::find_by_name,
 };
 
 /// An entry of the master password, in the locked buffer that the connection has read it into. It moves with
@@ -92,6 +102,14 @@ pub(crate) enum Job {
         Option<Place>,
         Entry,
         SyncSender<(Listed, VaultState)>,
+    ),
+    /// The login with this name and this username, or the only one with this name, and the master password.
+    /// The answer is the outcome, and the state after it.
+    Reveal(
+        Vec<u8>,
+        Option<Vec<u8>>,
+        Entry,
+        SyncSender<(Shown, VaultState)>,
     ),
     /// The end of the process, because no connection can come any more.
     End,
@@ -287,13 +305,74 @@ impl Vault {
         kept: Option<&Place>,
         entry: Entry,
     ) -> Listed {
+        let list = self.steps.list;
+        let is_expected = |place: &Place| after.is_none() || kept == Some(place);
+        let read = |vault: &OpenVault| list(vault, after, MOST_LISTED);
+        let ((entries, more), place) = self.read(folder, entry, is_expected, read)?;
+        let listed = |entry: LoginEntry| ListedLogin {
+            id: *entry.item_id.as_bytes(),
+            name: entry.name,
+            username: entry.username,
+        };
+        let logins = entries.into_iter().map(listed).collect();
+        Ok((ListPart { logins, more }, place))
+    }
+
+    /// The login with this name and this username in the vault in `folder`, with its password, or the
+    /// usernames of several logins with the name. `None` is any username.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::list`], for the first part. A password that is too long for the reply counts as damage
+    /// (ADR 0060, amendment "`reveal` in 0.0.1", point 4).
+    fn reveal(
+        &mut self,
+        folder: &Path,
+        name: &[u8],
+        username: Option<&[u8]>,
+        entry: Entry,
+    ) -> Shown {
+        let find = self.steps.find;
+        let read = |vault: &OpenVault| match find(vault, name, username, MOST_LISTED)? {
+            FoundLogin::One { password, .. } if password.expose().len() > LONGEST_PASSWORD => {
+                Err(StoreError::Damaged)
+            }
+            found => Ok(found),
+        };
+        let (found, _) = self.read(folder, entry, |_| true, read)?;
+        Ok(match found {
+            FoundLogin::None => (Revealed::None, None),
+            FoundLogin::One { username, password } => {
+                let password_length = password.expose().len();
+                let one = Revealed::One {
+                    username,
+                    password_length,
+                };
+                (one, Some(password))
+            }
+            FoundLogin::Several(usernames) => (Revealed::Several(usernames), None),
+        })
+    }
+
+    /// Opens the vault in `folder` for one call that only reads, and closes it again. Gives the place of the
+    /// vault too. Without the place that `is_expected` takes, the vault is not opened.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::list`], which are the same for every call that reads.
+    fn read<T>(
+        &mut self,
+        folder: &Path,
+        entry: Entry,
+        is_expected: impl FnOnce(&Place) -> bool,
+        call: impl FnOnce(&OpenVault) -> Result<T, StoreError>,
+    ) -> Result<(T, Place), ListError> {
         self.look(folder);
         if self.state != VaultState::Locked {
             return Err(ListError::VaultLocked);
         }
         // Before the open, as in `save`.
-        let place = place_of(folder).filter(|place| after.is_none() || kept == Some(place));
-        let Some(place) = place else {
+        let Some(place) = place_of(folder).filter(is_expected) else {
             self.look(folder);
             return Err(ListError::StorageError);
         };
@@ -305,19 +384,10 @@ impl Vault {
                 return Err(ListError::VaultLocked);
             }
         };
-        let list = self.steps.list;
-        let found = in_place(folder, &place, || list(&vault, after, MOST_LISTED));
+        let found = in_place(folder, &place, || call(&vault));
         drop(vault);
         match found {
-            Ok((entries, more)) => {
-                let listed = |entry: LoginEntry| ListedLogin {
-                    id: *entry.item_id.as_bytes(),
-                    name: entry.name,
-                    username: entry.username,
-                };
-                let logins = entries.into_iter().map(listed).collect();
-                Ok((ListPart { logins, more }, place))
-            }
+            Ok(found) => Ok((found, place)),
             Err(error) => {
                 self.state_of_failed(folder, error);
                 Err(match error {
@@ -465,6 +535,12 @@ pub(crate) fn run_with(folder: &Path, jobs: &Receiver<Job>, steps: Steps) {
                 let outcome = vault.list(folder, after, kept.as_ref(), entry);
                 let _ = answer.send((outcome, vault.state));
             }
+            Job::Reveal(name, username, entry, answer) => {
+                // The password goes to the connection in its locked buffer. If nobody takes the answer, this
+                // wipes it.
+                let outcome = vault.reveal(folder, &name, username.as_deref(), entry);
+                let _ = answer.send((outcome, vault.state));
+            }
             Job::End => break,
         }
     }
@@ -474,6 +550,7 @@ pub(crate) fn run_with(folder: &Path, jobs: &Receiver<Job>, steps: Steps) {
 pub(crate) mod tests {
     use std::cell::Cell;
     use std::fs::{self, File};
+    use std::mem;
     use std::os::unix::fs::{DirBuilderExt, symlink};
     use std::path::PathBuf;
     use std::sync::mpsc::sync_channel;
@@ -504,6 +581,7 @@ pub(crate) mod tests {
         open: |_, _, _| panic!("an open"),
         add: |_, _, _, _| panic!("a save"),
         list: |_, _, _| panic!("a read"),
+        find: |_, _, _, _| panic!("a search"),
     };
 
     thread_local! {
@@ -544,6 +622,11 @@ pub(crate) mod tests {
         },
         list: |vault, after, most| {
             let found = vault.list_logins(after, most);
+            reach("after the call");
+            found
+        },
+        find: |vault, name, username, most| {
+            let found = vault.find_by_name(name, username, most);
             reach("after the call");
             found
         },
@@ -1128,6 +1211,170 @@ pub(crate) mod tests {
         (answer, vault.state)
     }
 
+    /// What was found for this name and username, with the made-up password if it is one login, and the state
+    /// beside it.
+    fn reveal(
+        vault: &mut Vault,
+        folder: &Path,
+        name: &str,
+        username: Option<&str>,
+    ) -> (Result<(Revealed, Vec<u8>), ListError>, VaultState) {
+        let username = username.map(str::as_bytes);
+        let answer = vault.reveal(folder, name.as_bytes(), username, entry(MASTER));
+        let answer = answer.map(|(found, password)| {
+            let password = password.map_or_else(Vec::new, |password| password.expose().to_vec());
+            (found, password)
+        });
+        (answer, vault.state)
+    }
+
+    /// One login without a username and with this password, as [`reveal`] gives it.
+    fn one(password: &[u8]) -> (Revealed, Vec<u8>) {
+        let one = Revealed::One {
+            username: String::new(),
+            password_length: password.len(),
+        };
+        (one, password.to_vec())
+    }
+
+    #[test]
+    fn a_login_is_shown_only_when_it_is_the_one_that_was_asked_for() {
+        let home = Home::new("reveal");
+        let folder = place(&home);
+        let mut vault = Vault::open(&folder);
+        let refused = (Err(ListError::VaultLocked), VaultState::Uninitialized);
+        assert_eq!(reveal(&mut vault, &folder, "made up", None), refused);
+        let mut vault = new_vault(&folder);
+        let names = ["made up", "made up too"].map(str::to_owned);
+        fill(&folder, &names, "", b"made-up first");
+        fill(&folder, &names[..1], "me", b"made-up second");
+        let none = || (Revealed::None, vec![]);
+        let second = Revealed::One {
+            username: "me".to_owned(),
+            password_length: 14,
+        };
+        let cases = [
+            ("made up too", None, one(b"made-up first")),
+            ("made up", Some(""), one(b"made-up first")),
+            ("made up", Some("me"), (second, b"made-up second".to_vec())),
+            ("made up", Some("Me"), none()),
+            ("Made up", None, none()),
+            ("made", None, none()),
+        ];
+        for (name, username, found) in cases {
+            let answer = reveal(&mut vault, &folder, name, username);
+            assert_eq!(
+                answer,
+                (Ok(found), VaultState::Locked),
+                "{name} {username:?}"
+            );
+        }
+        let (found, state) = reveal(&mut vault, &folder, "made up", None);
+        let (Revealed::Several(mut usernames), password) = found.unwrap() else {
+            panic!("not several logins");
+        };
+        usernames.sort_unstable();
+        assert_eq!(
+            (usernames, state),
+            (vec![String::new(), "me".to_owned()], VaultState::Locked)
+        );
+        assert!(password.is_empty());
+    }
+
+    /// With one login more than the reply has room for, it has no username at all.
+    #[test]
+    fn too_many_logins_with_one_name_give_no_username() {
+        let home = Home::new("reveal-many");
+        let folder = place(&home);
+        let mut vault = new_vault(&folder);
+        let save = |usernames: &mut dyn Iterator<Item = usize>| {
+            let Entry { buffer, length } = entry(MASTER);
+            let mut vault = kexat_store::open(&folder, buffer, length).unwrap();
+            for username in usernames {
+                let username = username.to_string();
+                vault.add_login("made up", &username, b"made up").unwrap();
+            }
+        };
+        let mut numbers = 0..=MOST_LISTED;
+        save(&mut numbers.by_ref().take(MOST_LISTED));
+        let (found, _) = reveal(&mut vault, &folder, "made up", None);
+        assert!(matches!(found.unwrap().0, Revealed::Several(all) if all.len() == MOST_LISTED));
+        save(&mut numbers);
+        let (found, _) = reveal(&mut vault, &folder, "made up", None);
+        assert_eq!(found, Ok((Revealed::Several(vec![]), vec![])));
+    }
+
+    /// The reply has room for the password up to its limit. No request can save a longer one.
+    #[test]
+    fn a_password_over_the_limit_counts_as_damage_only_when_it_would_be_shown() {
+        let home = Home::new("reveal-long");
+        let folder = place(&home);
+        let mut vault = new_vault(&folder);
+        let names = ["longest", "longer"].map(str::to_owned);
+        let longer = vec![b'x'; LONGEST_PASSWORD + 1];
+        fill(&folder, &names[..1], "", &longer[1..]);
+        fill(&folder, &names[1..], "", &longer);
+        let found = (Ok(one(&longer[1..])), VaultState::Locked);
+        assert_eq!(reveal(&mut vault, &folder, "longest", None), found);
+        let refused = (Err(ListError::VaultLocked), degraded(5, 0));
+        assert_eq!(reveal(&mut vault, &folder, "longer", None), refused);
+        // The next request looks anew.
+        assert_eq!(reveal(&mut vault, &folder, "longest", None), found);
+    }
+
+    /// A close of the store removes the write-ahead log only if nothing else has the database open.
+    #[test]
+    fn the_vault_is_closed_when_the_login_is_there() {
+        let close_another = |folder: &Path| {
+            let Entry { buffer, length } = entry(MASTER);
+            let vault = kexat_store::open(folder, buffer, length).unwrap();
+            vault.store.close().unwrap();
+        };
+        let home = Home::new("reveal-closed");
+        let folder = place(&home);
+        let log = folder.join(format!("{DATABASE}-wal"));
+        let mut vault = new_vault(&folder);
+        fill(&folder, &["made up".to_owned()], "", b"made up");
+        change_at("after the call", &folder, close_another);
+        let found = (Ok(one(b"made up")), VaultState::Locked);
+        assert_eq!(reveal(&mut vault, &folder, "made up", None), found);
+        assert!(log.exists());
+        close_another(&folder);
+        assert!(!log.exists());
+    }
+
+    #[test]
+    fn a_login_is_shown_from_the_vault_that_is_there_now() {
+        let home = Home::new("reveal-replaced");
+        let folder = place(&home);
+        let other = folder.with_file_name("other");
+        new_vault(&other);
+        fill(&other, &["made up".to_owned()], "", b"made-up other");
+        let mut vault = new_vault(&folder);
+        fill(&folder, &["made up".to_owned()], "", b"made-up first");
+        let replace = |folder: &Path| {
+            let [other, moved] = ["other", "moved"].map(|name| folder.with_file_name(name));
+            fs::rename(folder, &moved).unwrap();
+            fs::rename(&other, folder).unwrap();
+            fs::rename(&moved, &other).unwrap();
+        };
+        let refused = (Err(ListError::StorageError), VaultState::Locked);
+        for point in ["before the open", "after the open", "after the call"] {
+            change_at(point, &folder, replace);
+            assert_eq!(
+                reveal(&mut vault, &folder, "made up", None),
+                refused,
+                "{point}"
+            );
+        }
+        // Three changes, so the other vault is there.
+        let found = (Ok(one(b"made-up other")), VaultState::Locked);
+        assert_eq!(reveal(&mut vault, &folder, "made up", None), found);
+        replace(&folder);
+        let found = (Ok(one(b"made-up first")), VaultState::Locked);
+        assert_eq!(reveal(&mut vault, &folder, "made up", None), found);
+    }
+
     #[test]
     fn the_list_has_every_login_of_the_vault() {
         let home = Home::new("list");
@@ -1230,6 +1477,10 @@ pub(crate) mod tests {
                 "{point}"
             );
             fs::rename(&moved, &folder).unwrap();
+            change_at(point, &folder, goes);
+            let answer = reveal(&mut vault, &folder, point, None);
+            assert_eq!(answer, (Err(list_error), none), "{point}");
+            fs::rename(&moved, &folder).unwrap();
         }
     }
 
@@ -1270,6 +1521,12 @@ pub(crate) mod tests {
         let answer = vault.list(&folder, None, None, entry(WRONG));
         let refused = (Err(ListError::KeyNotOpened), VaultState::Locked);
         assert_eq!((answer, vault.state), refused);
+        // No search runs, and the answer has neither a name nor a password.
+        let find = mem::replace(&mut vault.steps.find, NO_STEP.find);
+        let answer = vault.reveal(&folder, b"made up", None, entry(WRONG));
+        assert!(matches!(answer, Err(ListError::KeyNotOpened)));
+        assert_eq!(vault.state, VaultState::Locked);
+        vault.steps.find = find;
         assert!(files() == before);
         assert!(save(&mut vault, &folder, "made up", "").0.is_ok());
     }
@@ -1335,6 +1592,20 @@ pub(crate) mod tests {
         // The next request opens the vault anew.
         fs::copy(folder.with_file_name("whole"), folder.join(DATABASE)).unwrap();
         assert_eq!(list(&mut vault, &folder).0.unwrap().len(), 1);
+    }
+
+    /// The same for a login to show.
+    #[test]
+    fn a_search_that_finds_damage_closes_the_vault() {
+        let home = Home::new("reveal-damage");
+        let folder = place(&home);
+        let mut vault = new_vault(&folder);
+        change_at("after the open", &folder, damage);
+        let refused = (Err(ListError::VaultLocked), degraded(5, 0));
+        assert_eq!(reveal(&mut vault, &folder, "made up", None), refused);
+        fs::copy(folder.with_file_name("whole"), folder.join(DATABASE)).unwrap();
+        let (found, _) = reveal(&mut vault, &folder, "made up", None);
+        assert!(matches!(found.unwrap().0, Revealed::One { .. }));
     }
 
     /// The same for a save.
