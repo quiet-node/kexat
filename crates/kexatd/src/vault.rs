@@ -492,6 +492,12 @@ pub(crate) mod tests {
 
     type Open = fn(&Path, SecretBuf, usize) -> Result<OpenVault, StoreError>;
 
+    /// What happens to a file or folder of a vault.
+    type Change = fn(&Path);
+
+    /// One request, with its expected answer.
+    type Ask = fn(&mut Vault, &Path);
+
     /// Steps of which none may run.
     const NO_STEP: Steps = Steps {
         look: |_| panic!("a look"),
@@ -503,11 +509,11 @@ pub(crate) mod tests {
 
     thread_local! {
         /// What happens once to the vault in this folder when a request gets to this point.
-        static CHANGE: Cell<Option<(&'static str, PathBuf, fn(&Path))>> = const { Cell::new(None) };
+        static CHANGE: Cell<Option<(&'static str, PathBuf, Change)>> = const { Cell::new(None) };
     }
 
     /// Lets `change` happen when the next request gets to this point of [`CHANGED`].
-    fn change_at(point: &'static str, folder: &Path, change: fn(&Path)) {
+    fn change_at(point: &'static str, folder: &Path, change: Change) {
         CHANGE.set(Some((point, folder.to_owned(), change)));
     }
 
@@ -816,7 +822,7 @@ pub(crate) mod tests {
             open,
             ..NO_STEP
         };
-        let cases: [(Steps, fn(&mut Vault, &Path), u16); 4] = [
+        let cases: [(Steps, Ask, u16); 4] = [
             (
                 Steps {
                     look: |_| Err(StoreError::Guard),
@@ -837,7 +843,7 @@ pub(crate) mod tests {
             (there(|_, _, _| Err(StoreError::Guard)), first_save, 11),
             (there(|_, _, _| Err(StoreError::NotStarted)), first_list, 13),
         ];
-        let requests: [fn(&mut Vault, &Path); 3] = [first_setup, first_save, first_list];
+        let requests: [Ask; 3] = [first_setup, first_save, first_list];
         for (steps, first, reason) in cases {
             let mut vault = Vault::new(steps);
             first(&mut vault, &folder);
@@ -1298,13 +1304,13 @@ pub(crate) mod tests {
         let mut second = Vault::open(folder);
         assert!(save(&mut second, folder, "made up", "").0.is_ok());
         let file = folder.join(DATABASE);
-        let whole = fs::read(&file).unwrap();
-        let mut damaged = whole.clone();
+        // A copy has the mode of the file too, so the vault is private again when it is copied back.
+        fs::copy(&file, folder.with_file_name("whole")).unwrap();
+        let mut damaged = fs::read(&file).unwrap();
         // A byte in the last page, which is the one of the logins.
         let place = damaged.len().checked_sub(2_000).unwrap();
         damaged[place] ^= 1;
         fs::write(&file, &damaged).unwrap();
-        fs::write(folder.with_file_name("whole"), whole).unwrap();
     }
 
     /// The damage comes after the open, which checks every page, so the list has to find it.
