@@ -7,9 +7,9 @@
 #![cfg(test)]
 
 use std::fs::{self, DirBuilder, File};
-use std::io::{self, Read, Write};
+use std::io::{Read, Write};
 use std::os::unix::fs::DirBuilderExt;
-use std::os::unix::net::UnixListener;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{self, Child, Command, Output, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -18,16 +18,21 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use kexat_ipc::message::{
-    LONGEST_PASSWORD, Request, VaultState, read_hello, read_request, write_hello_reply,
+    Fault, LONGEST_PASSWORD, Request, VaultState, read_hello, read_request, write_hello_reply,
 };
 use kexat_ipc::place::{FOLDER, socket_path};
+use kexat_types::LONGEST_MASTER_PASSWORD;
 
 const READY: &str = "Your vault is ready. Save made-up secrets only.";
 const SAVED: &str = "The login is saved.";
 const USAGE: &str = "The commands are kexat setup, kexat add [--name <name>] [--username <username>], which asks in the terminal for the password and for what is not given, and kexat add --name <name> [--username <username>] --password-stdin, which reads the password from standard input: a program that hands over a password has seen it. kexat list shows the names and the usernames of the saved logins.";
-const NO_TERMINAL: &str = "Kexat asks only in a terminal on macOS and has none here, so nothing was saved: use kexat add --name <name> [--username <username>] --password-stdin, with the password on standard input.";
+const NO_TERMINAL: &str = "Kexat asks for the master password in a terminal on macOS and has none here, so nothing was done: open a Terminal window and run the command there.";
 const SHOWN_INPUT: &str = "With --password-stdin, the terminal would show the password that you type, so nothing was saved: leave --password-stdin out, and Kexat asks for the password.";
 const NO_VAULT: &str = "There is no vault yet: run kexat setup first.";
+const DAMAGED: &str = "Kexat cannot open the vault in ~/Library/Application Support/kexat: restart your Mac and run the command again, and only if this comes back, rename the folder vault in there to vault-old, keep it, restart your Mac and run kexat setup to start with an empty vault.";
+const OLD_KEY_FILE: &str = "This Kexat does not open the key file of your vault: if a newer Kexat made the vault, install the newest Kexat. If it comes from a build without a master password, no Kexat opens it any more: rename the folder vault in ~/Library/Application Support/kexat to vault-old, keep it, and run kexat setup to start with an empty vault.";
+const BROKEN_ENTRY: &str = "A master password has 15 to 128 characters, and each one is an English letter without an accent, a digit, a space or a common sign such as ! or -. What was typed did not keep to this, so nothing was sent and nothing was changed: run the command again.";
+const KEY_NOT_OPENED: &str = "The vault did not open, and nothing was changed: the master password is wrong or the file vault.key is damaged, and Kexat cannot tell which. Run the command again. Nobody can open a vault without its password, so if you have forgotten it, rename the folder vault in ~/Library/Application Support/kexat to vault-old, keep it, and run kexat setup to start with an empty vault.";
 const NO_LIST: &str = "The list of your logins did not arrive whole, so none of it is shown: run the command again, and if this comes back, free some space on the disk and restart your Mac.";
 const NOT_SHOWN: &str = "The list of your logins could not be written in full, so do not rely on what is there: run the command again.";
 const LOGIN_EXISTS: &str = "A login with this name and this username is there already, so nothing was changed: its password may not be the one that you gave now.";
@@ -41,15 +46,30 @@ const SAVE_UNKNOWN: &str = "It is not known whether the login was saved: run the
 /// A made-up password.
 const PASSWORD: &str = "made-up-password-7f3a";
 
+/// A made-up master password.
+const MASTER_PASSWORD: &str = "made-up master password 7f3a";
+
 /// The questions for what is not given.
 const NAME: &str = "Name: ";
 const USERNAME: &str = "Username (may be empty): ";
 const ENTRY: &str = "Password (not shown): ";
 const AGAIN: &str = "The same password again: ";
+const MASTER: &str = "Master password (not shown): ";
+const MASTER_AGAIN: &str = "Master password again (not shown): ";
+
+/// A login with its password from standard input.
+const ADD: [&str; 4] = ["add", "--name", "site", "--password-stdin"];
 
 /// Runs the words after it, and then shows their exit code and the settings of the terminal. Ctrl-C ends
 /// neither the shell nor `stty`.
 const RUN: &str = r#"trap : INT; "$0" "$@"; code=$?; trap "" INT; echo "code=$code"; /bin/stty -a"#;
+
+/// As [`RUN`], with a pipe from a file of the home folder as the input of the words, and with files there as
+/// their two outputs.
+const RUN_WITH_FILES: &str = r#"/bin/cat "$HOME/input" | "$0" "$@" >"$HOME/output" 2>"$HOME/error"; echo "code=$?"; /bin/stty -a"#;
+
+/// As [`RUN`], with an output that nobody reads.
+const RUN_UNREAD: &str = r#"{ "$0" "$@"; echo "code=$?" >&2; } | :; /bin/stty -a"#;
 
 /// As [`RUN`], with a process group of its own for the words, because macOS stops no program in the group of
 /// this shell with Ctrl-Z. A shell that is not interactive can go on waiting while the words are stopped: bash
@@ -132,8 +152,14 @@ impl Home {
     /// A home folder with an empty vault and a `kexatd` that runs.
     fn with_vault(test: &str) -> Self {
         let home = Self::new(test);
-        assert_eq!(end(start(&mut home.kexat(&["setup"]))), done(READY));
+        home.setup();
         home
+    }
+
+    /// Makes the vault.
+    fn setup(&self) {
+        let answers = [(MASTER, MASTER_PASSWORD), (MASTER_AGAIN, MASTER_PASSWORD)];
+        assert_eq!(self.run(&["setup"], "", &answers), done(READY));
     }
 
     /// The folder of Kexat.
@@ -148,12 +174,26 @@ impl Home {
         command
     }
 
+    /// The end of `kexat` with these words in a terminal, with `input` as its standard input and with these
+    /// answers to its questions. Another question would wait for ever, and the test would fail.
+    fn run(&self, words: &[&str], input: &str, answers: &[(&str, &str)]) -> End {
+        fs::write(self.path.join("input"), input).unwrap();
+        let mut asked = Asked::start(self, RUN_WITH_FILES, words);
+        for (question, typed) in answers {
+            asked.answer(question, &format!("{typed}\n"));
+        }
+        let seen = asked.end();
+        let (_, code) = seen.split_once("code=").unwrap();
+        let (code, _) = code.split_once("\r\n").unwrap();
+        let text = |name| fs::read_to_string(self.path.join(name)).unwrap();
+        (code.parse().ok(), text("output"), text("error"))
+    }
+
     /// The end of `kexat add` for this name and this username, with `input` as its standard input.
     fn add(&self, name: &str, username: &str, input: &str) -> End {
         let words = ["add", "--name", name, "--username", username];
-        let mut child = start(self.kexat(&words).arg("--password-stdin"));
-        feed(&mut child, input);
-        end(child)
+        let words = [&words[..], &["--password-stdin"]].concat();
+        self.run(&words, input, &[(MASTER, MASTER_PASSWORD)])
     }
 
     /// Kills the programs of this home. The code of `pkill` is 1 when there is none left.
@@ -182,7 +222,7 @@ fn private(path: &Path) {
     DirBuilder::new().mode(0o700).create(path).unwrap();
 }
 
-/// Whether a file in this folder, or in one below it, holds the made-up password as it was typed.
+/// Whether a file in this folder, or in one below it, holds a made-up password as it was typed.
 fn holds_password(folder: &Path) -> bool {
     fs::read_dir(folder).unwrap().any(|entry| {
         let entry = entry.unwrap();
@@ -190,8 +230,12 @@ fn holds_password(folder: &Path) -> bool {
         if kind.is_dir() {
             return holds_password(&entry.path());
         }
-        let password = PASSWORD.as_bytes();
-        let has_it = |bytes: Vec<u8>| bytes.windows(password.len()).any(|part| part == password);
+        let has_it = |bytes: Vec<u8>| {
+            [PASSWORD, MASTER_PASSWORD]
+                .map(str::as_bytes)
+                .iter()
+                .any(|password| bytes.windows(password.len()).any(|part| part == *password))
+        };
         kind.is_file() && fs::read(entry.path()).is_ok_and(has_it)
     })
 }
@@ -215,15 +259,15 @@ fn a_name_and_a_username_are_saved_together_once() {
 
 /// Runs `kexat list`.
 fn list(home: &Home) -> End {
-    end(start(&mut home.kexat(&["list"])))
+    home.run(&["list"], "", &[(MASTER, MASTER_PASSWORD)])
 }
 
 /// What `kexat list` shows is compared as a whole, so no password is in it.
 #[test]
 fn the_list_shows_each_login_on_one_line() {
     let home = Home::new("list");
-    assert_eq!(list(&home), problem(1, NO_VAULT));
-    assert_eq!(end(start(&mut home.kexat(&["setup"]))), done(READY));
+    assert_eq!(home.run(&["list"], "", &[]), problem(1, NO_VAULT));
+    home.setup();
     let empty = (Some(0), String::new(), "No secrets saved yet.\n".to_owned());
     assert_eq!(list(&home), empty);
     for (name, username) in [
@@ -255,39 +299,65 @@ fn the_list_shows_each_login_on_one_line() {
 fn a_list_that_nobody_can_read_is_a_problem() {
     let home = Home::with_vault("list-closed");
     assert_eq!(home.add("site", "me", PASSWORD), done(SAVED));
-    let (reader, writer) = io::pipe().unwrap();
-    drop(reader);
-    let mut command = home.kexat(&["list"]);
-    command.stdin(Stdio::null()).stdout(writer);
-    let child = command.stderr(Stdio::piped()).spawn().unwrap();
-    assert_eq!(end(child), problem(1, NOT_SHOWN));
+    let mut unread = Asked::start(&home, RUN_UNREAD, &["list"]);
+    unread.open();
+    assert_end(&unread.end(), 1, NOT_SHOWN);
+}
+
+#[test]
+fn a_wrong_master_password_opens_nothing_and_saves_nothing() {
+    let home = Home::with_vault("wrong");
+    for wrong in ["made-up Master password 7f3a", PASSWORD] {
+        for words in [&ADD[..], &["list"]] {
+            let refused = home.run(words, PASSWORD, &[(MASTER, wrong)]);
+            assert_eq!(refused, problem(1, KEY_NOT_OPENED));
+        }
+    }
+    // The vault still opens, and the login was not there before.
+    assert_eq!(home.add("site", "", PASSWORD), done(SAVED));
 }
 
 #[test]
 fn nothing_is_saved_without_a_vault_or_a_password() {
     let home = Home::new("none");
-    assert_eq!(home.add("site", "me", PASSWORD), problem(1, NO_VAULT));
-    assert_eq!(end(start(&mut home.kexat(&["setup"]))), done(READY));
-    assert_eq!(home.add("site", "me", "\r\n"), problem(1, EMPTY_PASSWORD));
-    assert_eq!(home.add("site", "me", PASSWORD), done(SAVED));
+    assert_eq!(home.run(&ADD, PASSWORD, &[]), problem(1, NO_VAULT));
+    home.setup();
+    assert_eq!(home.run(&ADD, "\r\n", &[]), problem(1, EMPTY_PASSWORD));
+    // The same login as before, so it would be there already if it had been saved.
+    assert_eq!(home.add("site", "", PASSWORD), done(SAVED));
 }
 
-/// `ps` shows the words and the environment of every program of this user, here while `kexat` holds the
-/// password and waits for the end of its input.
+/// `ps` shows the words and the environment of every program of this user, here while `kexat` holds both
+/// passwords and waits for a `kexatd` that is stopped. The password of the login comes from the terminal, and
+/// then from standard input.
 #[test]
 fn the_password_is_in_no_arguments_and_no_environment() {
     let home = Home::with_vault("ps");
-    let mut child = start(&mut home.kexat(&["add", "--name", "site", "--password-stdin"]));
-    feed(&mut child, PASSWORD);
-    thread::sleep(Duration::from_millis(500));
-    let ps = Command::new("/bin/ps").args(["-axwwE"]).output().unwrap();
-    let programs = String::from_utf8_lossy(&ps.stdout);
-    for program in ["bin/kexat add", "bin/kexatd"] {
-        let program = home.path.join(program);
-        assert!(programs.contains(program.to_str().unwrap()));
+    let (input, output) = (home.path.join("input"), home.path.join("output"));
+    for from_input in [false, true] {
+        fs::write(&input, PASSWORD).unwrap();
+        fs::write(&output, "").unwrap();
+        let mut asked = if from_input {
+            Asked::start(&home, RUN_WITH_FILES, &ADD)
+        } else {
+            master_question(&home)
+        };
+        asked.wait_for(MASTER);
+        signal(&home, "bin/kexatd", "-STOP");
+        feed(&mut asked.child, &format!("{MASTER_PASSWORD}\n"));
+        thread::sleep(Duration::from_millis(500));
+        let ps = Command::new("/bin/ps").args(["-axwwE"]).output().unwrap();
+        signal(&home, "bin/kexatd", "-CONT");
+        let programs = String::from_utf8_lossy(&ps.stdout);
+        for program in ["bin/kexat add", "bin/kexatd"] {
+            let program = home.path.join(program);
+            assert!(programs.contains(program.to_str().unwrap()));
+        }
+        assert!(!programs.contains(PASSWORD));
+        assert!(!programs.contains(MASTER_PASSWORD));
+        let seen = asked.end() + &fs::read_to_string(&output).unwrap();
+        assert_end(&seen, 0, SAVED);
     }
-    assert!(!programs.contains(PASSWORD));
-    assert_eq!(end(child), done(SAVED));
 }
 
 /// A person who runs the tests in a terminal gives `kexat` that terminal, and it would ask there. The
@@ -298,7 +368,8 @@ fn without_a_terminal_the_command_ends_at_once() {
         return;
     }
     let home = Home::new("no-terminal");
-    for words in [&["add"][..], &["add", "--name", "site", "--username", "me"]] {
+    let asks = ["add", "--name", "site", "--username", "me"];
+    for words in [&["add"][..], &asks, &ADD, &["setup"], &["list"]] {
         let mut child = start(&mut home.kexat(words));
         // The input stays open, so a program that reads it would wait.
         let input = child.stdin.take();
@@ -308,9 +379,13 @@ fn without_a_terminal_the_command_ends_at_once() {
     assert!(!home.folder().exists());
 }
 
-/// A made-up `kexatd` with an open vault, which ends with the test program. It sends the name, the username
-/// and the password of every login to the test, and closes the connection without an answer.
-fn made_up_kexatd(home: &Home) -> Receiver<[Vec<u8>; 3]> {
+/// What a made-up `kexatd` gets after the hello: the name, the username and the password of a login, if it is
+/// one, and the master password. It is `None` if the connection ends without one more byte.
+type Sent = Option<Vec<Vec<u8>>>;
+
+/// A made-up `kexatd` with a vault in this state, which ends with the test program. It sends what it gets on
+/// every connection to the test, and closes the connection without an answer.
+fn made_up_kexatd(home: &Home, state: VaultState) -> Receiver<Sent> {
     private(&home.folder());
     private(&home.folder().join("run"));
     let listener = UnixListener::bind(socket_path(&home.path).unwrap()).unwrap();
@@ -319,36 +394,106 @@ fn made_up_kexatd(home: &Home) -> Receiver<[Vec<u8>; 3]> {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
             read_hello(&mut stream).unwrap();
-            write_hello_reply(&mut stream, VaultState::Unlocked).unwrap();
-            let mut password = [0; LONGEST_PASSWORD];
-            if let Ok(Request::CreateSecret(login)) = read_request(&mut stream, 2, &mut password) {
-                let password = password[..login.password_length].to_vec();
-                let _ = sender.send([login.name, login.username, password]);
-            }
+            write_hello_reply(&mut stream, state).unwrap();
+            let _ = sender.send(read_sent(&mut stream));
         }
     });
     logins
 }
 
+/// Reads what follows the hello.
+fn read_sent(stream: &mut UnixStream) -> Sent {
+    let mut first = [0];
+    if stream.read(&mut first).unwrap() == 0 {
+        return None;
+    }
+    let mut frame = first.as_slice().chain(stream);
+    let mut password = [0; LONGEST_PASSWORD];
+    let mut master = [0; LONGEST_MASTER_PASSWORD];
+    let (mut fields, length) = match read_request(&mut frame, 2, &mut password, &mut master) {
+        Ok(Request::CreateSecret {
+            login,
+            master_password_length,
+        }) => {
+            let password = password[..login.password_length].to_vec();
+            (
+                vec![login.name, login.username, password],
+                master_password_length,
+            )
+        }
+        Ok(Request::List {
+            master_password_length,
+            ..
+        }) => (vec![], master_password_length),
+        _ => panic!("another request"),
+    };
+    fields.push(master[..length].to_vec());
+    Some(fields)
+}
+
 /// A login as the made-up `kexatd` gets it.
-fn login(name: &str, username: &str, password: &str) -> [Vec<u8>; 3] {
-    [name, username, password].map(|text| text.as_bytes().to_vec())
+fn login(name: &str, username: &str, password: &str, master_password: &str) -> Sent {
+    let fields = [name, username, password, master_password];
+    Some(fields.map(|text| text.as_bytes().to_vec()).to_vec())
 }
 
 #[test]
 fn a_lost_answer_is_named_and_the_login_is_not_sent_again() {
     let home = Home::new("lost");
-    let logins = made_up_kexatd(&home);
+    let logins = made_up_kexatd(&home, VaultState::Locked);
     let lost = home.add("site", "me", PASSWORD);
     assert_eq!(lost, problem(4, SAVE_UNKNOWN));
     assert_eq!(
         logins.recv_timeout(LIMIT),
-        Ok(login("site", "me", PASSWORD))
+        Ok(login("site", "me", PASSWORD, MASTER_PASSWORD))
     );
     // `kexat` has ended, so a second login would be there by now.
     assert!(logins.recv_timeout(Duration::from_secs(1)).is_err());
     // It closes the connection of a list without an answer too.
     assert_eq!(list(&home), problem(1, NO_LIST));
+    let asked: Sent = Some(vec![MASTER_PASSWORD.into()]);
+    assert_eq!(logins.recv_timeout(LIMIT), Ok(asked));
+}
+
+/// Each form of a command that needs a vault, for a vault that cannot open, where no question may come, and
+/// for an entry that is no master password. Each entry is made up.
+#[test]
+fn a_command_that_cannot_go_on_sends_nothing() {
+    let degraded = |reason, detail| VaultState::Degraded(Fault::new(reason, detail).unwrap());
+    let broken = |entry: &str| (VaultState::Locked, Some(entry.to_owned()), BROKEN_ENTRY);
+    let passwords = [(ENTRY, PASSWORD), (AGAIN, PASSWORD)];
+    for (state, entry, sentence) in [
+        (VaultState::Uninitialized, None, NO_VAULT),
+        (degraded(4, 0), None, DAMAGED),
+        (degraded(5, 0), None, DAMAGED),
+        (degraded(4, 9), None, OLD_KEY_FILE),
+        broken(""),
+        broken("made-up 14 byt"),
+        broken(&format!("{MASTER_PASSWORD:x<129}")),
+        // Longer than an answer in the terminal can be.
+        broken(&format!("{MASTER_PASSWORD:x<1001}")),
+        broken("made-up master\tpassword"),
+        broken("made-up master p\u{e4}ssword"),
+    ] {
+        let home = Home::new("ends");
+        let logins = made_up_kexatd(&home, state);
+        for (words, before) in [
+            (&ADD[..], &passwords[..0]),
+            (
+                &["add", "--name", "site", "--username", "me"][..],
+                &passwords[..],
+            ),
+            (&["list"][..], &passwords[..0]),
+        ] {
+            let answers = match &entry {
+                Some(entry) => [before, &[(MASTER, entry.as_str())]].concat(),
+                None => vec![],
+            };
+            let ended = home.run(words, PASSWORD, &answers);
+            assert_eq!(ended, problem(1, sentence), "{words:?} {entry:?}");
+            assert_eq!(logins.recv_timeout(LIMIT), Ok(None), "{words:?} {entry:?}");
+        }
+    }
 }
 
 /// The input stays open, so a program that reads it would wait.
@@ -408,6 +553,11 @@ impl Asked {
         feed(&mut self.child, typed);
     }
 
+    /// Waits for the question for the master password and types it.
+    fn open(&mut self) {
+        self.answer(MASTER, &format!("{MASTER_PASSWORD}\n"));
+    }
+
     /// Waits until the terminal shows this after the last answer.
     fn wait_for(&mut self, text: &str) {
         let is_new = |seen: &str, from| seen.get(from..).is_some_and(|new| new.ends_with(text));
@@ -456,7 +606,7 @@ fn assert_end(seen: &str, code: i32, sentence: &str) {
 #[test]
 fn a_person_is_asked_for_what_is_not_given() {
     let home = Home::new("asked");
-    let logins = made_up_kexatd(&home);
+    let logins = made_up_kexatd(&home, VaultState::Locked);
     let line = format!("{PASSWORD}\n");
     let name = "b\u{fc}cher";
     for (has_name, has_username) in [(false, false), (true, false), (false, true), (true, true)] {
@@ -477,34 +627,51 @@ fn a_person_is_asked_for_what_is_not_given() {
             }
             asked.answer(ENTRY, &line);
             asked.answer(AGAIN, &line);
+            asked.open();
             let seen = asked.end();
             assert_end(&seen, 4, SAVE_UNKNOWN);
             assert_eq!(seen.contains(NAME), !has_name, "{seen}");
             assert_eq!(seen.contains(USERNAME), !has_username, "{seen}");
-            let sent = login(name, username, PASSWORD);
+            let sent = login(name, username, PASSWORD, MASTER_PASSWORD);
             assert_eq!(logins.recv_timeout(LIMIT), Ok(sent));
         }
     }
 }
 
-/// Starts `kexat add` with a given name and username, so that it asks for the password only.
+/// Starts `kexat add` with a given name and username, so that it asks for the passwords only.
 fn password_question(home: &Home, run: &str) -> Asked {
     Asked::start(home, run, &["add", "--name", "site", "--username", "me"])
+}
+
+/// Starts `kexat add` and types the password, so that the question for the master password is next.
+fn master_question(home: &Home) -> Asked {
+    let mut asked = password_question(home, RUN);
+    asked.answer(ENTRY, &format!("{PASSWORD}\n"));
+    asked.answer(AGAIN, &format!("{PASSWORD}\n"));
+    asked
 }
 
 #[test]
 fn a_typed_password_arrives_as_it_was_typed() {
     let home = Home::new("bytes");
-    let logins = made_up_kexatd(&home);
-    for password in [
-        "made-up p\u{e4}ss \u{1f511}".into(),
-        format!("{PASSWORD:x<1000}"),
+    let logins = made_up_kexatd(&home, VaultState::Locked);
+    for (password, master) in [
+        (
+            "made-up p\u{e4}ss \u{1f511}".into(),
+            "made-up 15 byte".into(),
+        ),
+        (
+            format!("{PASSWORD:x<1000}"),
+            format!("{MASTER_PASSWORD:x<128}"),
+        ),
+        (PASSWORD.into(), " made-up ~ words! ".into()),
     ] {
         let mut asked = password_question(&home, RUN);
         asked.answer(ENTRY, &format!("{password}\n"));
         asked.answer(AGAIN, &format!("{password}\n"));
+        asked.answer(MASTER, &format!("{master}\n"));
         assert_end(&asked.end(), 4, SAVE_UNKNOWN);
-        let sent = login("site", "me", &password);
+        let sent = login("site", "me", &password, &master);
         assert_eq!(logins.recv_timeout(LIMIT), Ok(sent));
     }
 }
@@ -533,6 +700,7 @@ fn a_login_is_saved_only_after_two_equal_entries() {
     let mut saved = password_question(&home, RUN);
     saved.answer(ENTRY, &line);
     saved.answer(AGAIN, &line);
+    saved.open();
     assert_end(&saved.end(), 0, SAVED);
     assert_eq!(home.add("site", "me", &line), problem(3, LOGIN_EXISTS));
 }
@@ -554,10 +722,10 @@ fn a_password_that_is_too_long_for_the_terminal_is_not_saved() {
     assert_eq!(home.add("site", "me", PASSWORD), done(SAVED));
 }
 
-/// Sends a signal to `kexat add` of this home. The command lines of `script` and of the shell hold its path
+/// Sends a signal to this program of this home. The command lines of `script` and of the shell hold its path
 /// too, but do not start with it.
-fn signal(home: &Home, name: &str) {
-    let program = format!("^{}", home.path.join("bin/kexat add").display());
+fn signal(home: &Home, program: &str, name: &str) {
+    let program = format!("^{}", home.path.join(program).display());
     let mut pkill = Command::new("/usr/bin/pkill");
     assert!(
         pkill
@@ -603,7 +771,7 @@ fn a_signal_ends_or_stops_the_question_and_the_terminal_is_as_before() {
 
     let mut ended = password_question(&home, RUN);
     ended.wait_for(ENTRY);
-    signal(&home, "-TERM");
+    signal(&home, "bin/kexat add", "-TERM");
     assert_end(&ended.end(), 143, "");
 
     // What was typed before Ctrl-Z does not count: the question comes again.
@@ -611,9 +779,13 @@ fn a_signal_ends_or_stops_the_question_and_the_terminal_is_as_before() {
     let mut stopped = password_question(&home, RUN_IN_GROUP);
     stopped.answer(ENTRY, "made-up\u{1a}");
     assert_echo(&settings_when_stopped(&home));
-    signal(&home, "-CONT");
+    signal(&home, "bin/kexat add", "-CONT");
     stopped.answer(ENTRY, &line);
     stopped.answer(AGAIN, &line);
+    stopped.answer(MASTER, "made-up\u{1a}");
+    assert_echo(&settings_when_stopped(&home));
+    signal(&home, "bin/kexat add", "-CONT");
+    stopped.open();
     assert_end(&stopped.end(), 0, SAVED);
 }
 
@@ -641,6 +813,31 @@ fn a_closed_terminal_ends_the_question_and_nothing_is_saved() {
         thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(home.add("site", "me", PASSWORD), done(SAVED));
+}
+
+/// The password of the login is there already, and it is not sent either.
+#[test]
+fn an_end_at_the_question_for_the_master_password_sends_nothing() {
+    let home = Home::new("master-ends");
+    let logins = made_up_kexatd(&home, VaultState::Locked);
+
+    let mut interrupted = master_question(&home);
+    interrupted.answer(MASTER, "made-up\u{3}");
+    assert_end(&interrupted.end(), 130, "");
+    assert_eq!(logins.recv_timeout(LIMIT), Ok(None));
+
+    let mut ended = master_question(&home);
+    ended.wait_for(MASTER);
+    signal(&home, "bin/kexat add", "-TERM");
+    assert_end(&ended.end(), 143, "");
+    assert_eq!(logins.recv_timeout(LIMIT), Ok(None));
+
+    let mut closed = master_question(&home);
+    closed.answer(MASTER, "made-up");
+    thread::sleep(Duration::from_millis(500));
+    closed.child.kill().unwrap();
+    closed.child.wait().unwrap();
+    assert_eq!(logins.recv_timeout(LIMIT), Ok(None));
 }
 
 /// The terminal would show the password, so the command does not read it there.

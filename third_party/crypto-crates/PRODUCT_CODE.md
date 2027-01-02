@@ -2,6 +2,8 @@
 
 This record says what a reading of the product code of 28 packages of [packages.sha256](packages.sha256) found: 18 packages read for how Kexat calls them, 7 that wipe, compare or hash, and 3 small helpers under them (`ctutils`, `cmov`, `crypto-common`), which the first 25 readings left open. [ADR 0045](../../docs/adr/0045-rust-cryptography-library-set.md) names them or brings them in. [AUDIT.md](AUDIT.md) covers the code of the set that runs during a build. This record admits nothing.
 
+Three more were read on 2027-01-01 for the master password: `argon2`, `blake2` and `base64ct`, 31 in all, 26 source files, by one agent and no second reader, for a release build of the target below and of x86_64 Linux, with the features of the amendment of ADR 0045 of that day. Dates and counts under "Scope and limits" are about the 28; what it says there of every package holds for these three too.
+
 ## Scope and limits
 
 - **Build read:** target `aarch64-apple-darwin`, release, debug assertions and overflow checks off, no `--cfg` except `sha1_backend="soft"`, and the features that each entry names. Another build is not covered.
@@ -338,3 +340,41 @@ This record says what a reading of the product code of 28 packages of [packages.
 - Unwiped: the array that `Generate` fills, also when the generator fails halfway (`src/generate.rs:62-79`), the return values of `KeyExport::to_bytes` (`src/lib.rs:155`), `IvState::iv_state` (`src/lib.rs:310`) and `SerializableState::serialize` (`src/hazmat.rs:51`), the nonce copy in `SetIvState::peek` (`src/lib.rs:321-326`), and the array copies in the `hazmat` conversions (`src/hazmat.rs:73`, `src/hazmat.rs:98`).
 - Saving or loading an array of `u128` in `hazmat` always panics, because the element size given there is 8 bytes and not 16 (`src/hazmat.rs:162-168`). The source on the main branch of the authors has the right size (read on 2026-12-30). No other package of the set uses such an array.
 - Not judged: how the packages that implement these traits treat the key.
+
+## `argon2` 0.6.0
+
+- SHA-256 `134c52ddac6d63c576bef8168db10c83c49c26444ecbc68060fef078925a901c`. Features `zeroize`. Commit `b1e0ad6fe229b1ba74e4696c7359ab45d7e931f0`. Left out: the parts under the features `alloc`, `parallel`, `kdf` and `password-hash`; no file of the 8 is left out whole.
+- No independent audit found. Looked at: the README, the public `cargo-vet` lists of Mozilla, Google, Bytecode Alliance, Zcash and Divvi Up, and a web search. A member of the project wrote on 2026-10-18 that in their view it was never audited ([issue 940](https://github.com/RustCrypto/password-hashes/issues/940)).
+- Unsafe, five places. A call of the same Rust code built for AVX2, made only after the processor check (`src/lib.rs:531-537`, x86 and x86_64 only). The view of one lane of a slice, made one at a time by the loop (`src/memory.rs:44`, `src/memory.rs:122`). `Send` and `Sync` for the memory pointer, without effect while no thread is started (`src/memory.rs:103`, `src/memory.rs:106`). A block read by index, behind asserts on bounds, lane and slice (`src/memory.rs:133-140`). A block write, behind the same kind of asserts (`src/memory.rs:149-156`). All sound as read. The `unsafe` code of `src/block.rs:178-197` needs `alloc`.
+- **No threads without `parallel`.** The calling thread computes the lanes of a slice in turn (`src/memory.rs:33-46`). The output is the same, and the time is that of all lanes one after the other.
+- **Against RFC 9106, by reading only; no output was compared.** These conform: the first hash and the order of its inputs (`src/lib.rs:592-615`), the first two blocks of a lane (`src/lib.rs:369-387`), the XOR over the old block in later passes of version 0x13 (`src/lib.rs:511-515`), the last column and the tag (`src/lib.rs:550-568`), the variable-length hash (`src/blake2b_long.rs`), the data-independent addresses of Argon2id in the first half of the first pass (`src/lib.rs:395-398`, `src/lib.rs:579-588`), the choice of the referenced block (`src/lib.rs:460-504`) and the compression function (`src/block.rs:13-45`, `src/block.rs:76-113`). Later reads depend on the password, as Argon2id intends.
+- Limits and panics: `Params::new` refuses too little memory, no lane, no pass and too short an output without an overflow. A short salt, too few blocks or an output array of the wrong length give an error. No input reaches the remaining asserts and `expect` calls with accepted parameters, and none of them depends on the password.
+- **The working memory is the caller's.** `hash_password_into_with_memory` (`src/lib.rs:307-329`) neither wipes nor frees the blocks.
+- **Its feature `zeroize` does not wipe the hash state.** It wipes the first hash (`src/lib.rs:389-390`) and the last block and its bytes (`src/lib.rs:570-573`), and it does not turn on `blake2/zeroize`. A change upstream that does is not in this version ([pull request 932](https://github.com/RustCrypto/password-hashes/pull/932)).
+- `Block` is `Copy` and its `Debug` prints the contents (`src/block.rs:49`).
+- Open issue: `hash_password_into` frees its memory without a wipe ([issue 957](https://github.com/RustCrypto/password-hashes/issues/957)); it needs `alloc`, so this build does not have it. [Issue 962](https://github.com/RustCrypto/password-hashes/issues/962) is about x86 targets without hardware floating point.
+- Caller rules: call only `Argon2::new` with `Algorithm::Argon2id`, `Version::V0x13` and `Params::new` for 65,536 KiB, 3 passes, 4 lanes and 32 bytes, then `hash_password_into_with_memory` with a 16-byte salt and 65,536 blocks from `Block::new`. Reserve the blocks with a call that can return an error, and do not let the vector grow afterwards. Wipe every block after success and after an error. Run the call inside the function with the stack wipe. Never format a `Block`. Do not use `hash_password_into`, `fill_memory`, `new_with_secret`, `Argon2::default`, `Params::DEFAULT`, `ParamsBuilder`, `Argon2d`, `Argon2i` or `V0x10`.
+- Unwiped: the 64-byte output buffer of the variable-length hash (`src/blake2b_long.rs:31`, `src/blake2b_long.rs:68`), **whose first 32 bytes are the derived key after the last call**; the chain value of that hash (`src/blake2b_long.rs:47`); the 1,024 bytes of a first block (`src/lib.rs:383`); and the block copies of the compression function (`src/block.rs`).
+- The depth of the stack that a call uses does not follow from this reading. It was measured on 2027-01-02 in a release build of a test program for this target: 7,888 bytes, of which 1,024 are assumed for `memcpy` of macOS. The stack wipe of Kexat covers 16,384. Vectors for Kexat's parameters have to come from another implementation; the Argon2id vector of RFC 9106, section 5.3, uses inputs that Kexat's code may not pass.
+
+## `blake2` 0.11.0
+
+- SHA-256 `5b5d4d889834ee8ecfc0f8426ad30faf7cdcb10f741a8e6d7224d95325479f6f`. Features `zeroize`. Commit `fa3084083d946ac12436567d5a59c0935d5db1fa`. Left out: the parts under the feature `reset`; no file of the 4 is left out whole.
+- No independent audit found (same search).
+- Unsafe: 1 block (`src/simd.rs:112-115`), which reads a `repr(C)` struct of four equal words as bytes; sound, as it has no padding.
+- **Against RFC 7693:** a script compared `SIGMA` and the BLAKE2b start values of `src/consts.rs` with the RFC, and they are equal. The number of rounds, the repeated rows, the rotations, the counter and the last-block flag conform by reading.
+- Panics: the asserts check sizes that `argon2` fixes.
+- **The wipe depends on its own feature.** Without `zeroize` the drop leaves the state `h` and the counter `t` (`src/macros.rs:250-258`). The state after the first hash of Argon2id is enough to get the key without the password. The input buffer is wiped by `block-buffer` with its `zeroize`, which the same feature turns on through `digest`.
+- Open items for keyed BLAKE2 only, which Argon2 does not use: [issue 968](https://github.com/RustCrypto/hashes/issues/968) and [pull request 966](https://github.com/RustCrypto/hashes/pull/966).
+- Caller rules: call no item of this package. It is named only to turn on `zeroize`, and the build has to show that the feature is on.
+- Unwiped: the message words `m` of the compression (`src/macros.rs:142`), **which hold the password**, and its working words `v` (`src/macros.rs:156`); the copy of the last block (`src/macros.rs:226-227`); and the full output where a shorter one is asked for.
+
+## `base64ct` 1.8.3
+
+- SHA-256 `2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06`. Features: none. Commit `9adf88fe3e6e0fb9f8cf20b54747aff67a3eca6e`. Left out: `src/test_vectors.rs` (test builds) and the parts under the features `alloc` and `std`.
+- No independent audit of this version found. The `cargo-vet` lists that were looked at hold readings of older versions only.
+- **It gets no key and no secret.** `argon2` uses it for the text form of the key id and the associated data (`src/params.rs` of `argon2`), which Kexat does not use.
+- Unsafe: three places, two blocks of `decode_in_place` (`src/encoding.rs:125-135`, `src/encoding.rs:155-166`), whose offsets stay inside the buffer, and one view of ASCII output as text (`src/encoding.rs:231`). All sound as read. `argon2` does not call `decode_in_place`.
+- Panics: none found that an input can reach; the checks of debug builds are not in a release.
+- Caller rules: do not name this package.
+- Unwiped: the package wipes nothing, and no value of Kexat passes through it.

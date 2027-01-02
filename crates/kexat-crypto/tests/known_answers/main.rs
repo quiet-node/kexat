@@ -10,12 +10,13 @@ mod packages;
 use std::panic::{UnwindSafe, catch_unwind};
 
 use crate::files::{
-    DRAFT, HCHACHA20, HKDF, HMAC, LAYOUTS, Pinned, RFC_8439, SEALS, SHA256_CHAIN, SHA256_SHORT,
-    XCHACHA,
+    DRAFT, HCHACHA20, HKDF, HMAC, KEY_FILE, LAYOUTS, Pinned, RFC_8439, SEALS, SHA256_CHAIN,
+    SHA256_SHORT, XCHACHA,
 };
 use crate::json::{Json, unhex};
 use crate::packages::{
-    chacha_open, chacha_seal, hkdf_sha256, hmac_sha256, sha256, xchacha_open, xchacha_seal,
+    argon2id, chacha_open, chacha_seal, hkdf_sha256, hmac_sha256, sha256, xchacha_open,
+    xchacha_seal,
 };
 
 /// The first byte of every stored form.
@@ -88,6 +89,28 @@ fn check_sha256_chain(text: &str) -> usize {
         assert_eq!(seed[..], unhex(digest), "step {step} of the chain");
     }
     digests.len()
+}
+
+/// Runs each line of the file that is for Argon2id alone and returns how many there are.
+fn check_argon2id(text: &str) -> usize {
+    let lines: Vec<Vec<&str>> = text
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| line.split('\t').collect())
+        .filter(|cells: &Vec<&str>| cells[..2] == ["ok", "-"])
+        .collect();
+    for cells in &lines {
+        assert_eq!(cells[4], "19", "the version is not 0x13");
+        let output = argon2id(
+            &unhex(cells[2]),
+            &unhex(cells[3]),
+            [cells[5], cells[6], cells[7]].map(|number| number.parse().unwrap()),
+            &unhex(cells[8]),
+            &unhex(cells[9]),
+        );
+        assert_eq!(output[..], unhex(cells[13]), "{}", cells[16]);
+    }
+    lines.len()
 }
 
 /// Runs a check on every test of a Wycheproof file. The check gets the group, the test and whether
@@ -439,6 +462,12 @@ fn chacha20_poly1305_gives_the_examples_of_rfc_8439() {
     assert_eq!(check_rfc_8439(unchanged(&RFC_8439)), 2);
 }
 
+/// RFC 9106, section 5.3, and one with the parameters of the key file, which OpenSSL computed.
+#[test]
+fn argon2id_gives_the_published_tags() {
+    assert_eq!(check_argon2id(KEY_FILE), 2);
+}
+
 /// Two implementations have to agree on every seal input of `Vectors/0.1/`.
 #[test]
 fn the_seals_are_those_of_libsodium() {
@@ -516,6 +545,18 @@ fn a_planted_fault_in_a_published_file_is_red() {
     }
     let tag = planted(DRAFT.text, "\"tag\": \"c", "\"tag\": \"0");
     is_red("a changed tag of the draft", || check_draft(&tag));
+    for (what, part, other) in [
+        ("a changed tag of Argon2id", "\t0d640df5", "\t0d640df4"),
+        ("a changed secret value", "\t03030303", "\t03030302"),
+        ("changed associated data", "\t04040404", "\t04040405"),
+        ("another number of passes", "\t3\t4\t0303", "\t4\t4\t0303"),
+        ("another version", "\t19\t32\t", "\t16\t32\t"),
+    ] {
+        let text = planted(KEY_FILE, part, other);
+        is_red(what, || {
+            check_argon2id(&text);
+        });
+    }
     for (what, part, other) in [
         ("a changed key", "\"key\": \"0001", "\"key\": \"0000"),
         (

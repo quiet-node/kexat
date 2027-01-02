@@ -26,10 +26,17 @@ dbg_macro = "forbid"
 allow_attributes = "forbid"
 allow_attributes_without_reason = "forbid"
 
-# How every release is built (ADR 0044, amendment of 2026-12-31, the settings of the release build). No other profile table may exist.
+# How every release is built (ADR 0044, amendment of 2026-12-31, the settings of the release build). No other profile table may exist, except the two below.
 [profile.release]
 opt-level = 3
 debug-assertions = false
 overflow-checks = false
 panic = "abort"
 codegen-units = 1
+
+# Argon2id fills 64 MiB three times, which is too slow without optimization in the tests. A release reads neither table (ADR 0044, amendment of 2027-01-02).
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

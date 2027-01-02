@@ -7,11 +7,13 @@ use std::{env, fs, path::Path, thread, time::Duration};
 
 use kexat_sys::sqlite_seam as seam;
 
+mod made_up;
+
 /// Make a vault, open it, and look for the function of SQL that only a complete start adds, on a
 /// connection of this thread.
 fn use_sqlcipher(vault: &Path) {
-    kexat_store::create(vault).unwrap();
-    let opened = kexat_store::open(vault).unwrap();
+    made_up::create(vault).unwrap();
+    let opened = made_up::open(vault).unwrap();
     opened.store.vault().unwrap();
     let connection = rusqlite::Connection::open_in_memory().unwrap();
     let is_there: bool = connection

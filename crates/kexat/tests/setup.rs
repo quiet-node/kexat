@@ -6,7 +6,7 @@
 //!
 //! Each output is compared as a whole with a fixed text. So none of them holds a key, a second line or the
 //! real home folder. A test in `problem.rs` keeps every path but `~/Library/Application Support/kexat` out
-//! of the fixed texts.
+//! of the fixed texts. What the terminal shows is compared too, so the typed password is nowhere.
 
 #![cfg(target_os = "macos")]
 #![cfg(test)]
@@ -19,20 +19,23 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, symlink};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{self, ChildStdin, Command, Output, Stdio};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use std::{io, thread};
+use std::{io, iter, thread};
 
 use kexat_ipc::message::{
-    SetupError, VaultState, read_hello, read_hello_reply, read_setup_reply, write_hello,
-    write_hello_reply, write_setup,
+    Fault, LONGEST_PASSWORD, Request, SetupError, VaultState, read_hello, read_hello_reply,
+    read_request, read_setup_reply, write_hello, write_hello_reply, write_setup,
 };
 use kexat_ipc::place::{EXIT_RUNNING, FOLDER, socket_path};
 use kexat_ipc::stream::HELLO_TIME;
+use kexat_types::{LONGEST_MASTER_PASSWORD, MasterPassword};
 
 const READY: &str = "Your vault is ready. Save made-up secrets only.";
-const VAULT_EXISTS: &str = "You have a vault already, so nothing was changed.";
+const VAULT_EXISTS: &str = "You have a vault already, so nothing was changed: if you have forgotten its master password, rename the folder vault in ~/Library/Application Support/kexat to vault-old, keep it, and run kexat setup again.";
 const OTHERS_HOME: &str = "The home folder in use belongs to another user of this Mac, so nothing was done: run the command again without sudo.";
 const NO_PROGRAM: &str =
     "The program kexatd, which Kexat needs, was not found: install Kexat again.";
@@ -43,8 +46,34 @@ const WRONG_FOLDER: &str = "Kexat cannot use the folder ~/Library/Application Su
 const OTHER_BUILD: &str = "The programs kexat and kexatd are not of the same version: restart your Mac and run the command again, and if this comes back, install Kexat again.";
 const DAMAGED: &str = "Kexat cannot open the vault in ~/Library/Application Support/kexat: restart your Mac and run the command again, and only if this comes back, rename the folder vault in there to vault-old, keep it, restart your Mac and run kexat setup to start with an empty vault.";
 const NOT_SAVED: &str = "No vault was made: free some space on the disk, close other programs and run kexat setup again, and if this comes back, move vault.new out of ~/Library/Application Support/kexat, if it is there, and run kexat setup once more.";
-const ANSWER_LOST: &str = "The answer to this setup was lost, but there is a vault and you can use it, for made-up secrets only, so nothing is left to do.";
+const ANSWER_LOST: &str = "The answer to this setup was lost, but there is a vault: run kexat list to see whether your master password opens it.";
+const UNKNOWN: &str = "The answer to this setup was lost, so it is not known whether there is a vault: run kexat setup again to find out.";
 const NOT_READY: &str = "The setup did not finish and there is no vault yet: run kexat setup again, and if this comes back, restart your Mac.";
+const NO_TERMINAL: &str = "Kexat asks for the master password in a terminal on macOS and has none here, so nothing was done: open a Terminal window and run the command there.";
+const BROKEN_ENTRY: &str = "A master password has 15 to 128 characters, and each one is an English letter without an accent, a digit, a space or a common sign such as ! or -. An entry did not keep to this, so no vault was made: run kexat setup again.";
+const ENTRIES_DIFFER: &str = "The two entries of the master password are not the same, so no vault was made: run kexat setup again.";
+const OTHER_KEY_FILE: &str = "This Kexat does not open the key file of your vault: if a newer Kexat made the vault, install the newest Kexat. If it comes from a build without a master password, no Kexat opens it any more: rename the folder vault in ~/Library/Application Support/kexat to vault-old, keep it, and run kexat setup to start with an empty vault.";
+
+/// What setup shows in the terminal before its first question.
+const ADVICE: &str = "Choose several random words that you use nowhere else, 15 to 128 characters in all: if you forget them, the vault is lost.";
+
+/// The questions for the two entries.
+const QUESTIONS: [&str; 2] = [
+    "Master password (not shown): ",
+    "Master password again (not shown): ",
+];
+
+/// A made-up master password.
+const MADE_UP: &str = "made-up words for a test";
+
+/// Runs the words after it, and leaves their exit code and both outputs in files at the path `END`.
+///
+/// A `cat` ends only when nobody holds its pipe, and `yes` when nobody holds the standard input. So the
+/// shell never ends after a `kexatd` that keeps one of the three.
+const RUN: &str = r#"exec 2>/dev/null; { /usr/bin/yes | { "$0" "$@" 2>&3 3>&-; echo "$?" >"$END.code"; } | /bin/cat >"$END.output"; } 3>&1 | /bin/cat >"$END.error""#;
+
+/// The number of the next [`RUN`].
+static RUNS: AtomicUsize = AtomicUsize::new(0);
 
 /// The most connections that `kexatd` has at one time.
 const MOST_CONNECTIONS: usize = 32;
@@ -56,22 +85,35 @@ const LIMIT: Duration = Duration::from_secs(60);
 /// so a `kexatd` that another test starts in between would hold it open.
 static ALONE: Mutex<()> = Mutex::new(());
 
-/// The exit code, the standard output and the standard error of a program.
-type End = (Option<i32>, String, String);
+/// The exit code, the standard output and the standard error of a program, and all that its terminal showed.
+type End = (Option<i32>, String, String, String);
 
 /// The end of a setup that worked.
 fn done() -> End {
-    (Some(0), format!("{READY}\n"), String::new())
+    (Some(0), format!("{READY}\n"), String::new(), questions())
 }
 
-/// The end of a setup with this problem.
+/// The end of a setup with this problem before anything is asked.
 fn problem(sentence: &str) -> End {
-    (Some(1), String::new(), format!("{sentence}\n"))
+    let error = format!("{sentence}\n");
+    (Some(1), String::new(), error, String::new())
+}
+
+/// The end of a setup with this problem after both questions.
+fn late_problem(sentence: &str) -> End {
+    let (code, output, error, _) = problem(sentence);
+    (code, output, error, questions())
+}
+
+/// All that the terminal shows in a setup that asks: the advice, and both questions without an answer.
+fn questions() -> String {
+    let [first, again] = QUESTIONS;
+    format!("{ADVICE}\n{first}\n{again}\n")
 }
 
 /// The end of a program that printed nothing. The code is `None` after a kill.
 fn silent(code: Option<i32>) -> End {
-    (code, String::new(), String::new())
+    (code, String::new(), String::new(), String::new())
 }
 
 /// Asks again until there is an answer, or returns `None` at the limit.
@@ -118,7 +160,75 @@ impl Running {
             output.status.code(),
             text(output.stdout),
             text(output.stderr),
+            String::new(),
         )
+    }
+}
+
+/// `kexat` in a terminal of its own, which `script` of macOS makes.
+struct Asked {
+    /// Gets its one message when the last entry is typed.
+    answered: Receiver<()>,
+    end: JoinHandle<End>,
+}
+
+impl Asked {
+    /// Starts a command of [`Home::at_terminal`], and types each entry when its question is there.
+    fn start(home: &Home, command: &mut Command, entries: &[&str]) -> Self {
+        let run = RUNS.fetch_add(1, Ordering::Relaxed);
+        let files = home.path.join(format!("end-{run}"));
+        let command = command.env("END", &files).stdin(Stdio::piped());
+        let mut child = command.stdout(Stdio::piped()).spawn().unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let mut output = child.stdout.take().unwrap();
+        let (sender, shown) = mpsc::channel();
+        thread::spawn(move || {
+            let mut piece = [0; 256];
+            while let Ok(count @ 1..) = output.read(&mut piece) {
+                // The test is over when nobody takes it.
+                let _ = sender.send(String::from_utf8_lossy(&piece[..count]).into_owned());
+            }
+        });
+        let entries: Vec<_> = entries.iter().map(|entry| format!("{entry}\n")).collect();
+        let (typed, answered) = mpsc::channel();
+        let end = thread::spawn(move || {
+            let mut seen = String::new();
+            let mut open = QUESTIONS.into_iter().zip(entries);
+            let mut next = open.next();
+            loop {
+                match shown.recv_timeout(LIMIT) {
+                    Ok(piece) => seen += &piece,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                    Err(RecvTimeoutError::Timeout) => panic!("no end, only {seen:?}"),
+                }
+                if let Some((question, entry)) = &next
+                    && seen.ends_with(*question)
+                {
+                    input.write_all(entry.as_bytes()).unwrap();
+                    next = open.next();
+                    if next.is_none() {
+                        let _ = typed.send(());
+                    }
+                }
+            }
+            child.wait().unwrap();
+            let take = |what| {
+                let file = files.with_extension(what);
+                let text = fs::read_to_string(&file).unwrap();
+                fs::remove_file(file).unwrap();
+                text
+            };
+            let code = take("code").trim().parse().unwrap();
+            // A terminal ends its lines with CR and LF.
+            let seen = seen.replace('\r', "");
+            (Some(code), take("output"), take("error"), seen)
+        });
+        Self { answered, end }
+    }
+
+    /// Waits until the command has ended and nobody holds its input and outputs any more.
+    fn end(self) -> End {
+        self.end.join().unwrap()
     }
 }
 
@@ -172,12 +282,32 @@ impl Home {
         command
     }
 
-    fn start_setup(&self) -> Running {
-        Running::start(self.command("kexat").arg("setup"))
+    /// `kexat` with this word, for [`Asked::start`].
+    fn at_terminal(&self, word: &str) -> Command {
+        let mut command = Command::new("/usr/bin/script");
+        command.args(["-q", "/dev/null", "/bin/sh", "-c", RUN]);
+        command.arg(self.program("kexat")).arg(word);
+        command.env_clear().env("HOME", &self.path);
+        command
+    }
+
+    fn start_setup(&self) -> Asked {
+        self.start_setup_with([MADE_UP; 2])
+    }
+
+    fn start_setup_with(&self, entries: [&str; 2]) -> Asked {
+        Asked::start(self, &mut self.at_terminal("setup"), &entries)
     }
 
     fn setup(&self) -> End {
         self.start_setup().end()
+    }
+
+    /// Opens the vault of this home, which has no login, with the master password.
+    fn open(&self) {
+        let list = Asked::start(self, &mut self.at_terminal("list"), &[MADE_UP]).end();
+        let (empty, shown) = ("No secrets saved yet.\n", format!("{}\n", QUESTIONS[0]));
+        assert_eq!(list, (Some(0), String::new(), empty.into(), shown));
     }
 
     fn start_kexatd(&self) -> Running {
@@ -256,7 +386,32 @@ fn is_closed(mut stream: &UnixStream) -> bool {
     matches!(stream.read(&mut [0]), Ok(0))
 }
 
-/// The state "open" also answers F5/SP-1 for the version and the provider of SQLCipher in the running
+/// Listens in the place of the `kexatd` of this home.
+fn listen(home: &Home) -> UnixListener {
+    private(&home.folder());
+    private(&home.folder().join("run"));
+    UnixListener::bind(home.socket()).unwrap()
+}
+
+/// A made-up `kexatd`, which ends with the test program. Each connection gets the next of these states,
+/// and `act` does the rest.
+fn made_up_kexatd(
+    home: &Home,
+    states: impl Iterator<Item = VaultState> + Send + 'static,
+    act: impl Fn(UnixStream) + Send + 'static,
+) {
+    let listener = listen(home);
+    thread::spawn(move || {
+        for (stream, state) in listener.incoming().zip(states) {
+            let mut stream = stream.unwrap();
+            read_hello(&mut stream).unwrap();
+            write_hello_reply(&mut stream, state).unwrap();
+            act(stream);
+        }
+    });
+}
+
+/// A setup that is done also answers F5/SP-1 for the version and the provider of SQLCipher in the running
 /// `kexatd` (ADR 0059, amendment of 2026-12-30, item 1): `kexat-store` asks for both, and for the compile
 /// options, at every open and opens no vault after another answer.
 #[test]
@@ -265,13 +420,14 @@ fn a_new_vault_opens_again_after_kexatd_has_ended() {
     // `setup` returns only when the pipes are closed, and `kexatd` still answers after that. So
     // `kexat setup | cat` ends too.
     assert_eq!(home.setup(), done());
-    assert_eq!(home.greet().1, VaultState::Unlocked);
+    assert_eq!(home.greet().1, VaultState::Locked);
 
     // The socket of the killed `kexatd` stays, and the next one replaces it.
     home.kill().unwrap();
     assert!(home.socket().exists() && home.connect().is_err());
     let kexatd = home.start_kexatd();
-    assert_eq!(home.greet().1, VaultState::Unlocked);
+    assert_eq!(home.greet().1, VaultState::Locked);
+    home.open();
     home.kill().unwrap();
     assert_eq!(kexatd.end(), silent(None));
 
@@ -280,6 +436,108 @@ fn a_new_vault_opens_again_after_kexatd_has_ended() {
     let before = look(&home.folder().join("vault"));
     assert_eq!(home.setup(), problem(VAULT_EXISTS));
     assert!(look(&home.folder().join("vault")) == before);
+
+    let typed = MADE_UP.as_bytes();
+    let holds_it = |bytes: &[u8]| bytes.windows(typed.len()).any(|part| part == typed);
+    let files = look(&home.folder());
+    assert!(!files.values().any(|(_, content)| holds_it(content)));
+}
+
+/// This counts in CI, which has no terminal. Elsewhere `kexat` would ask there.
+#[test]
+fn without_a_terminal_a_setup_ends_at_once() {
+    if File::open("/dev/tty").is_ok() {
+        return;
+    }
+    let home = Home::new("no-terminal");
+    let end = Running::start(home.command("kexat").arg("setup")).end();
+    let error = format!("{NO_TERMINAL}\n");
+    assert_eq!(end, (Some(2), String::new(), error, String::new()));
+    assert!(!home.folder().exists());
+}
+
+#[test]
+fn an_entry_that_breaks_the_rules_is_never_sent() {
+    let home = Home::new("rules");
+    let (sender, sent) = mpsc::channel();
+    let states = iter::repeat(VaultState::Uninitialized);
+    made_up_kexatd(&home, states, move |mut stream| {
+        let mut bytes = Vec::new();
+        stream.read_to_end(&mut bytes).unwrap();
+        let _ = sender.send(bytes);
+    });
+    for broken in [
+        "",
+        &"x".repeat(14),
+        &"x".repeat(129),
+        "made-up\twords for a test",
+        "m\u{e4}de-up words for a test",
+    ] {
+        for entries in [[broken, MADE_UP], [MADE_UP, broken], [broken; 2]] {
+            let end = home.start_setup_with(entries).end();
+            assert_eq!(end, late_problem(BROKEN_ENTRY), "{entries:?}");
+            assert_eq!(sent.recv_timeout(LIMIT), Ok(vec![]), "{entries:?}");
+        }
+    }
+}
+
+/// The entries are different, because only `kexatd` compares them. Here it closes the connection instead.
+#[test]
+fn a_setup_is_sent_as_typed_and_a_lost_answer_is_named() {
+    let home = Home::new("lost");
+    let none = VaultState::Uninitialized;
+    let damaged = VaultState::Degraded(Fault::new(5, 0).unwrap());
+    let states = [none, VaultState::Locked, none, none, none, damaged];
+    let (sender, sent) = mpsc::channel();
+    made_up_kexatd(&home, states.into_iter(), move |mut stream| {
+        let (mut again, mut first) = ([0; LONGEST_PASSWORD], [0; LONGEST_MASTER_PASSWORD]);
+        // `kexat` only asks for the state on every second connection.
+        if let Ok(Request::Setup {
+            master_password_length,
+            again_length,
+        }) = read_request(&mut stream, 2, &mut again, &mut first)
+        {
+            let typed = [&first[..master_password_length], &again[..again_length]];
+            let _ = sender.send(typed.map(<[u8]>::to_vec));
+        }
+    });
+    // With spaces at both ends, 15 and 128 characters long.
+    let entries = [
+        format!("{:^15}", "made-up ~!"),
+        format!("{:^128}", "made-up"),
+    ];
+    for sentence in [ANSWER_LOST, NOT_READY, DAMAGED] {
+        let end = home.start_setup_with([&entries[0], &entries[1]]).end();
+        assert_eq!(end, late_problem(sentence));
+        let typed = entries.clone().map(String::into_bytes);
+        assert_eq!(sent.recv_timeout(LIMIT), Ok(typed));
+    }
+}
+
+/// After the questions `kexat` starts no program (ADR 0045, amendment of 2027-01-01 on the input of a
+/// password, point 2), so it cannot tell what became of the vault.
+#[test]
+fn a_setup_starts_no_kexatd_after_a_lost_answer() {
+    let home = Home::new("gone");
+    let socket = home.socket();
+    let none = iter::once(VaultState::Uninitialized);
+    made_up_kexatd(&home, none, move |_closed| {
+        fs::remove_file(&socket).unwrap()
+    });
+    assert_eq!(home.start_setup().end(), late_problem(UNKNOWN));
+    assert_eq!(home.pkill("bin/kexatd"), Some(1));
+}
+
+#[test]
+fn two_different_entries_make_no_vault() {
+    let home = Home::new("entries");
+    for other in ["made-up words for a tesT", "made-up words for a test "] {
+        let end = home.start_setup_with([MADE_UP, other]).end();
+        assert_eq!(end, late_problem(ENTRIES_DIFFER));
+    }
+    assert!(!home.folder().join("vault.new").exists());
+    assert_eq!(home.greet().1, VaultState::Uninitialized);
+    assert_eq!(home.setup(), done());
 }
 
 #[test]
@@ -299,10 +557,15 @@ fn two_setups_at_once_make_one_vault() {
     for round in 0..5 {
         home.clear();
         let both = [home.start_setup(), home.start_setup()];
-        let mut ends = both.map(Running::end);
+        let mut ends = both.map(Asked::end);
         ends.sort();
-        assert_eq!(ends, [done(), problem(VAULT_EXISTS)], "round {round}");
-        assert_eq!(home.greet().1, VaultState::Unlocked);
+        let [made, refused] = ends;
+        assert_eq!(made, done(), "round {round}");
+        // The other one may have asked before there was a vault.
+        let refusals = [problem(VAULT_EXISTS), late_problem(VAULT_EXISTS)];
+        assert!(refusals.contains(&refused), "round {round}: {refused:?}");
+        assert_eq!(home.greet().1, VaultState::Locked);
+        home.open();
     }
 }
 
@@ -332,9 +595,10 @@ fn a_setup_waits_while_somebody_else_holds_the_folder() {
     assert_eq!(setup.end(), done());
 }
 
-/// Kills `kexatd` at three moments spread over the time of one setup. Nobody can say which step each
-/// kill meets, so the next test has one such moment for certain. What counts holds at every moment: a
-/// vault that was announced is there, and otherwise a new setup makes one.
+/// Kills `kexatd` at three moments spread over the time until both entries are typed, and at three over the
+/// rest of a setup. Nobody can say which step each kill meets, so the next test has one such moment for
+/// certain. What counts holds at every moment: a vault that was announced is there and opens, and otherwise
+/// a new setup makes one.
 #[test]
 fn a_setup_works_after_kexatd_was_killed_in_the_one_before() {
     let home = Home::new("killed");
@@ -342,23 +606,40 @@ fn a_setup_works_after_kexatd_was_killed_in_the_one_before() {
     assert_eq!(home.setup(), done());
     home.clear();
     let start = Instant::now();
-    assert_eq!(home.setup(), done());
-    let whole = start.elapsed();
-    for moment in 1_u32..=3 {
-        home.clear();
-        let setup = home.start_setup();
-        thread::sleep(whole.mul_f64(f64::from(moment) / 4.0));
-        home.pkill("bin/kexatd");
-        let end = setup.end();
-        let (ends, next) = if home.folder().join("vault").exists() {
-            ([done(), problem(ANSWER_LOST)], problem(VAULT_EXISTS))
-        } else {
-            ([problem(NOT_READY), problem(NOT_STARTED)], done())
-        };
-        assert!(ends.contains(&end), "moment {moment}: {end:?}");
-        assert_eq!(home.setup(), next, "moment {moment}");
-        assert_eq!(home.greet().1, VaultState::Unlocked);
-        assert!(!home.folder().join("vault.new").exists());
+    let setup = home.start_setup();
+    setup.answered.recv_timeout(LIMIT).unwrap();
+    let before = start.elapsed();
+    let typed = Instant::now();
+    assert_eq!(setup.end(), done());
+    let after = typed.elapsed();
+    for (is_typed, time) in [(false, before), (true, after)] {
+        for moment in 1_u32..=3 {
+            home.clear();
+            let setup = home.start_setup();
+            if is_typed {
+                setup.answered.recv_timeout(LIMIT).unwrap();
+            }
+            thread::sleep(time.mul_f64(f64::from(moment) / 4.0));
+            home.pkill("bin/kexatd");
+            let end = setup.end();
+            // Nothing starts `kexatd` after the questions, so the state is not known then.
+            let mut ends = vec![late_problem(UNKNOWN)];
+            let next = if home.folder().join("vault").exists() {
+                ends.push(done());
+                problem(VAULT_EXISTS)
+            } else {
+                done()
+            };
+            if !is_typed {
+                ends.push(problem(NOT_STARTED));
+            }
+            let when = format!("typed {is_typed}, moment {moment}");
+            assert!(ends.contains(&end), "{when}: {end:?}");
+            assert_eq!(home.setup(), next, "{when}");
+            assert_eq!(home.greet().1, VaultState::Locked);
+            home.open();
+            assert!(!home.folder().join("vault.new").exists());
+        }
     }
 }
 
@@ -382,9 +663,9 @@ fn the_home_folder_of_another_user_is_refused() {
     let home = Home::new("others");
     let is_there = || fs::symlink_metadata(Path::new("/").join(FOLDER)).is_ok();
     let before = is_there();
-    let mut command = home.command("kexat");
-    command.arg("setup").env("HOME", "/");
-    assert_eq!(Running::start(&mut command).end(), problem(OTHERS_HOME));
+    let mut command = home.at_terminal("setup");
+    let setup = Asked::start(&home, command.env("HOME", "/"), &[]);
+    assert_eq!(setup.end(), problem(OTHERS_HOME));
     assert_eq!(is_there(), before);
 }
 
@@ -461,7 +742,7 @@ fn an_entry_of_somebody_else_in_the_place_of_a_new_vault_stays() {
     private(&foreign);
     fs::write(foreign.join("notes"), "made up").unwrap();
     let before = look(&foreign);
-    assert_eq!(home.setup(), problem(NOT_SAVED));
+    assert_eq!(home.setup(), late_problem(NOT_SAVED));
     assert!(look(&foreign) == before);
     assert_eq!(home.greet().1, VaultState::Uninitialized);
     // The way out that the sentence names.
@@ -469,11 +750,18 @@ fn an_entry_of_somebody_else_in_the_place_of_a_new_vault_stays() {
     assert_eq!(home.setup(), done());
 }
 
+/// A damaged key file shows before a password is there, and a damaged database only after that.
 #[test]
 fn a_damaged_vault_is_named_and_stays() {
     let home = Home::new("damaged");
     let vault = home.folder().join("vault");
-    for file in ["vault.key", "vault.db"] {
+    // In the mark of the key file, in its version (1 and 3 instead of 2), and in the salt of the database.
+    for (file, place, change, sentence) in [
+        ("vault.key", 5, 1, DAMAGED),
+        ("vault.key", 8, 3, OTHER_KEY_FILE),
+        ("vault.key", 8, 1, OTHER_KEY_FILE),
+        ("vault.db", 5, 1, VAULT_EXISTS),
+    ] {
         home.clear();
         assert_eq!(home.setup(), done());
         home.kill().unwrap();
@@ -482,12 +770,18 @@ fn a_damaged_vault_is_named_and_stays() {
             let _ = fs::remove_file(vault.join(log));
         }
         let mut bytes = fs::read(vault.join(file)).unwrap();
-        // In the mark of the key file, and in the salt of the database.
-        bytes[5] ^= 1;
+        bytes[place] ^= change;
         fs::write(vault.join(file), bytes).unwrap();
         let before = look(&vault);
-        assert_eq!(home.setup(), problem(DAMAGED), "{file}");
-        assert!(matches!(home.greet().1, VaultState::Degraded(_)), "{file}");
+        assert_eq!(home.setup(), problem(sentence), "{file} {change}");
+        if file == "vault.db" {
+            assert_eq!(home.greet().1, VaultState::Locked);
+            let list = Asked::start(&home, &mut home.at_terminal("list"), &[MADE_UP]).end();
+            let (error, shown) = (format!("{DAMAGED}\n"), format!("{}\n", QUESTIONS[0]));
+            assert_eq!(list, (Some(1), String::new(), error, shown));
+        } else {
+            assert!(matches!(home.greet().1, VaultState::Degraded(_)));
+        }
         assert!(look(&vault) == before, "{file}");
     }
 }
@@ -495,9 +789,7 @@ fn a_damaged_vault_is_named_and_stays() {
 #[test]
 fn kexat_refuses_a_kexatd_of_another_build() {
     let home = Home::new("old-kexatd");
-    private(&home.folder());
-    private(&home.folder().join("run"));
-    let listener = UnixListener::bind(home.socket()).unwrap();
+    let listener = listen(&home);
     // It ends with the test program.
     thread::spawn(move || {
         for stream in listener.incoming() {
@@ -520,9 +812,10 @@ fn a_kexatd_in_another_folder_is_never_started() {
     let other = home.path.join("bin/kexat-other");
     fs::create_dir(&other).unwrap();
     fs::rename(home.program("kexatd"), other.join("kexatd")).unwrap();
-    let mut command = home.command("kexat");
-    command.arg("setup").env("PATH", &other).current_dir(&other);
-    assert_eq!(Running::start(&mut command).end(), problem(NO_PROGRAM));
+    let mut command = home.at_terminal("setup");
+    command.env("PATH", &other).current_dir(&other);
+    let setup = Asked::start(&home, &mut command, &[]);
+    assert_eq!(setup.end(), problem(NO_PROGRAM));
     assert!(!home.folder().exists());
 }
 
@@ -535,10 +828,11 @@ fn connections_that_do_nothing_stop_nobody() {
     let mut idle: Vec<_> = (0..24).map(|_| home.greet().0).collect();
     assert_eq!(home.setup(), done());
     assert!(is_closed(&no_hello));
+    let typed = MasterPassword::new(MADE_UP.as_bytes()).unwrap();
     for mut stream in &idle {
-        write_setup(&mut stream, 2).unwrap();
+        write_setup(&mut stream, 2, &typed, &typed).unwrap();
         let reply = read_setup_reply(&mut stream, 2).unwrap();
-        assert_eq!(reply, (Err(SetupError::VaultExists), VaultState::Unlocked));
+        assert_eq!(reply, (Err(SetupError::VaultExists), VaultState::Locked));
     }
 
     // The place of an ended connection is free a little later, so `greet` may have to ask again.

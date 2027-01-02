@@ -8,7 +8,7 @@ use kexat_ipc::message::Fault;
 pub(crate) enum Problem {
     /// The words after `kexat` are no command.
     Usage,
-    /// `kexat add` without `--password-stdin` has no terminal to ask in.
+    /// There is no terminal to ask for the master password in.
     NoTerminal,
     /// `kexat add --password-stdin` has a terminal as its standard input.
     ShownInput,
@@ -35,8 +35,19 @@ pub(crate) enum Problem {
     NoAnswer,
     /// There was a vault before this setup.
     VaultExists,
+    /// An entry of the master password at setup breaks a rule (ADR 0060, amendment "the master password in
+    /// the messages of 0.0.1", point 1).
+    EntryRefused,
+    /// What was typed as the master password of the vault that is there breaks a rule of the same point.
+    PasswordRefused,
+    /// The two entries of the master password at setup differ.
+    EntriesDiffer,
+    /// The master password is wrong or the key file is damaged. Nobody can tell which.
+    KeyNotOpened,
     /// The data of the vault is missing, damaged or not readable.
     Damaged,
+    /// The key file has a format version that this build does not open.
+    OtherKeyFile,
     /// The vault has a format that this build does not know.
     UnknownFormat,
     /// SQLCipher failed its check or did not start, whatever is in the folder.
@@ -45,7 +56,7 @@ pub(crate) enum Problem {
     NotOpened,
     /// This setup left no vault.
     Storage,
-    /// The answer to setup was lost, and there is an open vault now.
+    /// The answer to setup was lost, and there is a vault now.
     AnswerLost,
     /// The answer to setup was lost, and there is no vault.
     NotReady,
@@ -84,9 +95,10 @@ pub(crate) enum Problem {
 
 impl Problem {
     /// The problem of a vault that does not open (ADR 0060 section 2, state reasons). Only for missing
-    /// or damaged data is a person told to put the vault aside.
-    pub(crate) const fn of(fault: Fault) -> Self {
+    /// or damaged data, and for a key file of another version, is a person told to put the vault aside.
+    pub(crate) fn of(fault: Fault) -> Self {
         match fault.reason() {
+            4 if Fault::new(4, 9) == Some(fault) => Self::OtherKeyFile,
             4 | 5 => Self::Damaged,
             10 => Self::UnknownFormat,
             11 | 13 => Self::NoDatabase,
@@ -114,7 +126,7 @@ impl Problem {
                 "The commands are kexat setup, kexat add [--name <name>] [--username <username>], which asks in the terminal for the password and for what is not given, and kexat add --name <name> [--username <username>] --password-stdin, which reads the password from standard input: a program that hands over a password has seen it. kexat list shows the names and the usernames of the saved logins."
             }
             Self::NoTerminal => {
-                "Kexat asks only in a terminal on macOS and has none here, so nothing was saved: use kexat add --name <name> [--username <username>] --password-stdin, with the password on standard input."
+                "Kexat asks for the master password in a terminal on macOS and has none here, so nothing was done: open a Terminal window and run the command there."
             }
             Self::ShownInput => {
                 "With --password-stdin, the terminal would show the password that you type, so nothing was saved: leave --password-stdin out, and Kexat asks for the password."
@@ -149,9 +161,26 @@ impl Problem {
             Self::NoAnswer => {
                 "The program kexatd did not answer, so nothing was asked of it: run the command again, and if this comes back, restart your Mac."
             }
-            Self::VaultExists => "You have a vault already, so nothing was changed.",
+            Self::VaultExists => {
+                "You have a vault already, so nothing was changed: if you have forgotten its master password, rename the folder vault in ~/Library/Application Support/kexat to vault-old, keep it, and run kexat setup again."
+            }
+            Self::EntryRefused => {
+                "A master password has 15 to 128 characters, and each one is an English letter without an accent, a digit, a space or a common sign such as ! or -. An entry did not keep to this, so no vault was made: run kexat setup again."
+            }
+            Self::PasswordRefused => {
+                "A master password has 15 to 128 characters, and each one is an English letter without an accent, a digit, a space or a common sign such as ! or -. What was typed did not keep to this, so nothing was sent and nothing was changed: run the command again."
+            }
+            Self::EntriesDiffer => {
+                "The two entries of the master password are not the same, so no vault was made: run kexat setup again."
+            }
+            Self::KeyNotOpened => {
+                "The vault did not open, and nothing was changed: the master password is wrong or the file vault.key is damaged, and Kexat cannot tell which. Run the command again. Nobody can open a vault without its password, so if you have forgotten it, rename the folder vault in ~/Library/Application Support/kexat to vault-old, keep it, and run kexat setup to start with an empty vault."
+            }
             Self::Damaged => {
                 "Kexat cannot open the vault in ~/Library/Application Support/kexat: restart your Mac and run the command again, and only if this comes back, rename the folder vault in there to vault-old, keep it, restart your Mac and run kexat setup to start with an empty vault."
+            }
+            Self::OtherKeyFile => {
+                "This Kexat does not open the key file of your vault: if a newer Kexat made the vault, install the newest Kexat. If it comes from a build without a master password, no Kexat opens it any more: rename the folder vault in ~/Library/Application Support/kexat to vault-old, keep it, and run kexat setup to start with an empty vault."
             }
             Self::UnknownFormat => {
                 "This Kexat does not know the format of your vault: install the newest Kexat, restart your Mac and run the command again."
@@ -166,7 +195,7 @@ impl Problem {
                 "No vault was made: free some space on the disk, close other programs and run kexat setup again, and if this comes back, move vault.new out of ~/Library/Application Support/kexat, if it is there, and run kexat setup once more."
             }
             Self::AnswerLost => {
-                "The answer to this setup was lost, but there is a vault and you can use it, for made-up secrets only, so nothing is left to do."
+                "The answer to this setup was lost, but there is a vault: run kexat list to see whether your master password opens it."
             }
             Self::NotReady => {
                 "The setup did not finish and there is no vault yet: run kexat setup again, and if this comes back, restart your Mac."
@@ -217,18 +246,21 @@ mod tests {
 
     #[test]
     fn only_a_vault_with_missing_or_damaged_data_is_to_be_put_aside() {
-        for (reason, expected) in [
-            (4, Problem::Damaged),
-            (5, Problem::Damaged),
-            (10, Problem::UnknownFormat),
-            (11, Problem::NoDatabase),
-            (12, Problem::NotOpened),
-            (13, Problem::NoDatabase),
+        for (reason, detail, expected) in [
+            (4, 0, Problem::Damaged),
+            (4, 8, Problem::Damaged),
+            (4, 9, Problem::OtherKeyFile),
+            (4, 10, Problem::Damaged),
+            (5, 0, Problem::Damaged),
+            (10, 0, Problem::UnknownFormat),
+            (11, 0, Problem::NoDatabase),
+            (12, 0, Problem::NotOpened),
+            (13, 0, Problem::NoDatabase),
         ] {
-            let problem = Problem::of(Fault::new(reason, 0).unwrap());
-            assert_eq!(problem, expected, "{reason}");
+            let problem = Problem::of(Fault::new(reason, detail).unwrap());
+            assert_eq!(problem, expected, "{reason} {detail}");
             let aside = problem.sentence().contains("vault-old");
-            assert_eq!(aside, problem == Problem::Damaged, "{reason}");
+            assert_eq!(aside, matches!(reason, 4 | 5), "{reason} {detail}");
         }
     }
 
@@ -242,12 +274,60 @@ mod tests {
             (Problem::LoginExists, 3),
             (Problem::SaveUnknown, 4),
             (Problem::NoVault, 1),
+            (Problem::VaultExists, 1),
+            (Problem::EntryRefused, 1),
+            (Problem::PasswordRefused, 1),
+            (Problem::EntriesDiffer, 1),
+            (Problem::KeyNotOpened, 1),
+            (Problem::OtherKeyFile, 1),
+            (Problem::AnswerLost, 1),
             (Problem::NoList, 1),
             (Problem::NotShown, 1),
             (Problem::Damaged, 1),
             (Problem::NoAnswer, 1),
         ] {
             assert_eq!(problem.exit_code(), code, "{problem:?}");
+        }
+    }
+
+    /// ADR 0060, amendment "the master password in the messages of 0.0.1", point 11, fixes these sentences.
+    #[test]
+    fn the_sentences_about_the_master_password_are_those_of_the_record() {
+        for (problem, sentence) in [
+            (
+                Problem::NoTerminal,
+                "Kexat asks for the master password in a terminal on macOS and has none here, so nothing was done: open a Terminal window and run the command there.",
+            ),
+            (
+                Problem::EntryRefused,
+                "A master password has 15 to 128 characters, and each one is an English letter without an accent, a digit, a space or a common sign such as ! or -. An entry did not keep to this, so no vault was made: run kexat setup again.",
+            ),
+            (
+                Problem::PasswordRefused,
+                "A master password has 15 to 128 characters, and each one is an English letter without an accent, a digit, a space or a common sign such as ! or -. What was typed did not keep to this, so nothing was sent and nothing was changed: run the command again.",
+            ),
+            (
+                Problem::KeyNotOpened,
+                "The vault did not open, and nothing was changed: the master password is wrong or the file vault.key is damaged, and Kexat cannot tell which. Run the command again. Nobody can open a vault without its password, so if you have forgotten it, rename the folder vault in ~/Library/Application Support/kexat to vault-old, keep it, and run kexat setup to start with an empty vault.",
+            ),
+            (
+                Problem::EntriesDiffer,
+                "The two entries of the master password are not the same, so no vault was made: run kexat setup again.",
+            ),
+            (
+                Problem::OtherKeyFile,
+                "This Kexat does not open the key file of your vault: if a newer Kexat made the vault, install the newest Kexat. If it comes from a build without a master password, no Kexat opens it any more: rename the folder vault in ~/Library/Application Support/kexat to vault-old, keep it, and run kexat setup to start with an empty vault.",
+            ),
+            (
+                Problem::VaultExists,
+                "You have a vault already, so nothing was changed: if you have forgotten its master password, rename the folder vault in ~/Library/Application Support/kexat to vault-old, keep it, and run kexat setup again.",
+            ),
+            (
+                Problem::AnswerLost,
+                "The answer to this setup was lost, but there is a vault: run kexat list to see whether your master password opens it.",
+            ),
+        ] {
+            assert_eq!(problem.sentence(), sentence, "{problem:?}");
         }
     }
 
@@ -262,7 +342,12 @@ mod tests {
         let is_comment = |line: &&str| line.trim_start().starts_with("//");
         let code: String = code.lines().filter(|line| !is_comment(line)).collect();
         assert!(code.contains(Problem::Folder.sentence()));
-        for text in [code.as_str(), crate::READY, crate::SAVED] {
+        for text in [
+            code.as_str(),
+            crate::READY,
+            crate::SAVED,
+            crate::hidden::ADVICE,
+        ] {
             assert!(!text.replace(&folder, "").contains('/'), "{text}");
         }
     }

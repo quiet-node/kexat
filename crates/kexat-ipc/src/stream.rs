@@ -129,6 +129,8 @@ mod tests {
     use std::sync::LazyLock;
     use std::time::Instant;
 
+    use kexat_types::{LONGEST_MASTER_PASSWORD, MasterPassword};
+
     use super::*;
     use crate::message::*;
 
@@ -223,25 +225,37 @@ mod tests {
         write_hello_reply(&mut server, state).unwrap();
         assert_eq!(read_hello_reply(&mut client), Ok(state));
         for op_id in [2, 3, 0x0102_0304_0506_0708, u64::MAX] {
-            write_setup(&mut client, op_id).unwrap();
+            // Every password is made up.
+            let master = MasterPassword::new(b"made-up master password").unwrap();
+            let again = MasterPassword::new(b"another made-up entry").unwrap();
+            write_setup(&mut client, op_id, &master, &again).unwrap();
             let mut password = [0; LONGEST_PASSWORD];
-            let request = read_request(&mut server, op_id, &mut password);
-            assert_eq!(request, Ok(Request::Setup));
+            let mut typed = [0; LONGEST_MASTER_PASSWORD];
+            let request = read_request(&mut server, op_id, &mut password, &mut typed);
+            let expected = Request::Setup {
+                master_password_length: 23,
+                again_length: 21,
+            };
+            assert_eq!(request, Ok(expected));
             let outcome = Err(SetupError::VaultLocked);
             write_setup_reply(&mut server, op_id, state, outcome).unwrap();
             assert_eq!(read_setup_reply(&mut client, op_id), Ok((outcome, state)));
-            // The password is made up.
-            write_create_secret(&mut client, op_id, "name", "", b"made up").unwrap();
-            let request = read_request(&mut server, op_id, &mut password);
+            write_create_secret(&mut client, op_id, "name", "", b"made up", &master).unwrap();
+            let request = read_request(&mut server, op_id, &mut password, &mut typed);
             let (name, username, password_length) = (b"name".to_vec(), Vec::new(), 7);
             let login = NewLogin {
                 name,
                 username,
                 password_length,
             };
-            assert_eq!(request, Ok(Request::CreateSecret(login)));
-            assert_eq!(password[..8], *b"made up\0");
-            let (answer, state) = (Ok([7; 16]), VaultState::Unlocked);
+            let expected = Request::CreateSecret {
+                login,
+                master_password_length: 23,
+            };
+            assert_eq!(request, Ok(expected));
+            assert_eq!(password[..7], *b"made up");
+            assert_eq!(typed[..24], *b"made-up master password\0");
+            let (answer, state) = (Ok([7; 16]), VaultState::Locked);
             write_create_secret_reply(&mut server, op_id, state, answer).unwrap();
             let reply = read_create_secret_reply(&mut client, op_id);
             assert_eq!(reply, Ok((answer, state)));

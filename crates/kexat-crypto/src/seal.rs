@@ -17,9 +17,9 @@ pub const SEAL_OVERHEAD: usize = 1 + NONCE_LENGTH + TAG_LENGTH;
 /// The longest stored form.
 const MAX_STORED_LENGTH: usize = MAX_PLAINTEXT_LENGTH + SEAL_OVERHEAD;
 /// The length of a nonce of XChaCha20-Poly1305.
-const NONCE_LENGTH: usize = 24;
+pub(crate) const NONCE_LENGTH: usize = 24;
 /// The length of a tag of Poly1305.
-const TAG_LENGTH: usize = 16;
+pub(crate) const TAG_LENGTH: usize = 16;
 
 /// The only format of release 0.1: XChaCha20-Poly1305 with a random nonce.
 const FORMAT: u8 = 2;
@@ -68,14 +68,16 @@ pub enum SealError {
     Refused,
 }
 
-/// The reason why a stored form was not opened. The buffer is then as it was.
+/// The reason why a stored form, or the encrypted master key of a key file, was not opened. The buffer
+/// is then as it was. For a key file only [`OpenError::Authentication`] occurs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpenError {
     /// The stored form is too short or too long.
     SealLength,
     /// The first byte names no format of release 0.1.
     SealFormat,
-    /// The key, the place or a byte of the stored form is not the one of the seal.
+    /// The key, the place or a byte of the stored form is not the one of the seal. For a key file: the
+    /// key or a byte of the file is not the one of the encryption.
     Authentication,
 }
 

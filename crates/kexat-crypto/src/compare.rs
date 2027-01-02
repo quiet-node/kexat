@@ -4,10 +4,12 @@ use subtle::ConstantTimeEq;
 
 /// Whether two byte strings are equal (AGENTS.md section 7.2).
 ///
-/// Its one allowed use is the search for an equal login: the name and the username of a saved login
-/// against those of a new one (ADR 0045, amendment of 2027-01-01 on the input of a password, point 7).
-/// The types do not enforce that. A key, a tag, a token or a password does not belong here, and any
-/// other use needs a change of that ADR first.
+/// It has two allowed uses (ADR 0045, two amendments of 2027-01-01). One is the search for an equal
+/// login: the name and the username of a saved login against those of a new one (on the input of a
+/// password, point 7). The other is the comparison of the two entries of a new master password, in
+/// `kexatd` at setup only ("Argon2id for the master password", points 4 and 5). The types do not
+/// enforce that. A key, a tag, a token or any other password does not belong here, and any other use
+/// needs a change of that ADR first.
 ///
 /// For two strings of the same length, `subtle` compares every byte, wherever the first different one
 /// stands. The lengths are not hidden: with two different ones the comparison ends at once.

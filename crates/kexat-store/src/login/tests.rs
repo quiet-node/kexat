@@ -14,8 +14,11 @@ use super::*;
 use crate::{
     database::tests::{alone, limited_child},
     folder::{
-        DATABASE, open,
-        tests::{CHILD_FOLDER, Place, child, ends_after, flipped, holds, set_mode},
+        DATABASE,
+        tests::{
+            CHILD_FOLDER, Place, child, ends_after, flipped, holds, open_in_steps, open_known,
+            set_mode,
+        },
     },
 };
 
@@ -33,9 +36,18 @@ fn log(place: &Place) -> PathBuf {
     place.vault().join("vault.db-wal")
 }
 
-/// Opens the vault of the place.
+/// Opens the vault of the place. A failure names the line of the test that asked for it, the step, and on
+/// Linux the locked memory of the process, whose limit all tests in it share.
+#[track_caller]
 fn opened(place: &Place) -> OpenVault {
-    open(&place.vault()).unwrap()
+    match open_in_steps(&place.vault()) {
+        Ok(vault) => vault,
+        Err((step, error)) => {
+            let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
+            let locked = status.lines().find(|line| line.starts_with("VmLck"));
+            panic!("{step}: {error:?}, {locked:?}")
+        }
+    }
 }
 
 /// Runs SQL that Kexat never runs on an open vault.
@@ -214,38 +226,40 @@ fn a_field_that_cannot_be_saved_changes_nothing() {
 /// is never passed over: it can be the equal one.
 #[test]
 fn a_changed_row_ends_every_save() {
-    let ids = "x'07070707070707070707070707070707'";
-    for change in [
-        format!("UPDATE login SET item_id = {ids}"),
-        format!("UPDATE login SET version_id = {ids}"),
-        format!("INSERT INTO login SELECT {ids}, version_id, sealed FROM login"),
-        "UPDATE login SET item_id = x''".to_owned(),
-        "UPDATE login SET item_id = zeroblob(16)".to_owned(),
-        "UPDATE login SET item_id = zeroblob(17)".to_owned(),
-        "UPDATE login SET version_id = x''".to_owned(),
-        "UPDATE login SET version_id = zeroblob(16)".to_owned(),
-        "UPDATE login SET sealed = x''".to_owned(),
-        "UPDATE login SET sealed = zeroblob(100)".to_owned(),
-        "UPDATE login SET sealed = zeroblob(1048618)".to_owned(),
-        "UPDATE login SET sealed = substr(sealed, 1, length(sealed) - 1)".to_owned(),
-    ] {
-        let place = Place::with_vault("login-row");
-        let mut vault = opened(&place);
-        vault
-            .add_login("made-up name", "made-up username", b"made up")
-            .unwrap();
-        run(
-            &vault,
-            &format!("PRAGMA ignore_check_constraints = ON; {change}"),
-        );
-        let before = count(&vault);
-        let refused = vault.add_login("other name", "", b"made up");
-        assert_eq!(refused, Err(StoreError::Damaged), "{change}");
-        assert_eq!(count(&vault), before, "{change}");
-        // The list does not leave it out either.
-        let listed = vault.list_logins(None, 100);
-        assert_eq!(listed, Err(StoreError::Damaged), "{change}");
-    }
+    alone("login::tests::a_changed_row_ends_every_save", || {
+        let ids = "x'07070707070707070707070707070707'";
+        for change in [
+            format!("UPDATE login SET item_id = {ids}"),
+            format!("UPDATE login SET version_id = {ids}"),
+            format!("INSERT INTO login SELECT {ids}, version_id, sealed FROM login"),
+            "UPDATE login SET item_id = x''".to_owned(),
+            "UPDATE login SET item_id = zeroblob(16)".to_owned(),
+            "UPDATE login SET item_id = zeroblob(17)".to_owned(),
+            "UPDATE login SET version_id = x''".to_owned(),
+            "UPDATE login SET version_id = zeroblob(16)".to_owned(),
+            "UPDATE login SET sealed = x''".to_owned(),
+            "UPDATE login SET sealed = zeroblob(100)".to_owned(),
+            "UPDATE login SET sealed = zeroblob(1048618)".to_owned(),
+            "UPDATE login SET sealed = substr(sealed, 1, length(sealed) - 1)".to_owned(),
+        ] {
+            let place = Place::with_vault("login-row");
+            let mut vault = opened(&place);
+            vault
+                .add_login("made-up name", "made-up username", b"made up")
+                .unwrap();
+            run(
+                &vault,
+                &format!("PRAGMA ignore_check_constraints = ON; {change}"),
+            );
+            let before = count(&vault);
+            let refused = vault.add_login("other name", "", b"made up");
+            assert_eq!(refused, Err(StoreError::Damaged), "{change}");
+            assert_eq!(count(&vault), before, "{change}");
+            // The list does not leave it out either.
+            let listed = vault.list_logins(None, 100);
+            assert_eq!(listed, Err(StoreError::Damaged), "{change}");
+        }
+    });
 }
 
 /// Saves a login so long that its value takes several pages, and gives back the content of the
@@ -706,7 +720,7 @@ fn child_saves_canaries() {
     let Some(folder) = env::var_os(CHILD_FOLDER) else {
         return;
     };
-    let mut vault = open(Path::new(&folder)).unwrap();
+    let mut vault = open_known(Path::new(&folder)).unwrap();
     run(&vault, "PRAGMA cache_size = 10");
     let (name, username, password) = long_canary();
     vault
@@ -759,7 +773,7 @@ fn child_saves_until_it_is_killed() {
     let Some(folder) = env::var_os(CHILD_FOLDER) else {
         return;
     };
-    let mut vault = open(Path::new(&folder)).unwrap();
+    let mut vault = open_known(Path::new(&folder)).unwrap();
     for number in saved(&vault).len()..10_000 {
         let result = save_numbered(&mut vault, number);
         // One write, so that the other side never reads half a number.

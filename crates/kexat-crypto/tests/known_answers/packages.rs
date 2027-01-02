@@ -1,9 +1,11 @@
 //! The calls into the packages under test. No other module of this test names a package.
 //!
-//! HKDF and XChaCha20-Poly1305 go through the functions that product code calls (ADR 0045, amendment
-//! of 2026-12-27). SHA-256, HMAC and ChaCha20-Poly1305 are parts of those two, and only this test
-//! calls them by themselves.
+//! HKDF, XChaCha20-Poly1305 and Argon2id go through the functions that product code calls (ADR 0045,
+//! amendments of 2026-12-27 and 2027-01-01). SHA-256, HMAC and ChaCha20-Poly1305 are parts of the first
+//! two, and only this test calls them by themselves. The example of RFC 9106 has a secret value and
+//! associated data, so Argon2id also gets those here, which product code never passes.
 
+use argon2::{Algorithm, Argon2, AssociatedData, Block, ParamsBuilder, Version};
 use chacha20poly1305::aead::inout::InOutBuf;
 use chacha20poly1305::{AeadInOut, ChaCha20Poly1305, KeyInit, XChaCha20Poly1305};
 use hkdf::Hkdf;
@@ -51,6 +53,30 @@ pub fn hkdf_sha256(salt: &[u8], input_key: &[u8], info: &[u8], size: usize) -> O
     let derivation = Hkdf::<Sha256>::new(Some(salt), input_key);
     derivation.expand(info, &mut output).ok()?;
     Some(output)
+}
+
+/// Argon2id in version 0x13, with an output of 32 bytes.
+pub fn argon2id(
+    password: &[u8],
+    salt: &[u8],
+    [memory_kib, passes, lanes]: [u32; 3],
+    secret: &[u8],
+    associated_data: &[u8],
+) -> [u8; 32] {
+    let parameters = ParamsBuilder::new()
+        .m_cost(memory_kib)
+        .t_cost(passes)
+        .p_cost(lanes)
+        .output_len(32)
+        .data(AssociatedData::new(associated_data).unwrap())
+        .build()
+        .unwrap();
+    let (mut blocks, mut output) = (vec![Block::new(); parameters.block_count()], [0; 32]);
+    Argon2::new_with_secret(secret, Algorithm::Argon2id, Version::V0x13, parameters)
+        .unwrap()
+        .hash_password_into_with_memory(password, salt, &mut output, &mut blocks)
+        .unwrap();
+    output
 }
 
 /// Seals with either construction.

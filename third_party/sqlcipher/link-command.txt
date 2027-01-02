@@ -14,6 +14,9 @@ cc
 {target}/release/build/kexat-files/{hash}/out/libkexat_files-{hash}.rlib
 {target}/release/build/kexat-crypto/{hash}/out/libkexat_crypto-{hash}.rlib
 {target}/release/build/getrandom/{hash}/out/libgetrandom-{hash}.rlib
+{target}/release/build/argon2/{hash}/out/libargon2-{hash}.rlib
+{target}/release/build/base64ct/{hash}/out/libbase64ct-{hash}.rlib
+{target}/release/build/blake2/{hash}/out/libblake2-{hash}.rlib
 {target}/release/build/chacha20poly1305/{hash}/out/libchacha20poly1305-{hash}.rlib
 {target}/release/build/chacha20/{hash}/out/libchacha20-{hash}.rlib
 {target}/release/build/poly1305/{hash}/out/libpoly1305-{hash}.rlib
@@ -34,7 +37,6 @@ cc
 {target}/release/build/hybrid-array/{hash}/out/libhybrid_array-{hash}.rlib
 {target}/release/build/typenum/{hash}/out/libtypenum-{hash}.rlib
 {target}/release/build/subtle/{hash}/out/libsubtle-{hash}.rlib
-{target}/release/build/kexat-types/{hash}/out/libkexat_types-{hash}.rlib
 {target}/release/build/kexat-sys/{hash}/out/libkexat_sys-{hash}.rlib
 {target}/release/build/rusqlite/{hash}/out/librusqlite-{hash}.rlib
 {target}/release/build/bitflags/{hash}/out/libbitflags-{hash}.rlib
@@ -45,6 +47,7 @@ cc
 {target}/release/build/zeroize/{hash}/out/libzeroize-{hash}.rlib
 {target}/release/build/libc/{hash}/out/liblibc-{hash}.rlib
 {target}/release/build/kexat-ipc/{hash}/out/libkexat_ipc-{hash}.rlib
+{target}/release/build/kexat-types/{hash}/out/libkexat_types-{hash}.rlib
 {target}/release/build/kexat-wire/{hash}/out/libkexat_wire-{hash}.rlib
 # The standard library of Rust.
 {toolchain}/lib/rustlib/aarch64-apple-darwin/lib/libstd-{hash}.rlib
