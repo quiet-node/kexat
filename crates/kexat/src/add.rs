@@ -11,6 +11,7 @@ use kexat_ipc::message::LONGEST_PASSWORD;
 use kexat_ipc::stream::FRAME_TIME;
 use kexat_sys::{HiddenError, SecretBuf};
 
+use crate::get::NO_USERNAME;
 use crate::hidden::{Entry, ask_hidden, filled, terminal};
 use crate::problem::Problem;
 use crate::{client, ready_vault};
@@ -37,13 +38,17 @@ pub(crate) struct Login {
 
 impl Login {
     /// Checks both texts, before anybody gives a password. `kexatd` checks them again (ADR 0060,
-    /// amendment of 2026-12-31, point 2).
+    /// amendment of 2026-12-31, point 2), except for a username that is [`NO_USERNAME`]. That one would look
+    /// like no username, and the wrong login could be deleted (ADR 0059, amendment "`kexat change` and
+    /// `kexat delete`", point 4).
     ///
     /// # Errors
     ///
-    /// [`Problem::Names`] for an empty name, a text over 256 bytes and a control character.
+    /// [`Problem::Names`] for an empty name, a text over 256 bytes, a control character and the username
+    /// [`NO_USERNAME`].
     fn check(&self) -> Result<(), Problem> {
-        if !self.name.is_empty() && fits(&self.name) && fits(&self.username) {
+        let is_username = fits(&self.username) && self.username != NO_USERNAME;
+        if !self.name.is_empty() && fits(&self.name) && is_username {
             Ok(())
         } else {
             Err(Problem::Names)
@@ -378,6 +383,7 @@ mod tests {
             login("n", ""),
             login(&longest, &longest),
             login("b\u{fc}cher \u{1f511}", "me@example.com"),
+            login("\"\"", "\"me\""),
         ] {
             assert_eq!(fits.check(), Ok(()), "{fits:?}");
         }
@@ -391,6 +397,7 @@ mod tests {
             login("n", "a\nb"),
             login("n", "\u{1b}[2J"),
             login("n\u{85}", ""),
+            login("n", "\"\""),
         ] {
             assert_eq!(refused.check(), Err(Problem::Names), "{refused:?}");
         }

@@ -14,8 +14,11 @@ use crate::add::fits;
 use crate::hidden::{self, Entry};
 use crate::list::sort_key;
 use crate::problem::Problem;
-use crate::visible::{NO_USERNAME, visible_username};
+use crate::visible::visible;
 use crate::{client, ready_vault};
+
+/// How a line names the login without a username. The same is typed to ask for it.
+pub(crate) const NO_USERNAME: &str = "\"\"";
 
 /// The words after `kexat get`, `kexat change` or `kexat delete`, as they were typed.
 #[derive(Debug, Eq, PartialEq)]
@@ -137,7 +140,7 @@ fn line(username: &str) -> String {
     if username.is_empty() {
         format!("{NO_USERNAME}\n")
     } else {
-        format!("{}\n", visible_username(username))
+        format!("{}\n", visible(username))
     }
 }
 
@@ -148,11 +151,7 @@ fn line(username: &str) -> String {
 ///
 /// The error of `output`.
 fn write_login(username: &str, password: &[u8], output: &mut impl Write) -> io::Result<()> {
-    write!(
-        output,
-        "Username: {}\nPassword: ",
-        visible_username(username)
-    )?;
+    write!(output, "Username: {}\nPassword: ", visible(username))?;
     output.write_all(password)?;
     output.write_all(b"\n")
 }
@@ -268,12 +267,6 @@ mod tests {
     fn several_logins_show_their_usernames_in_the_order_of_the_list() {
         let output = several(&["zoe", "Anna", "", "anna", "a\nb"]);
         assert_eq!(output, "\"\"\na\\u{a}b\nAnna\nanna\nzoe\n");
-    }
-
-    #[test]
-    fn a_saved_username_of_two_quotes_does_not_read_as_no_username() {
-        let lines = ["", "\"\"", "\\u{22}\""].map(line);
-        assert_eq!(lines, ["\"\"\n", "\\u{22}\"\n", "\\u{5c}u{22}\"\n"]);
     }
 
     #[test]

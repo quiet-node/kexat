@@ -11,7 +11,7 @@ use crate::add::{ask_password, unread};
 use crate::get::{Words, write_usernames};
 use crate::hidden::{self, Entry, filled};
 use crate::problem::Problem;
-use crate::visible::{visible, visible_username};
+use crate::visible::visible;
 use crate::{client, ready_vault};
 
 /// What a person reads in the terminal before the first question of each command.
@@ -97,7 +97,7 @@ fn show(
         Edited::Done => {
             let name = visible(name);
             let line = match username.filter(|text| !text.is_empty()) {
-                Some(username) => format!("{done}: {name}, {}\n", visible_username(username)),
+                Some(username) => format!("{done}: {name}, {}\n", visible(username)),
                 None => format!("{done}: {name}\n"),
             };
             // It is done also when nobody can read this, so the exit code stays 0.
@@ -130,7 +130,6 @@ mod tests {
         for (login, line) in [
             (("made up", Some("me")), "Changed: made up, me\n"),
             (("made up", Some("")), "Changed: made up\n"),
-            (("made up", Some("\"\"")), "Changed: made up, \\u{22}\"\n"),
             (("made up", None), "Changed: made up\n"),
             (
                 ("made\u{202e}up", Some(" me")),
@@ -148,10 +147,10 @@ mod tests {
     #[test]
     fn a_login_that_is_not_named_in_full_shows_the_usernames() {
         let login = ("made up", None);
-        let usernames = ["you", "\"\"", "", "Me"].map(str::to_owned).to_vec();
+        let usernames = ["you", "", "Me"].map(str::to_owned).to_vec();
         let (result, output) = shown(Edited::NotInFull(usernames.clone()), login);
         assert_eq!(result, Err(Problem::NotInFull));
-        assert_eq!(output, "\"\"\n\\u{22}\"\nMe\nyou\n");
+        assert_eq!(output, "\"\"\nMe\nyou\n");
         let mut full = &mut [0_u8; 3][..];
         let result = show(Edited::NotInFull(usernames), "Changed", login, &mut full);
         assert_eq!(result, Err(Problem::NotShown));

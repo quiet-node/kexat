@@ -41,20 +41,6 @@ pub(crate) fn visible(text: &str) -> String {
     shown
 }
 
-/// What is typed to ask for the login without a username, and how a list of usernames names it.
-pub(crate) const NO_USERNAME: &str = "\"\"";
-
-/// [`visible`] for a username. One that was saved as [`NO_USERNAME`] has its first quote written as its number:
-/// typed as it is, it would ask for the login without a username, and `kexat delete` would delete that one
-/// (ADR 0059, amendment "`kexat change` and `kexat delete`", point 4).
-pub(crate) fn visible_username(username: &str) -> String {
-    if username == NO_USERNAME {
-        format!("{}\"", '"'.escape_unicode())
-    } else {
-        visible(username)
-    }
-}
-
 /// Whether the text ends with a question for the master password. The space at the end of the question does
 /// not count, because some terminals turn the tab behind a name into spaces.
 fn ends_with_a_question(text: &str) -> bool {
