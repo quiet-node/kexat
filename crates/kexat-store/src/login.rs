@@ -215,8 +215,10 @@ impl OpenVault {
     /// without one. The login keeps its id, and gets a new version id and a new seal. The old password is
     /// not kept.
     ///
-    /// The search and the change are one transaction, so no other change comes between them. The search ends
-    /// as in [`Self::find_by_name`].
+    /// The search and the change are one transaction, so no other change comes between them. The search opens
+    /// one login after the other. With a username it ends at the login that fits, however many others have
+    /// the name. Without one it ends as soon as it has met more than `most` logins with the name, and at least
+    /// two. Otherwise it opens every login. Rows behind an early end are not checked for damage.
     ///
     /// # Errors
     ///
@@ -301,7 +303,7 @@ impl OpenVault {
         let mut key_buffer = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
         let key = self.value_key(&mut key_buffer)?;
         let edited = self.store.database.write(|db| {
-            let (mut target, mut usernames) = (None, Vec::new());
+            let (mut target, mut matches, mut usernames) = (None, 0_usize, Vec::new());
             find_login(db, &key, None, |item_id, login| {
                 if !fits(login, name, None) {
                     return ControlFlow::Continue(());
@@ -313,19 +315,26 @@ impl OpenVault {
                         return ControlFlow::Break(());
                     }
                 }
-                // One more than asked for shows that there are more.
-                if usernames.len() <= most {
+                matches = matches.saturating_add(1);
+                if matches <= most {
                     usernames.push(login.username.unwrap_or_default().to_owned());
+                }
+                // A name alone fits none of several logins, and the answer lists no usernames when there are
+                // more than `most`. So no later login changes it. With a username in the request, the login
+                // that fits can still come.
+                if username.is_none() && matches > 1 && matches > most {
+                    return ControlFlow::Break(());
                 }
                 ControlFlow::Continue(())
             })?;
             // With a name alone nothing is ever changed while another login has the name too (ADR 0059,
-            // amendment "`kexat change` and `kexat delete`", point 2).
+            // amendment "`kexat change` and `kexat delete`", point 2). The count decides that, because the
+            // usernames stop at `most`.
             let item_id = match target {
-                Some(item_id) if username.is_some() || usernames.len() == 1 => item_id,
-                _ if usernames.is_empty() => return Ok(Edited::NoLogin),
+                Some(item_id) if username.is_some() || matches == 1 => item_id,
+                _ if matches == 0 => return Ok(Edited::NoLogin),
                 _ => {
-                    if usernames.len() > most {
+                    if matches > most {
                         usernames.clear();
                     }
                     return Ok(Edited::NotInFull(usernames));

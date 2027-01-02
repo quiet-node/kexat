@@ -511,6 +511,14 @@ fn a_login_is_changed_and_then_deleted() {
     // A name alone does not name the one that is left, because it has a username.
     assert_eq!(delete(&["site"]), one_of("me\n"));
     shows(&["site"], "me", PASSWORD);
+
+    // Two quotes as a saved username have a line of their own, and only the login that has them is deleted.
+    for username in ["", "\"\""] {
+        assert_eq!(home.add("quotes", username, "made-up old"), done(SAVED));
+    }
+    assert_eq!(delete(&["quotes"]), one_of("\"\"\n\\u{22}\"\n"));
+    assert_eq!(delete(&["quotes", "\"\""]), done("Deleted: quotes, \"\""));
+    shows(&["quotes"], "", "made-up old");
     assert!(!holds_password(&home.folder()));
 }
 

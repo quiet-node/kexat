@@ -107,9 +107,8 @@ enum Got {
     /// The id after which the list goes on, and the master password.
     After(Option<[u8; 16]>, Vec<u8>),
     Listed(Result<ListPart, ListError>, VaultState),
-    /// The request that names a login, the login, the new password, which only one of them has, and the
-    /// master password.
-    /// With both entries of a new password.
+    /// Which request it is, the login that it names, the two entries of the new password, or none when the
+    /// request has no new password, and the master password.
     Wanted(Reader, Target, Vec<Vec<u8>>, Vec<u8>),
     /// What was found, and the password.
     Found(Result<Revealed, ListError>, Vec<u8>, VaultState),

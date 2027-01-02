@@ -147,10 +147,10 @@ mod tests {
     #[test]
     fn a_login_that_is_not_named_in_full_shows_the_usernames() {
         let login = ("made up", None);
-        let usernames = ["you", "", "Me"].map(str::to_owned).to_vec();
+        let usernames = ["you", "\"\"", "", "Me"].map(str::to_owned).to_vec();
         let (result, output) = shown(Edited::NotInFull(usernames.clone()), login);
         assert_eq!(result, Err(Problem::NotInFull));
-        assert_eq!(output, "\"\"\nMe\nyou\n");
+        assert_eq!(output, "\"\"\n\\u{22}\"\nMe\nyou\n");
         let mut full = &mut [0_u8; 3][..];
         let result = show(Edited::NotInFull(usernames), "Changed", login, &mut full);
         assert_eq!(result, Err(Problem::NotShown));
