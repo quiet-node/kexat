@@ -1,7 +1,9 @@
-//! `kexat add` and `kexat list` with the real programs `kexat` and `kexatd`. Every vault and every password is made up.
+//! `kexat add`, `kexat list` and `kexat get` with the real programs `kexat` and `kexatd`. Every vault and every
+//! password is made up.
 //!
 //! They run on macOS only, and after `cargo build --workspace`, for the reasons that `setup.rs` gives.
-//! Each output is compared as a whole with a fixed text, so no password can be in it.
+//! Each output is compared as a whole with a fixed text, so no password can be in it but the one that
+//! `kexat get` shows.
 
 #![cfg(target_os = "macos")]
 #![cfg(test)]
@@ -25,7 +27,7 @@ use kexat_types::LONGEST_MASTER_PASSWORD;
 
 const READY: &str = "Your vault is ready. Save made-up secrets only.";
 const SAVED: &str = "The login is saved.";
-const USAGE: &str = "The commands are kexat setup, kexat add [--name <name>] [--username <username>], which asks in the terminal for the password and for what is not given, and kexat add --name <name> [--username <username>] --password-stdin, which reads the password from standard input: a program that hands over a password has seen it. kexat list shows the names and the usernames of the saved logins.";
+const USAGE: &str = "The commands are kexat setup, kexat add [--name <name>] [--username <username>], which asks in the terminal for the password and for what is not given, and kexat add --name <name> [--username <username>] --password-stdin, which reads the password from standard input: a program that hands over a password has seen it. kexat list shows the names and the usernames of the saved logins. kexat get <name> [<username>] asks for the master password and shows one of them with its password in the terminal.";
 const NO_TERMINAL: &str = "Kexat asks for the master password in a terminal on macOS and has none here, so nothing was done: open a Terminal window and run the command there.";
 const SHOWN_INPUT: &str = "With --password-stdin, the terminal would show the password that you type, so nothing was saved: leave --password-stdin out, and Kexat asks for the password.";
 const NO_VAULT: &str = "There is no vault yet: run kexat setup first.";
@@ -34,7 +36,11 @@ const OLD_KEY_FILE: &str = "This Kexat does not open the key file of your vault:
 const BROKEN_ENTRY: &str = "A master password has 15 to 128 characters, and each one is an English letter without an accent, a digit, a space or a common sign such as ! or -. What was typed did not keep to this, so nothing was sent and nothing was changed: run the command again.";
 const KEY_NOT_OPENED: &str = "The vault did not open, and nothing was changed: the master password is wrong or the file vault.key is damaged, and Kexat cannot tell which. Run the command again. Nobody can open a vault without its password, so if you have forgotten it, rename the folder vault in ~/Library/Application Support/kexat to vault-old, keep it, and run kexat setup to start with an empty vault.";
 const NO_LIST: &str = "The list of your logins did not arrive whole, so none of it is shown: run the command again, and if this comes back, free some space on the disk and restart your Mac.";
-const NOT_SHOWN: &str = "The list of your logins could not be written in full, so do not rely on what is there: run the command again.";
+const NOT_SHOWN: &str = "What you asked for could not be written in full, so do not rely on what is there: run the command again.";
+const HIDDEN_OUTPUT: &str = "Kexat shows a password only in a terminal window, and the output of this command goes somewhere else, so nothing was asked and nothing is shown: type the command yourself in a terminal window, without > or | behind it, and with ssh -t if you run it over ssh.";
+const NO_LOGIN: &str = "No saved login has this name, or none has it with this username, so nothing is shown: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for.";
+const SEVERAL_LOGINS: &str = "Several logins have this name, so no password is shown: run kexat get again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for.";
+const NOT_ARRIVED: &str = "The login did not arrive whole, so nothing of it is shown: run the command again, and if this comes back, free some space on the disk and restart your Mac.";
 const LOGIN_EXISTS: &str = "A login with this name and this username is there already, so nothing was changed: its password may not be the one that you gave now.";
 const EMPTY_PASSWORD: &str = "The password is empty, so nothing was saved.";
 const LONG_TYPED: &str = "A password typed in the terminal has at most 1,000 bytes, so nothing was saved: hand over a longer one with --password-stdin.";
@@ -68,6 +74,9 @@ const RUN: &str = r#"trap : INT; "$0" "$@"; code=$?; trap "" INT; echo "code=$co
 /// their two outputs.
 const RUN_WITH_FILES: &str = r#"/bin/cat "$HOME/input" | "$0" "$@" >"$HOME/output" 2>"$HOME/error"; echo "code=$?"; /bin/stty -a"#;
 
+/// As [`RUN`], with a file of the home folder as the standard error.
+const RUN_WITH_ERROR: &str = r#""$0" "$@" 2>"$HOME/error"; echo "code=$?"; /bin/stty -a"#;
+
 /// As [`RUN`], with an output that nobody reads.
 const RUN_UNREAD: &str = r#"{ "$0" "$@"; echo "code=$?" >&2; } | :; /bin/stty -a"#;
 
@@ -93,6 +102,13 @@ fn done(sentence: &str) -> End {
 /// The end of a command with this exit code and this problem.
 fn problem(code: i32, sentence: &str) -> End {
     (Some(code), String::new(), format!("{sentence}\n"))
+}
+
+/// What a terminal has shown before the exit code, and that code.
+fn code_of(seen: &str) -> (String, Option<i32>) {
+    let (before, code) = seen.split_once("code=").unwrap();
+    let (code, _) = code.split_once("\r\n").unwrap();
+    (before.to_owned(), code.parse().ok())
 }
 
 /// Starts a program with a pipe for each of its three streams.
@@ -182,11 +198,26 @@ impl Home {
         for (question, typed) in answers {
             asked.answer(question, &format!("{typed}\n"));
         }
-        let seen = asked.end();
-        let (_, code) = seen.split_once("code=").unwrap();
-        let (code, _) = code.split_once("\r\n").unwrap();
+        let (_, code) = code_of(&asked.end());
         let text = |name| fs::read_to_string(self.path.join(name)).unwrap();
-        (code.parse().ok(), text("output"), text("error"))
+        (code, text("output"), text("error"))
+    }
+
+    /// The end of `kexat get` with these words behind it, in a terminal that its output goes to. The master
+    /// password is typed if there is one. The output is what the terminal shows after it.
+    fn get(&self, words: &[&str], master_password: Option<&str>) -> End {
+        let words = [&["get"], words].concat();
+        let mut asked = Asked::start(self, RUN_WITH_ERROR, &words);
+        if let Some(typed) = master_password {
+            asked.answer(MASTER, &format!("{typed}\n"));
+        }
+        let (shown, code) = code_of(&asked.end_with_login());
+        let shown = shown
+            .rsplit_once(MASTER)
+            .map_or(&*shown, |(_, after)| after);
+        let shown = shown.replace("\r\n", "\n");
+        let error = fs::read_to_string(self.path.join("error")).unwrap();
+        (code, shown.trim_start_matches('\n').to_owned(), error)
     }
 
     /// The end of `kexat add` for this name and this username, with `input` as its standard input.
@@ -305,6 +336,91 @@ fn a_list_that_nobody_can_read_is_a_problem() {
 }
 
 #[test]
+fn a_login_is_shown_in_the_terminal_with_its_password() {
+    let home = Home::new("get");
+    let no_vault = (Some(1), String::new(), format!("{NO_VAULT}\n"));
+    assert_eq!(home.get(&["site"], None), no_vault);
+    home.setup();
+    for (name, username, password) in [
+        ("site", "me", PASSWORD),
+        ("site", "", "made-up other 1"),
+        ("bank", "anna\u{202e}", PASSWORD),
+        ("--help", "me", "ab\u{1b}[2J "),
+    ] {
+        assert_eq!(home.add(name, username, password), done(SAVED));
+    }
+    let typed = Some(MASTER_PASSWORD);
+    let login = |username: &str, line: &str| done(&format!("Username: {username}\n{line}"));
+    let first = login("me", &format!("Password: {PASSWORD}"));
+    assert_eq!(home.get(&["site", "me"], typed), first);
+    let other = login("", "Password: made-up other 1");
+    assert_eq!(home.get(&["site", ""], typed), other);
+    let bank = login("anna\\u{202e}", &format!("Password: {PASSWORD}"));
+    assert_eq!(home.get(&["bank"], typed), bank);
+    // The terminal gets a password as it was saved, controls and the space at its end included.
+    let odd = login("me", "Password: ab\u{1b}[2J ");
+    assert_eq!(home.get(&["--help"], typed), odd);
+
+    let several = format!("{SEVERAL_LOGINS}\n");
+    let several = (Some(1), "\"\"\nme\n".to_owned(), several);
+    assert_eq!(home.get(&["site"], typed), several);
+    for words in [&["nobody"][..], &["Site"], &["bank", ""]] {
+        assert_eq!(home.get(words, typed), problem(1, NO_LOGIN));
+    }
+    let wrong = home.get(&["bank"], Some("made-up Master password 7f3a"));
+    assert_eq!(wrong, problem(1, KEY_NOT_OPENED));
+
+    // `kexatd` runs on between two requests, and the database is then open in no process. The file that the
+    // test itself opens shows that an open one would be found.
+    let database = home.folder().join("vault/vault.db");
+    signal(&home, "bin/kexatd", "-CONT");
+    assert_eq!(holders(&database), "");
+    let opened = File::open(&database).unwrap();
+    assert_eq!(holders(&database), format!("{}\n", process::id()));
+    drop(opened);
+    assert!(!holds_password(&home.folder()));
+    // A `kexatd` that `kexat get` starts itself knows the logins too.
+    home.kill();
+    assert_eq!(home.get(&["site", "me"], typed), first);
+}
+
+/// `kexat get` asks nothing and connects to nobody when its output is a file or a pipe, and when no login can
+/// have the name.
+#[test]
+fn a_login_is_shown_in_no_file_and_no_pipe() {
+    let home = Home::new("get-refused");
+    let sent = made_up_kexatd(&home, VaultState::Locked);
+    for words in [&["get", "site"][..], &["get", ""]] {
+        assert_eq!(home.run(words, "", &[]), problem(2, HIDDEN_OUTPUT));
+        let piped = end(start(&mut home.kexat(words)));
+        assert_eq!(piped, problem(2, HIDDEN_OUTPUT));
+        let unread = Asked::start(&home, RUN_UNREAD, words).end();
+        assert_end(&unread, 2, HIDDEN_OUTPUT);
+        assert!(!unread.contains(MASTER), "{unread}");
+    }
+    for words in [&[""][..], &["a\tb"], &["site", "a\u{1b}"]] {
+        assert_eq!(home.get(words, None), problem(1, NO_LOGIN));
+    }
+    assert!(sent.recv_timeout(Duration::from_secs(1)).is_err());
+}
+
+#[test]
+fn a_login_that_does_not_arrive_is_named() {
+    let home = Home::new("get-lost");
+    let sent = made_up_kexatd(&home, VaultState::Locked);
+    for words in [&["site"][..], &["site", ""], &["site", "me"]] {
+        let lost = home.get(words, Some(MASTER_PASSWORD));
+        assert_eq!(lost, problem(1, NOT_ARRIVED));
+        let asked = [words, &[MASTER_PASSWORD]].concat();
+        let asked = asked.iter().map(|text| text.as_bytes().to_vec()).collect();
+        assert_eq!(sent.recv_timeout(LIMIT), Ok(Some(asked)));
+    }
+    let broken = home.get(&["site"], Some("made-up 14 byt"));
+    assert_eq!(broken, problem(1, BROKEN_ENTRY));
+    assert_eq!(sent.recv_timeout(LIMIT), Ok(None));
+}
+
+#[test]
 fn a_wrong_master_password_opens_nothing_and_saves_nothing() {
     let home = Home::with_vault("wrong");
     for wrong in ["made-up Master password 7f3a", PASSWORD] {
@@ -380,7 +496,8 @@ fn without_a_terminal_the_command_ends_at_once() {
 }
 
 /// What a made-up `kexatd` gets after the hello: the name, the username and the password of a login, if it is
-/// one, and the master password. It is `None` if the connection ends without one more byte.
+/// one, the name and a given username of a login to show, and the master password. It is `None` if the
+/// connection ends without one more byte.
 type Sent = Option<Vec<Vec<u8>>>;
 
 /// A made-up `kexatd` with a vault in this state, which ends with the test program. It sends what it gets on
@@ -425,6 +542,14 @@ fn read_sent(stream: &mut UnixStream) -> Sent {
             master_password_length,
             ..
         }) => (vec![], master_password_length),
+        Ok(Request::Reveal {
+            name,
+            username,
+            master_password_length,
+        }) => (
+            [name].into_iter().chain(username).collect(),
+            master_password_length,
+        ),
         _ => panic!("another request"),
     };
     fields.push(master[..length].to_vec());
@@ -503,6 +628,8 @@ fn wrong_usage_reads_nothing() {
     for words in [
         &["add", "--password-stdin"][..],
         &["add", "--username", "me", "--password-stdin"],
+        &["get"],
+        &["get", "site", "me", "me"],
     ] {
         let mut child = start(&mut home.kexat(words));
         let input = child.stdin.take();
@@ -582,10 +709,17 @@ impl Asked {
 
     /// Everything that the terminal has shown when the shell has ended. The password is not in it, and the
     /// terminal shows again what is typed.
-    fn end(mut self) -> String {
+    fn end(self) -> String {
+        let seen = self.end_with_login();
+        assert!(!seen.contains("made-up"), "{seen}");
+        seen
+    }
+
+    /// The same, where the password of a login can be in it. The master password is not.
+    fn end_with_login(mut self) -> String {
         while self.more("the end") {}
         end(self.child);
-        assert!(!self.seen.contains("made-up"), "{}", self.seen);
+        assert!(!self.seen.contains(MASTER_PASSWORD), "{}", self.seen);
         assert_echo(&self.seen);
         self.seen
     }
@@ -734,6 +868,12 @@ fn signal(home: &Home, program: &str, name: &str) {
             .unwrap()
             .success()
     );
+}
+
+/// The numbers of the processes that have this file open, each on a line. Without one, `lsof` writes nothing.
+fn holders(file: &Path) -> String {
+    let (_, holders, _) = end(start(Command::new("/usr/sbin/lsof").arg("-t").arg(file)));
+    holders
 }
 
 /// Waits until `kexat` of this home is stopped, and returns the settings of its terminal.

@@ -1,11 +1,12 @@
 #![forbid(unsafe_code)]
-//! `kexat` of version 0.0.1 and its three commands, `kexat setup`, `kexat add` and `kexat list` (ADR 0059,
-//! amendment of 2026-12-31). It never opens the vault: it starts `kexatd` and asks it over the socket in the folder of
-//! Kexat.
+//! `kexat` of version 0.0.1 and its four commands, `kexat setup`, `kexat add`, `kexat list` and `kexat get`
+//! (ADR 0059, amendment of 2026-12-31). It never opens the vault: it starts `kexatd` and asks it over the
+//! socket in the folder of Kexat.
 
 mod add;
 mod client;
 mod daemon;
+mod get;
 mod hidden;
 mod list;
 mod problem;
@@ -43,6 +44,8 @@ enum Command {
     Add(Add),
     /// Show the saved logins.
     List,
+    /// Show one login with its password.
+    Get(get::Words),
 }
 
 /// Runs the command, and turns its result into a sentence and an exit code.
@@ -67,6 +70,7 @@ fn run(words: impl Iterator<Item = OsString>) -> Result<(), Problem> {
         Command::Setup => setup().map(|()| READY),
         Command::Add(what) => add::add(what).map(|()| SAVED),
         Command::List => return list::list(),
+        Command::Get(words) => return get::get(&words),
     }?;
     // What was asked for is done also when nobody can read this, so the exit code stays 0.
     let _ = writeln!(io::stdout(), "{done}");
@@ -83,6 +87,7 @@ fn command(mut words: impl Iterator<Item = OsString>) -> Result<Command, Problem
         Some("setup") if words.next().is_none() => Ok(Command::Setup),
         Some("list") if words.next().is_none() => Ok(Command::List),
         Some("add") => add::options(words).map(Command::Add),
+        Some("get") => get::Words::read(words).map(Command::Get),
         _ => Err(Problem::Usage),
     }
 }
@@ -202,11 +207,14 @@ mod tests {
     }
 
     #[test]
-    fn only_the_three_words_are_commands() {
+    fn only_the_four_words_are_commands() {
         assert_eq!(read(&["setup"]), Ok(Command::Setup));
         assert!(matches!(read(&["add"]), Ok(Command::Add(_))));
         assert_eq!(read(&["list"]), Ok(Command::List));
-        let others: [&[&str]; 13] = [
+        assert!(matches!(read(&["get", "made up"]), Ok(Command::Get(_))));
+        let others: [&[&str]; 15] = [
+            &["get"],
+            &["get", "made up", "me", "me"],
             &[],
             &[""],
             &["Setup"],

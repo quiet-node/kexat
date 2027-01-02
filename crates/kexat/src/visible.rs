@@ -6,15 +6,18 @@ use crate::hidden::{QUESTION, QUESTION_AGAIN};
 
 /// The text with every sign that nobody sees written as `\u{202e}`, its number in base 16. Nothing is left
 /// out, so two different texts never look the same because of such a sign, apart from the places
-/// without a character that [`is_hidden`] names. No text can move the cursor, end its line or turn the
-/// direction of what follows (ADR 0059, amendment of 2027-01-01 on the list).
+/// without a character that [`is_hidden`] names. No text can move the cursor, end its line or hold a control
+/// for the direction. Letters that are written from right to left stay, and can change the order that the eye
+/// sees in their line (ADR 0059, amendment of 2027-01-01 on the list, and "what `kexat get` shows", point 7).
 ///
 /// A plain space is such a sign at either end of the text and in front of another space, and a joiner of Khmer
 /// or Burmese is one unless a letter from U+1780 to U+17B3 or from U+1000 to U+102A follows. In front of `u{`,
 /// a `\` is written as its number too, so no saved text is shown as if it held a sign that it does not hold.
 ///
 /// The colon of a question for the master password is written as its number, so that no program takes a saved
-/// text for the question (ADR 0060, amendment "the master password in the messages of 0.0.1", point 9).
+/// text for the question (ADR 0060, amendment "the master password in the messages of 0.0.1", point 9). Each
+/// text is looked at alone: a name and the username beside it can show the question together (ADR 0060, amendment
+/// "`reveal` in 0.0.1", point 7).
 pub(crate) fn visible(text: &str) -> String {
     let mut shown = String::new();
     let mut rest = text.chars();

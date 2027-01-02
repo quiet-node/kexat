@@ -10,7 +10,7 @@ use std::thread;
 use kexat_ipc::frame::{FrameError, write_refusal};
 use kexat_ipc::message::{
     LONGEST_PASSWORD, Request, read_hello, read_request, write_create_secret_reply,
-    write_hello_reply, write_list_reply, write_setup_reply,
+    write_hello_reply, write_list_reply, write_reveal_reply, write_setup_reply,
 };
 use kexat_ipc::stream::{FRAME_TIME, HELLO_TIME, TimedStream};
 use kexat_sys::{SecretBuf, check_peer, monotonic_now};
@@ -152,6 +152,26 @@ fn requests(
                 let outcome = outcome.as_ref().map_err(|error| *error);
                 write_list_reply(&mut limited(stream)?, op_id, state, outcome)
             }
+            Request::Reveal {
+                name,
+                username,
+                master_password_length,
+            } => {
+                let entry = Entry {
+                    buffer: master_password,
+                    length: master_password_length,
+                };
+                let job = |answer| Job::Reveal(name, username, entry, answer);
+                let (outcome, state) = ask(jobs, job)?;
+                // The buffer with the password is wiped behind this reply, before `_held` lets the process
+                // end.
+                let (answer, password) = match &outcome {
+                    Ok((found, password)) => (Ok(found), password.as_ref()),
+                    Err(error) => (Err(*error), None),
+                };
+                let password = password.map_or(&[][..], SecretBuf::expose);
+                write_reveal_reply(&mut limited(stream)?, op_id, state, answer, password)
+            }
         }
         .map_err(ended)?;
     }
@@ -160,9 +180,9 @@ fn requests(
 
 /// Waits without a limit for the first byte of the next request, then reads the rest in the time for a
 /// frame (ADR 0060 section 1, Deadlines). Of the two buffers, the first holds the password of a login or the
-/// second entry of a setup at its start, and only zero bytes for a list. The second one holds the master
-/// password at its start. Their drop wipes them, also after an error in the middle of a password. The guard
-/// of [`PASSWORDS`] has to outlive both.
+/// second entry of a setup at its start, and only zero bytes for a list and a login to show. The second one
+/// holds the master password at its start. Their drop wipes them, also after an error in the middle of a
+/// password. The guard of [`PASSWORDS`] has to outlive both.
 ///
 /// # Errors
 ///
@@ -233,9 +253,9 @@ mod tests {
     use std::{env, fs};
 
     use kexat_ipc::message::{
-        CreateError, ListError, ListPart, ListedLogin, ReplyError, SetupError, VaultState,
-        read_create_secret_reply, read_hello_reply, read_list_reply, read_setup_reply,
-        write_create_secret, write_hello, write_list, write_setup,
+        CreateError, ListError, ListPart, ListedLogin, ReplyError, Revealed, SetupError,
+        VaultState, read_create_secret_reply, read_hello_reply, read_list_reply, read_reveal_reply,
+        read_setup_reply, write_create_secret, write_hello, write_list, write_reveal, write_setup,
     };
 
     use kexat_types::MasterPassword;
@@ -271,6 +291,10 @@ mod tests {
                     answer.send((Err(CreateError::VaultLocked), state)).unwrap();
                 }
                 Job::List(_, _, _, answer) => {
+                    requests = requests.saturating_add(1);
+                    answer.send((Err(ListError::VaultLocked), state)).unwrap();
+                }
+                Job::Reveal(_, _, _, answer) => {
                     requests = requests.saturating_add(1);
                     answer.send((Err(ListError::VaultLocked), state)).unwrap();
                 }
@@ -628,6 +652,69 @@ mod tests {
         });
     }
 
+    /// Asks for the login with this name and this username, with this master password. The password of the
+    /// login comes back at the start of the buffer.
+    fn reveal_with(
+        mut stream: &UnixStream,
+        op_id: u64,
+        (name, username): (&str, Option<&str>),
+        typed: &[u8],
+    ) -> (
+        Result<Revealed, ListError>,
+        VaultState,
+        [u8; LONGEST_PASSWORD],
+    ) {
+        write_reveal(&mut stream, op_id, name, username, &master(typed)).unwrap();
+        let mut password = [0; LONGEST_PASSWORD];
+        let (answer, state) = read_reveal_reply(&mut stream, op_id, &mut password).unwrap();
+        (answer, state, password)
+    }
+
+    /// [`read_reveal_reply`] writes into the buffer only for a password, so the zero bytes show that none
+    /// came.
+    #[test]
+    fn a_password_is_sent_only_for_the_one_login_that_was_asked_for() {
+        beside_a_vault("reveal", vault::run, |folder, connect| {
+            let empty = [0; LONGEST_PASSWORD];
+            let stream = connect();
+            let locked = (
+                Err(ListError::VaultLocked),
+                VaultState::Uninitialized,
+                empty,
+            );
+            assert_eq!(reveal_with(&stream, 2, ("made up", None), MASTER), locked);
+            set_up(&connect());
+            let usernames = ["me", "you"].map(str::to_owned);
+            for username in &usernames {
+                fill(folder, &["two".to_owned()], username, CANARY);
+            }
+            fill(folder, &["one".to_owned()], "", CANARY);
+
+            let none = || (Ok(Revealed::None), VaultState::Locked, empty);
+            let refused = (Err(ListError::KeyNotOpened), VaultState::Locked, empty);
+            assert_eq!(reveal_with(&stream, 3, ("one", None), WRONG), refused);
+            assert_eq!(reveal_with(&stream, 4, ("one", Some("me")), MASTER), none());
+            assert_eq!(reveal_with(&stream, 5, ("other", None), MASTER), none());
+            let (answer, state, password) = reveal_with(&stream, 6, ("two", None), MASTER);
+            let Ok(Revealed::Several(mut found)) = answer else {
+                panic!("not several logins");
+            };
+            found.sort_unstable();
+            assert_eq!((&found[..], state), (&usernames[..], VaultState::Locked));
+            assert_eq!(password, empty);
+
+            let one = Revealed::One {
+                username: String::new(),
+                password_length: CANARY.len(),
+            };
+            let (answer, state, password) = reveal_with(&stream, 7, ("one", None), MASTER);
+            assert_eq!((answer, state), (Ok(one), VaultState::Locked));
+            assert_eq!(&password[..CANARY.len()], CANARY);
+            // The next request starts with empty buffers.
+            assert_eq!(reveal_with(&stream, 8, ("other", None), MASTER), none());
+        });
+    }
+
     /// Made up. Each pair of bytes is there once, so that a cut, a shift or a repeat shows.
     fn long_password() -> Vec<u8> {
         (0x4000_u16..0x4200).flat_map(u16::to_be_bytes).collect()
@@ -658,6 +745,11 @@ mod tests {
             assert!(password == long_password());
             vault.add_login(name, username, password)
         },
+        find: |vault, name, username, most| {
+            assert_eq!(name, b"made-up whole name");
+            assert_eq!(username, Some(&b"made-up whole username"[..]));
+            vault.find_by_name(name, username, most)
+        },
         ..STORE
     };
 
@@ -680,6 +772,10 @@ mod tests {
             assert!(saved.is_ok());
             let (part, _) = list_with(&stream, 4, None, typed.expose());
             assert_eq!(part.unwrap().logins.len(), 1);
+            let asked = (name, Some(username));
+            let (found, _, shown) = reveal_with(&stream, 5, asked, typed.expose());
+            assert!(matches!(found, Ok(Revealed::One { .. })));
+            assert_eq!(shown[..], password);
         });
     }
 
@@ -723,10 +819,12 @@ mod tests {
     fn a_request_that_is_cut_off_does_not_reach_the_vault() {
         let typed = master(MASTER);
         let (mut save, mut setup, mut list) = (Vec::new(), Vec::new(), Vec::new());
+        let mut reveal = Vec::new();
         write_create_secret(&mut save, 2, "made up", "", CANARY, &typed).unwrap();
         write_setup(&mut setup, 2, &typed, &typed).unwrap();
         write_list(&mut list, 2, None, &typed).unwrap();
-        for frame in [save, setup, list] {
+        write_reveal(&mut reveal, 2, "made up", None, &typed).unwrap();
+        for frame in [save, setup, list, reveal] {
             // In the header, in the first field, before the last password, and before its last byte.
             let before_last = frame.len().checked_sub(MASTER.len()).unwrap();
             for end in [1, 20, before_last, frame.len().saturating_sub(1)] {

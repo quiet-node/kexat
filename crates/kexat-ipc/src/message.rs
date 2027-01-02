@@ -1,9 +1,11 @@
-//! The hello, setup, the saving of a login and the list of the logins, each with its reply (ADR 0060 sections 2 and 3, and its
-//! amendments for 0.0.1). Any other kind of message is refused like an unknown one.
+//! The hello, setup, the saving of a login, the list of the logins and the showing of one, each with its reply
+//! (ADR 0060 sections 2 and 3, and its amendments for 0.0.1). Any other kind of message is refused like an
+//! unknown one.
 
 use std::io::{self, Read, Write};
 use std::iter;
 use std::ops::RangeInclusive;
+use std::slice;
 
 use kexat_types::{LONGEST_MASTER_PASSWORD, MasterPassword, SHORTEST_MASTER_PASSWORD};
 
@@ -21,6 +23,8 @@ const CREATE_SECRET: Kind = Kind(0x0013, 0..=262_144);
 const CREATE_SECRET_REPLY: Kind = Kind(0x8013, 0..=131_072);
 const LIST: Kind = Kind(0x0061, 0..=4_096);
 const LIST_REPLY: Kind = Kind(0x8061, 0..=131_072);
+const REVEAL: Kind = Kind(0x0018, 0..=4_096);
+const REVEAL_REPLY: Kind = Kind(0x8018, 0..=131_072);
 
 /// The operation id of the hello, the first frame of a connection. Each later one is one higher.
 const HELLO_OP_ID: u64 = 1;
@@ -44,8 +48,9 @@ const CLIENT_KIND: u16 = 0x0011;
 /// comes after every other secret (ADR 0060, amendment of 2027-01-01 on the master password, point 3).
 const MASTER_PASSWORD: u16 = 0x0020;
 const AGAIN: u16 = 0x0021;
-/// The tags of the request to save a login. The secrets have the highest ones, so the frame rules on every
-/// other field have been checked before one is read (ADR 0060, amendment of 2026-12-31, point 2).
+/// The tags of the request to save a login, and of the same fields in the request to show one and its reply.
+/// The secrets have the highest ones, so the frame rules on every other field have been checked before one is
+/// read (ADR 0060, amendment of 2026-12-31, point 2).
 const NAME: u16 = 0x0010;
 const USERNAME: u16 = 0x0011;
 const PASSWORD: u16 = 0x0015;
@@ -62,8 +67,14 @@ const NAME_LENGTHS: RangeInclusive<usize> = 1..=256;
 const USERNAME_LENGTHS: RangeInclusive<usize> = 0..=256;
 /// The number of bytes of the longest password (the same point). The shortest has one.
 pub const LONGEST_PASSWORD: usize = 1_024;
-/// The most logins in one part of the list (the same point).
+const PASSWORD_LENGTHS: RangeInclusive<usize> = 1..=LONGEST_PASSWORD;
+/// The most logins in one part of the list (the same point), and the most usernames in the reply to the
+/// request to show a login (ADR 0060, amendment "`reveal` in 0.0.1", point 1).
 pub const MOST_LISTED: usize = 100;
+
+/// The codes of the last of these replies when no login or more than one fits.
+const NOTHING_AVAILABLE: u16 = 4;
+const AMBIGUOUS_SECRET: u16 = 6;
 
 /// The states of the vault that 0.0.1 has (ADR 0060, amendment of 2027-01-01 on the master password,
 /// point 4).
@@ -241,7 +252,7 @@ const fn answer_fits(answer: Result<[u8; 16], CreateError>, state: VaultState) -
     )
 }
 
-/// Why `kexatd` gives no part of the list. The connection stays open.
+/// Why `kexatd` gives no part of the list, or does not look for a login to show. The connection stays open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListError {
     /// No vault can be opened. The state beside this error says whether there is one.
@@ -274,8 +285,9 @@ impl ListError {
     }
 }
 
-/// Whether the reply to the request for the list can have `outcome` beside `state`, the state after the
-/// call (ADR 0060, amendment of 2027-01-01 on the master password, point 7).
+/// Whether the reply to the request for the list, or for a login to show, can have `outcome` beside `state`,
+/// the state after the call (ADR 0060, amendment of 2027-01-01 on the master password, point 7, and amendment
+/// "`reveal` in 0.0.1", point 4).
 const fn list_fits(outcome: Result<(), ListError>, state: VaultState) -> bool {
     matches!(
         (outcome, state),
@@ -328,6 +340,42 @@ impl ListPart {
     }
 }
 
+/// What a search for a login to show has found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Revealed {
+    /// No saved login fits.
+    None,
+    /// One login fits. Its password is in the buffer that the caller lends.
+    One {
+        /// The username, up to 256 bytes. It is empty for a login without one.
+        username: String,
+        /// The number of bytes of the password, which are the first ones of the buffer.
+        password_length: usize,
+    },
+    /// Several logins fit. These are their usernames, 2 to [`MOST_LISTED`], or none for more logins.
+    Several(Vec<String>),
+}
+
+impl Revealed {
+    /// The number of the code (ADR 0060 section 2).
+    const fn number(&self) -> u16 {
+        match self {
+            Self::None => NOTHING_AVAILABLE,
+            Self::One { .. } => 0,
+            Self::Several(_) => AMBIGUOUS_SECRET,
+        }
+    }
+
+    /// The usernames that the reply carries.
+    fn usernames(&self) -> &[String] {
+        match self {
+            Self::None => &[],
+            Self::One { username, .. } => slice::from_ref(username),
+            Self::Several(usernames) => usernames,
+        }
+    }
+}
+
 /// A request that follows the hello. Its secrets are in the two buffers that the caller of [`read_request`]
 /// has lent, and a length here says how many bytes at the start of one of them belong to the secret.
 #[derive(Debug, PartialEq, Eq)]
@@ -351,6 +399,16 @@ pub enum Request {
     List {
         /// The item id after which the list goes on, or `None` for a list from the start.
         after: Option<[u8; 16]>,
+        /// The length of the master password, which is in `master_password`.
+        master_password_length: usize,
+    },
+    /// To show a login. The name and the username are bytes as they came: one that no login can have is
+    /// not found (ADR 0060, amendment "`reveal` in 0.0.1", point 2).
+    Reveal {
+        /// The name, 1 to 256 bytes.
+        name: Vec<u8>,
+        /// The username, up to 256 bytes and empty for the login without one, or `None` for any.
+        username: Option<Vec<u8>>,
         /// The length of the master password, which is in `master_password`.
         master_password_length: usize,
     },
@@ -431,7 +489,7 @@ pub fn read_hello(reader: &mut impl Read) -> Result<(), FrameError> {
 /// The error of `writer`.
 pub fn write_hello_reply(writer: &mut impl Write, state: VaultState) -> io::Result<()> {
     let own: [(u16, &[u8]); 1] = [(HELLO_BUILD, &BUILD.to_be_bytes())];
-    write_reply(writer, HELLO_REPLY.0, HELLO_OP_ID, 0, state, &own)
+    write_reply(writer, HELLO_REPLY.0, HELLO_OP_ID, 0, state, &own, &[])
 }
 
 /// Reads the reply to the hello and returns the state of the vault.
@@ -489,7 +547,7 @@ pub fn write_create_secret(
 ) -> io::Result<()> {
     if !(NAME_LENGTHS.contains(&name.len())
         && USERNAME_LENGTHS.contains(&username.len())
-        && (1..=LONGEST_PASSWORD).contains(&password.len()))
+        && PASSWORD_LENGTHS.contains(&password.len()))
     {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -519,8 +577,34 @@ pub fn write_list(
     write_frame_with_secrets(writer, LIST.0, op_id, after.into_iter(), &secrets)
 }
 
+/// Writes the request to show the login with this name and this username. An empty username means the login
+/// without one, and `None` any username. `op_id` is one more than that of the request before it. The master
+/// password goes to `writer` as in [`write_setup`].
+///
+/// # Errors
+///
+/// [`io::ErrorKind::InvalidInput`] with nothing written for a name or a username with a length that
+/// [`read_request`] would refuse. Else the error of `writer`.
+pub fn write_reveal(
+    writer: &mut impl Write,
+    op_id: u64,
+    name: &str,
+    username: Option<&str>,
+    master_password: &MasterPassword<'_>,
+) -> io::Result<()> {
+    if !NAME_LENGTHS.contains(&name.len())
+        || !USERNAME_LENGTHS.contains(&username.map_or(0, str::len))
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let username = username.map(|text| (USERNAME, text.as_bytes()));
+    let fields = iter::once((NAME, name.as_bytes())).chain(username);
+    let secrets = [(MASTER_PASSWORD, master_password.expose())];
+    write_frame_with_secrets(writer, REVEAL.0, op_id, fields, &secrets)
+}
+
 /// Reads a request after the hello, which has to have the id `op_id`: one to set up a vault, one to save a
-/// login, or one for a part of the list. The master password is read straight into the start of
+/// login, one for a part of the list, or one to show a login. The master password is read straight into the start of
 /// `master_password`, and the password of a login or the second entry of setup into the start of `secret`.
 /// Every length is checked before its value is read.
 ///
@@ -535,7 +619,7 @@ pub fn read_request(
     secret: &mut [u8; LONGEST_PASSWORD],
     master_password: &mut [u8; LONGEST_MASTER_PASSWORD],
 ) -> Result<Request, FrameError> {
-    let (number, mut fields) = Fields::open(reader, &[SETUP, CREATE_SECRET, LIST], op_id)?;
+    let (number, mut fields) = Fields::open(reader, &[SETUP, CREATE_SECRET, LIST, REVEAL], op_id)?;
     let request = if number == SETUP.0 {
         Request::Setup {
             master_password_length: entry(&mut fields, MASTER_PASSWORD, master_password)?,
@@ -550,12 +634,22 @@ pub fn read_request(
             },
             master_password_length: entry(&mut fields, MASTER_PASSWORD, master_password)?,
         }
+    } else if number == REVEAL.0 {
+        Request::Reveal {
+            name: fields.bytes(NAME, NAME_LENGTHS)?,
+            username: if fields.has(USERNAME)? {
+                Some(fields.bytes(USERNAME, USERNAME_LENGTHS)?)
+            } else {
+                None
+            },
+            master_password_length: entry(&mut fields, MASTER_PASSWORD, master_password)?,
+        }
     } else {
         Request::CreateSecret {
             login: NewLogin {
                 name: fields.bytes(NAME, NAME_LENGTHS)?,
                 username: fields.bytes(USERNAME, USERNAME_LENGTHS)?,
-                password_length: fields.secret(PASSWORD, 1..=LONGEST_PASSWORD, secret)?,
+                password_length: fields.secret(PASSWORD, PASSWORD_LENGTHS, secret)?,
             },
             master_password_length: entry(&mut fields, MASTER_PASSWORD, master_password)?,
         }
@@ -599,7 +693,7 @@ pub fn write_setup_reply(
         return Err(io::ErrorKind::InvalidInput.into());
     }
     let code = outcome.map_or_else(SetupError::number, |()| 0);
-    write_reply(writer, SETUP_REPLY.0, op_id, code, state, &[])
+    write_reply(writer, SETUP_REPLY.0, op_id, code, state, &[], &[])
 }
 
 /// Reads the reply to the setup request with the id `op_id` and returns the outcome of setup
@@ -650,6 +744,7 @@ pub fn write_create_secret_reply(
         code,
         state,
         own.as_slice(),
+        &[],
     )
 }
 
@@ -708,7 +803,7 @@ pub fn write_list_reply(
         own.extend(usernames.map(|username| (LISTED_USERNAME, username)));
         own.push((MORE, &more));
     }
-    write_reply(writer, LIST_REPLY.0, op_id, code, state, &own)
+    write_reply(writer, LIST_REPLY.0, op_id, code, state, &own, &[])
 }
 
 /// Reads the reply to the request with the id `op_id` for the logins after `after`. Returns that part of the
@@ -763,6 +858,98 @@ fn list_part<R: Read>(fields: &mut Fields<'_, R>) -> Result<ListPart, FrameError
     Ok(ListPart { logins, more })
 }
 
+/// Whether a reply without a password can have this number of usernames.
+const fn can_be_several(usernames: usize) -> bool {
+    usernames != 1 && usernames <= MOST_LISTED
+}
+
+/// Writes the reply to the request to show a login. `state` is the state of the vault after the call, as in
+/// [`write_list_reply`]. The password goes to `writer` straight from the start of `password`, and is copied
+/// nowhere here.
+///
+/// # Errors
+///
+/// [`io::ErrorKind::InvalidInput`] with nothing written for an `answer` that [`read_reveal_reply`] would
+/// refuse, and for a password that is longer than `password`. Else the error of `writer`.
+pub fn write_reveal_reply(
+    writer: &mut impl Write,
+    op_id: u64,
+    state: VaultState,
+    answer: Result<&Revealed, ListError>,
+    password: &[u8],
+) -> io::Result<()> {
+    let refused = io::ErrorKind::InvalidInput;
+    let usernames = answer.map_or(&[][..], Revealed::usernames);
+    let secret = match answer {
+        Ok(Revealed::One {
+            password_length, ..
+        }) => Some(password.get(..*password_length).ok_or(refused)?),
+        _ => None,
+    };
+    if !list_fits(answer.map(|_| ()), state)
+        || secret.is_some_and(|secret| !PASSWORD_LENGTHS.contains(&secret.len()))
+        || (secret.is_none() && !can_be_several(usernames.len()))
+        || usernames
+            .iter()
+            .any(|username| !USERNAME_LENGTHS.contains(&username.len()))
+    {
+        return Err(refused.into());
+    }
+    let code = answer.map_or_else(ListError::number, Revealed::number);
+    let own: Vec<(u16, &[u8])> = usernames
+        .iter()
+        .map(|username| (USERNAME, username.as_bytes()))
+        .collect();
+    let secrets: Vec<_> = secret.iter().map(|secret| (PASSWORD, *secret)).collect();
+    write_reply(writer, REVEAL_REPLY.0, op_id, code, state, &own, &secrets)
+}
+
+/// Reads the reply to the request with the id `op_id` to show a login. Returns what was found or the reason
+/// why nothing was looked for, with the state of the vault after the call. The password is read straight into
+/// the start of `password`. A username can hold any character, as in [`read_list_reply`].
+///
+/// # Errors
+///
+/// Those of [`read_hello_reply`]. An answer beside a state that [`write_reveal_reply`] does not allow with it,
+/// a username that is not UTF-8 and a single username of several logins break [`Rule::Value`]. The password,
+/// or a part of it, can be in the buffer then too, so the caller has to lend memory that is wiped when it is
+/// dropped, and to drop it after an error.
+pub fn read_reveal_reply(
+    reader: &mut impl Read,
+    op_id: u64,
+    password: &mut [u8; LONGEST_PASSWORD],
+) -> Result<(Result<Revealed, ListError>, VaultState), ReplyError> {
+    let mut fields = open_reply(reader, REVEAL_REPLY, op_id)?;
+    let (outcome, state) = common_fields(&mut fields, |code| match code {
+        NOTHING_AVAILABLE | AMBIGUOUS_SECRET => Some(Ok(code)),
+        _ => ListError::outcome(code).map(|outcome| outcome.map(|()| code)),
+    })?;
+    let answer = match outcome {
+        Ok(NOTHING_AVAILABLE) => Ok(Revealed::None),
+        Ok(AMBIGUOUS_SECRET) => {
+            let mut usernames = Vec::new();
+            while usernames.len() < MOST_LISTED && fields.has(USERNAME)? {
+                usernames.push(text(&mut fields, USERNAME, USERNAME_LENGTHS)?);
+            }
+            Ok(Revealed::Several(usernames))
+        }
+        Ok(_) => Ok(Revealed::One {
+            username: text(&mut fields, USERNAME, USERNAME_LENGTHS)?,
+            password_length: fields.secret(PASSWORD, PASSWORD_LENGTHS, password)?,
+        }),
+        Err(error) => Err(error),
+    };
+    let fits = match &answer {
+        Ok(Revealed::Several(usernames)) => can_be_several(usernames.len()),
+        _ => true,
+    };
+    let state = state
+        .filter(|state| fits && list_fits(outcome.map(|_| ()), *state))
+        .ok_or(fields.invalid(Rule::Value))?;
+    fields.finish()?;
+    Ok((answer, state))
+}
+
 /// Reads the next field as a text. It fails as [`Fields::bytes`] does, and with [`Rule::Value`] if the text is
 /// not UTF-8.
 fn text<R: Read>(
@@ -774,8 +961,8 @@ fn text<R: Read>(
     String::from_utf8(bytes).map_err(|_| fields.invalid(Rule::Value))
 }
 
-/// Writes a reply: the code, the eight fields of every reply, then `own`, the fields of its kind. It
-/// fails as `writer` does.
+/// Writes a reply: the code, the eight fields of every reply, then `own` and `secrets`, the fields of
+/// its kind. It fails as `writer` does.
 fn write_reply(
     writer: &mut impl Write,
     kind: u16,
@@ -783,6 +970,7 @@ fn write_reply(
     code: u16,
     state: VaultState,
     own: &[(u16, &[u8])],
+    secrets: &[(u16, &[u8])],
 ) -> io::Result<()> {
     let (state, reason, detail) = state.numbers();
     let common: [(u16, &[u8]); 9] = [
@@ -796,7 +984,13 @@ fn write_reply(
         (CHECK_PENDING, &[0]),
         (COPY2_STALE, &[0]),
     ];
-    write_frame(writer, kind, op_id, common.iter().chain(own).copied())
+    write_frame_with_secrets(
+        writer,
+        kind,
+        op_id,
+        common.iter().chain(own).copied(),
+        secrets,
+    )
 }
 
 /// Goes on to the fields of a reply of the kind `kind`, or fails with the first rule that its header

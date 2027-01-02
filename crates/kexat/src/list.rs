@@ -52,7 +52,7 @@ fn show(mut logins: Vec<ListedLogin>, output: &mut impl Write) -> Result<(), Pro
 }
 
 /// What decides the place of a text: its lower case, then the text itself.
-fn sort_key(text: &str) -> (String, String) {
+pub(crate) fn sort_key(text: &str) -> (String, String) {
     (text.to_lowercase(), text.to_owned())
 }
 
