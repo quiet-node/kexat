@@ -30,9 +30,9 @@ jobs:
           commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)
           run=$(gh run list --workflow harness.yml --branch main --event push --commit "$commit" --status success --limit 1 --json databaseId --jq '.[].databaseId')
           [ -n "$run" ] || { echo "::error::The Harness workflow has no successful run on main for the commit $commit."; exit 1; }
-          # Success of the run alone does not show that an archive was made, so the step that stores it is looked up.
-          handed_on=$(gh run view "$run" --json jobs --jq '[.jobs[] | select(.name | startswith("programs")) | .steps[] | select(.name == "Hand on the archive" and .conclusion == "success")] | length')
-          [ "$handed_on" = 1 ] || { echo "::error::The run $run has built no programs."; exit 1; }
+          # Success of the run alone does not show that an archive was made, or that the compiler commands equal their record, so the two steps that do are looked up.
+          handed_on=$(gh run view "$run" --json jobs --jq '[.jobs[] | select(.name | startswith("programs")) | .steps[] | select((.name == "Hand on the archive" or .name == "Say that the compiler commands equal their record") and .conclusion == "success")] | length')
+          [ "$handed_on" = 2 ] || { echo "::error::The run $run has built no programs, or their compiler commands are not those of the record."; exit 1; }
           echo "Taking the archive of run $run."
           gh run download "$run" --name programs --dir archive
           cd archive

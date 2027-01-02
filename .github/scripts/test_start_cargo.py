@@ -79,7 +79,7 @@ class StartCargo(unittest.TestCase):
             "PATH": f"{self.programs}:/usr/bin:/bin", "HOME": str(self.top), "RUSTUP_HOME": f"{self.top}/.rustup",
             "RUSTUP_TOOLCHAIN": "1.100.1", "CARGO_HOME": f"{self.top}/temp/cargo-home", "CARGO_NET_OFFLINE": "true",
             "CARGO": f"{self.programs}/cargo", "LIBSQLITE3_FLAGS": SQLITE_FLAGS, "CC_ENABLE_DEBUG_OUTPUT": "1",
-            "CC": "/usr/bin/cc", "CLANG_NO_DEFAULT_CONFIG": "1",
+            "CC": "/usr/bin/cc", "CLANG_NO_DEFAULT_CONFIG": "1", "SOURCE_DATE_EPOCH": "1798761600",
         }
         # Without the script the unknown variable arrives, so its absence below is the work of the script.
         direct = subprocess.run([self.programs / "cargo", "/usr/bin/env"], env={"UNKNOWN": "/planted"}, capture_output=True, text=True, timeout=60)
