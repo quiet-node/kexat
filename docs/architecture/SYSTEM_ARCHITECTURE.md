@@ -934,6 +934,8 @@ Retired from F1 and F5: local `slot_r.bin` and the reserved label `break-glass-w
 
 **Library coverage (ADR 0045).** In the core: HKDF-SHA256 and HMAC-SHA256 from `hkdf` (with `hmac`) and `sha2`; the value seal and slot D's inner layer from `chacha20poly1305`; approval statement signatures from the Secure Enclave key verified with `p256` (verification only, on public data; the crate has no audit, UNVERIFIED); update-manifest signatures verified with `ed25519-dalek` `verify_strict`; SSH signing with `ed25519-dalek`; constant-time comparison with `subtle`; zeroing with `zeroize`; randomness from `getrandom`; backups with `age`; storage with SQLCipher through `rusqlite` with `bundled-sqlcipher`. Open items, each needing an ADR 0045 amendment or its own ADR at M0 before the dependent work starts: (1) slot D's outer layer seals MK to a Secure Enclave P-256 public key, which needs P-256 key agreement and an AEAD in the core, while the set has P-256 for verification only and no AES-GCM (whether a P-256 suite of `hpke` fits is UNVERIFIED); (2) ECDSA signing for imported SSH keys and verification of RSA, P-384 and P-521 host keys (4.7); (3) the Bitwarden import job's KDFs (PBKDF2-SHA256, Argon2id) and AES-256-CBC with HMAC-SHA256 in the helper; (4) the TLS and HTTP stack, which under ADR 0050 is linked into the courier only, never the core (4.9.2); (5) the passkey signing algorithm, which needs its own ADR against ADR 0045 before any passkey creation or signing is built (ADR 0045 amendment of 2026-12-11, ADR 0052 (k)). Every audit claim about these crates is UNVERIFIED until a primary source is fetched (ADR 0045). The no-custom-cryptography rule and the review gate of ADR 0042 stand: nothing here is built from primitives by hand.
 
+**Kexat 0.0.1 only, from the merge of its code.** In the core also Argon2id from `argon2` and the wrap of MK in the key file from `chacha20poly1305` (ADR 0045, amendment "Argon2id for the master password"; ADR 0008, amendment "the key file under a master password"). Argon2id for the Bitwarden import stays open under item (3).
+
 ### 5.3 Storage layout
 
 `/Library/Application Support/Kexat/data/`, core account, 0700, excluded from Time Machine (hygiene; local APFS snapshots still contain it for up to 24 hours, so the claim is worded accordingly, F5 RT-12).
@@ -2023,7 +2025,7 @@ Component abbreviations: **Core** (3.1), **Helper** (3.2), **App** (3.3), **LA**
 
 ADRs are in `docs/adr/NNNN-slug.md` (index: [docs/adr/README.md](../adr/README.md)). Status values: **accepted** (final unless a spike fails), **proposed** (decided in this document, awaiting acceptance), **pending** (proceeding on the stated recommendation while a PRD section 21 question is open), **superseded** (replaced by a later ADR). Where this table and an ADR file differ, the ADR file's own Status section wins.
 
-Amendments of 2027-01-01 for the master password of Kexat 0.0.1 (PRD PD-188) that the rows below do not name: ADRs 0008, 0044, 0045, 0054, 0059 and 0060. What the maintainers decided is accepted, and the rest is proposed until the CTO session's approval comment; the Status of each ADR says which part is which.
+Amendments of 2027-01-01 for the master password of Kexat 0.0.1 (PRD PD-188) that the rows below do not name: ADRs 0008, 0033, 0044 (a second one on 2027-01-02), 0045, 0054, 0059 and 0060. What the maintainers decided is accepted, and the rest is proposed until the CTO session's approval comment; the Status of each ADR says which part is which.
 
 | No. | Title (file slug) | Status | Source |
 |---|---|---|---|

@@ -8,6 +8,7 @@ Each answer goes out only after its exact prompt: text typed earlier is lost whe
 Exit codes: that of the command; 1 when it asks for one of the two entries only, is ended by a signal or takes too long.
 """
 
+import contextlib
 import os
 import pty
 import select
@@ -29,28 +30,41 @@ def run(command, seconds=SECONDS):
         finally:
             os._exit(127)
     end, waiting, unread = time.monotonic() + seconds, list(PROMPTS), b""
-    while select.select([terminal], [], [], max(0, end - time.monotonic()))[0]:
+    reading, status = [terminal], None
+    while time.monotonic() < end:
+        if status is None:
+            ended, found = os.waitpid(child, os.WNOHANG)
+            status = found if ended else None
+        # The command can close its terminal and go on, or end while another process keeps it open. So only its end counts, and then what it has printed is read.
+        if not select.select(reading, [], [], 0.05 if status is None else 0)[0]:
+            if status is None:
+                continue
+            break
         try:
             text = os.read(terminal, 4096)
-        except OSError:  # Linux says so when the command has ended; macOS sends nothing.
+        except OSError:  # Linux says so when nobody has the terminal open; macOS sends nothing.
             text = b""
         if not text:
-            break
+            reading = []
         sys.stdout.buffer.write(text)
         sys.stdout.buffer.flush()
         unread += text
         if waiting and waiting[0] in unread:
             unread = unread.split(waiting.pop(0), 1)[1]
-            os.write(terminal, MADE_UP + b"\n")
-    else:
-        os.kill(child, signal.SIGKILL)
+            with contextlib.suppress(OSError):  # The command has closed its terminal; its exit code tells the rest.
+                os.write(terminal, MADE_UP + b"\n")
+    if status is None:
+        with contextlib.suppress(OSError):  # It has ended just now.
+            os.killpg(child, signal.SIGKILL)  # pty.fork made it the leader of a group, which holds its children.
+    os.close(terminal)  # Before the wait: on macOS a process can wait at its end for its terminal to be read.
+    if status is None:
         os.waitpid(child, 0)
         print(f"\nThe setup did not end within {seconds} seconds.", file=sys.stderr)
         return 1
-    code = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+    code = os.waitstatus_to_exitcode(status)
     if code < 0 or len(waiting) == 1:
         print(f"\nThe setup ended with {code} and left {len(waiting)} of {len(PROMPTS)} prompts out.", file=sys.stderr)
-        return code if code > 0 else 1
+        return 1
     return code
 
 

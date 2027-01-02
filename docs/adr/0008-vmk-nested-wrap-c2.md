@@ -303,7 +303,7 @@ PRD OQ-109 is answered (PRD PD-180, 2026-12-30): XChaCha20-Poly1305 with a fresh
    | `key-file/v1` | AEAD associated data | K_file | The encryption of MK in the key file | Proposed |
 
 5. **Writing.** Only setup writes the file. The password has to keep the rules of the ADR 0060 amendment "the master password in the messages of 0.0.1".
-   - `kexatd` compares the two typed entries first, before it writes anything and before Argon2id (ADR 0045, amendment "Argon2id for the master password"). Different entries end the setup with code 31, `entries_differ`, and nothing has changed.
+   - After its look has found no vault (ADR 0060, "the master password in the messages of 0.0.1", point 6), `kexatd` compares the two typed entries, before it writes anything and before Argon2id (ADR 0045, amendment "Argon2id for the master password"). Different entries end the setup with code 31, `entries_differ`, and nothing has changed.
    - The vault id, MK, the salt and the nonce each come fresh from `getrandom`. If one of these calls fails, setup ends with an error. A later version that writes the file again, with the same password too, draws a new salt and a new nonce each time.
    - The rules of 2026-12-22 and 2026-12-30 on the create, the mode, the access control list and the flush stay.
    - The check before the commit stays too: setup opens the new vault from the disk by point 6, with the same password, and so runs Argon2id a second time. If this opening fails, for whatever reason, a failed tag included, it is a storage error and the setup leaves no vault.

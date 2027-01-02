@@ -752,7 +752,7 @@ ROOT_SETTINGS = (
     {"lints": LINTS, "profile": None},
     # The settings of the release build (ADR 0044, the amendment of 2026-12-31 with that name).
     {"lints": LINTS, "profile": {"release": {"opt-level": 3, "debug-assertions": False, "overflow-checks": False, "panic": "abort", "codegen-units": 1}}},
-    # The same, with Argon2id optimised in debug builds too: tests start debug programs, and a slow one could miss the deadline of a reply.
+    # The same, with Argon2id optimised in development builds, because the tests start those (ADR 0044, the amendment of 2027-01-02 with that name).
     {"lints": LINTS, "profile": {"release": {"opt-level": 3, "debug-assertions": False, "overflow-checks": False, "panic": "abort", "codegen-units": 1}, "dev": {"package": {"argon2": {"opt-level": 3}, "blake2": {"opt-level": 3}}}}},
 )
 # The one crate that may hold `unsafe` code (AGENTS.md section 7.1).
