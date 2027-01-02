@@ -14,9 +14,14 @@ const HEADER_LENGTH: usize = 65;
 /// The length of the encrypted master key with its tag.
 const SEALED_LENGTH: usize = KEY_LENGTH + TAG_LENGTH;
 
-/// What the tag covers beside the master key: the label and the header of the file, as it is there.
-pub(crate) fn join_associated_data(header: &[u8; HEADER_LENGTH]) -> Vec<u8> {
-    [Label::KeyFile.bytes(), header].concat()
+/// The first 65 bytes of the key file, as they are there: all fields before the encrypted master key.
+/// The tag covers them. They have a type of their own, so that no other bytes are passed in their
+/// place by mistake (ADR 0045, amendment of 2027-01-01).
+pub struct KeyFileHeader<'a>(pub &'a [u8; HEADER_LENGTH]);
+
+/// What the tag covers beside the master key: the label and the header of the file.
+pub(crate) fn join_associated_data(header: &KeyFileHeader<'_>) -> Vec<u8> {
+    [Label::KeyFile.bytes(), header.0].concat()
 }
 
 /// Encrypts the master key that stands in the first 32 bytes of the buffer. The buffer then holds the
@@ -32,7 +37,7 @@ pub(crate) fn join_associated_data(header: &[u8; HEADER_LENGTH]) -> Vec<u8> {
 pub fn seal_master_key(
     key: &WrappingKey,
     nonce: &[u8; NONCE_LENGTH],
-    header: &[u8; HEADER_LENGTH],
+    header: &KeyFileHeader<'_>,
     buffer: &mut [u8; SEALED_LENGTH],
 ) -> Result<(), SealError> {
     let associated_data = join_associated_data(header);
@@ -60,7 +65,7 @@ pub fn seal_master_key(
 pub fn open_master_key<'a>(
     key: &WrappingKey,
     nonce: &[u8; NONCE_LENGTH],
-    header: &[u8; HEADER_LENGTH],
+    header: &KeyFileHeader<'_>,
     buffer: &'a mut [u8; SEALED_LENGTH],
 ) -> Result<MasterKey<'a>, OpenError> {
     let associated_data = join_associated_data(header);

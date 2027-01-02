@@ -2,13 +2,12 @@
 
 Usage: python3 -B key_file.py write | check
 
-`write` runs Argon2id with `openssl kdf` and makes key-file.json and key-file.txt again. `check` takes the Argon2id
-outputs from key-file.json, makes everything else again, runs every refusal and compares each byte with the files. Where
-OpenSSL 3.2 or later is installed, it also runs Argon2id again. It exits 1 when a byte differs. Python standard library
-only. Sections named here are those of ADR 0008, amendment of 2027-01-01 "the key file under a master password".
+`write` runs Argon2id with `openssl kdf` and makes key-file.txt again. `check` takes the Argon2id outputs from that
+file, makes everything else again, runs every refusal and compares each byte with the file. Where OpenSSL 3.2 or later
+is installed, it also runs Argon2id again. It exits 1 when a byte differs. Python standard library only. The points and
+steps named here are those of ADR 0008, amendment of 2027-01-01 "the key file under a master password".
 """
 
-import json
 import re
 import shutil
 import struct
@@ -22,7 +21,10 @@ from typing import Any
 FOLDER = Path(__file__).resolve().parent
 sys.path.insert(0, str(FOLDER.parent / "0.1"))
 
-from codec import Document, Refused, check_identifier, encoded_label, hkdf_sha256
+from codec import Refused, check_identifier, encoded_label, hkdf_sha256, refusal_of
+from plain_text import plain_text
+
+FILE = FOLDER / "key-file.txt"
 
 MAGIC = b"KEXATKEY"
 VERSION = 2
@@ -32,9 +34,8 @@ FILE_SIZE = 113
 FIELDS = {"vault id": (9, 25), "salt": (25, 41), "nonce": (41, 65), "encrypted MK": (65, 97), "tag": (97, 113)}
 SEALED_AT = 65
 
-# The output of `openssl version` of the program that made the Argon2id outputs, and the package it comes from.
+# The output of `openssl version` of the program that made the Argon2id outputs.
 OPENSSL_VERSION = "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)"
-OPENSSL_PACKAGE = "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
 RFC_9106_TAG = bytes.fromhex("0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659")
 
 PASSWORD_A = b"made-up pass 15"
@@ -73,13 +74,11 @@ class Argon2id:
             options.append(f"hexad:{self.associated_data.hex()}")
         return " ".join(["openssl kdf -keylen 32", *(f"-kdfopt {option}" for option in options), "ARGON2ID"])
 
-    def note(self) -> dict[str, str]:
-        """Return what a person needs to run the command again."""
-        return {"command": self.command(), "openssl_version": OPENSSL_VERSION, "openssl_package": OPENSSL_PACKAGE}
 
-
-# Returns the Argon2id output of a command: from OpenSSL, or as key-file.json holds it.
+# Returns the Argon2id output of a command: from OpenSSL, or as key-file.txt holds it.
 Source = Callable[[str], bytes]
+# The vectors and the refusals in the form that plain_text takes. `note` is the command of `p`.
+Entries = list[dict[str, Any]]
 
 
 def chacha_rounds(key: bytes, last_row: bytes) -> tuple[list[int], list[int]]:
@@ -192,15 +191,31 @@ def decode(file: bytes, p: bytes) -> bytes:
     return xchacha20(k_file, nonce, ciphertext)
 
 
-def record_argon2id(document: Document, name: str, run: Argon2id, source: Source) -> bytes:
+def record(entries: Entries, name: str, **parts: Any) -> None:
+    """Add an entry with a new name and with bytes as hexadecimal text."""
+    if any(entry["name"] == name for entry in entries):
+        raise AssertionError(f"{name}: name used twice")
+    shown = {key: value.hex() if isinstance(value, bytes) else value for key, value in parts.items()}
+    entries.append({"name": name} | shown)
+
+
+def refuse(entries: Entries, name: str, check: str, action: Callable[[], object], **parts: Any) -> None:
+    """Add a refusal, and prove that exactly the named check refuses the action."""
+    got = refusal_of(action)
+    if got != check:
+        raise AssertionError(f"{name}: expected {check}, got {got}")
+    record(entries, name, refused_by=check, **parts)
+
+
+def record_argon2id(entries: Entries, name: str, run: Argon2id, source: Source) -> bytes:
     """Add a vector of Argon2id alone and return its output."""
     p = source(run.command())
-    document.record(name, inputs=run.inputs(), p=p, note=run.note())
+    record(entries, name, inputs=run.inputs(), p=p, note=run.command())
     return p
 
 
 def record_file(
-    document: Document, name: str, source: Source, password: bytes, vault_id: bytes, salt: bytes, nonce: bytes,
+    entries: Entries, name: str, source: Source, password: bytes, vault_id: bytes, salt: bytes, nonce: bytes,
     mk: bytes,
 ) -> bytes:
     """Add the vector of a whole file, prove that it opens, and return the file."""
@@ -209,16 +224,16 @@ def record_file(
     file = encode(p, vault_id, salt, nonce, mk)
     if (len(file), len(associated_data(file)), decode(file, p)) != (FILE_SIZE, 77, mk):
         raise AssertionError(f"{name}: a wrong size, or the file does not open")
-    document.record(
-        name,
+    record(
+        entries, name,
         inputs={"password": password.hex(), "vault_id": vault_id.hex(), "salt": salt.hex(), "nonce": nonce.hex(),
                 "mk": mk.hex()},
-        bytes=file, p=p, k_file=wrapping_key(p, vault_id), associated_data=associated_data(file), note=run.note(),
+        bytes=file, p=p, k_file=wrapping_key(p, vault_id), associated_data=associated_data(file), note=run.command(),
     )
     return file
 
 
-def refuse_before_argon2id(document: Document, good: bytes) -> None:
+def refuse_before_argon2id(entries: Entries, good: bytes) -> None:
     """Add the files that steps 3 to 7 of point 6 refuse, made from a file that opens."""
     wrong_magic, zero_id = b"KEXATKEX", bytes(16)
     version_1 = MAGIC + b"\1" + good[9:25] + b"a made-up vault key in the open."
@@ -245,16 +260,16 @@ def refuse_before_argon2id(document: Document, good: bytes) -> None:
         ("112 bytes and a vault id of zero bytes", "length", good[:9] + zero_id + good[25:-1]),
         ("114 bytes and a vault id of zero bytes", "length", good[:9] + zero_id + good[25:] + b"\n"),
     ):
-        document.refuse_call(name, check, lambda: check_before_argon2id(data), bytes=data)
+        refuse(entries, name, check, lambda: check_before_argon2id(data), bytes=data)
 
 
-def refuse_key(document: Document, name: str, source: Source, password: bytes, file: bytes) -> None:
+def refuse_key(entries: Entries, name: str, source: Source, password: bytes, file: bytes) -> None:
     """Add a password and a file that get to the tag and fail there."""
     run = Argon2id(password, field(file, "salt"))
     p = source(run.command())
-    document.refuse_call(
-        name, "key_not_opened", lambda: decode(file, p), inputs={"password": password.hex()}, bytes=file, p=p,
-        note=run.note(),
+    refuse(
+        entries, name, "key_not_opened", lambda: decode(file, p), inputs={"password": password.hex()}, bytes=file, p=p,
+        note=run.command(),
     )
 
 
@@ -263,40 +278,27 @@ def changed_bit(file: bytes, at: int, bit: int) -> bytes:
     return file[:at] + bytes([file[at] ^ bit]) + file[at + 1 :]
 
 
-def make(source: Source) -> Document:
+def make(source: Source) -> str:
     """Return the vector file, every vector and refusal proved, with the Argon2id outputs from `source`."""
-    document = Document(
-        "key-file",
-        ["ADR 0008, amendment of 2027-01-01 (the key file under a master password)",
-         "ADR 0013, amendment of 2026-12-30 (XChaCha20-Poly1305 with a random 24-byte nonce)",
-         "ADR 0016, amendment of 2026-12-13, rule 3 (the encoded form of a label)",
-         "RFC 9106, section 5.3 (the test vector of Argon2id)"],
-        {
-            "too_short": "The file has fewer than 9 bytes.",
-            "magic": "The file does not begin with KEXATKEY.",
-            "version": "The format version is not 2.",
-            "length": "The file does not have exactly 113 bytes.",
-            "key_not_opened": "The tag is wrong: another password, or a changed file.",
-        },
-    )
+    entries: Entries = []
     rfc_run = Argon2id(b"\1" * 32, b"\2" * 16, memory_kib=32, secret=b"\3" * 8, associated_data=b"\4" * 12)
-    if record_argon2id(document, "Argon2id: RFC 9106 section 5.3", rfc_run, source) != RFC_9106_TAG:
+    if record_argon2id(entries, "Argon2id: RFC 9106 section 5.3", rfc_run, source) != RFC_9106_TAG:
         raise AssertionError("the output is not the tag of RFC 9106 section 5.3")
     record_argon2id(
-        document, "Argon2id: the parameters of the key file", Argon2id(b"a made-up password", b"a made-up salt C"),
+        entries, "Argon2id: the parameters of the key file", Argon2id(b"a made-up password", b"a made-up salt C"),
         source,
     )
     if (len(PASSWORD_A), len(PASSWORD_B)) != (15, 128):
         raise AssertionError("a password does not have the shortest or the longest allowed length")
     file_a = record_file(
-        document, "file A: a password of 15 characters", source, PASSWORD_A, b"made-up vault id", b"a made-up salt A",
+        entries, "file A: a password of 15 characters", source, PASSWORD_A, b"made-up vault id", b"a made-up salt A",
         b"a made-up nonce of vec A", b"a made-up vault key for vector A",
     )
     file_b = record_file(
-        document, "file B: a password of 128 characters, 0x20 first and 0x7E last", source, PASSWORD_B,
+        entries, "file B: a password of 128 characters, 0x20 first and 0x7E last", source, PASSWORD_B,
         b"made-up id no. 2", b"a made-up salt B", b"a made-up nonce of vec B", b"a made-up vault key for vector B",
     )
-    refuse_before_argon2id(document, file_a)
+    refuse_before_argon2id(entries, file_a)
     for name, password, file in (
         ("file A, the last character of the password differs", b"made-up pass 16", file_a),
         ("file A, one letter of the password in upper case", b"Made-up pass 15", file_a),
@@ -304,22 +306,17 @@ def make(source: Source) -> Document:
         ("file B, one character less at the end of the password", PASSWORD_B[:-1], file_b),
         ("file B, without the space at the start of the password", PASSWORD_B[1:], file_b),
     ):
-        refuse_key(document, name, source, password, file)
+        refuse_key(entries, name, source, password, file)
     for name, (start, end) in FIELDS.items():
         for place, at, bit in (("first", start, 0x80), ("last", end - 1, 0x01)):
             refuse_key(
-                document, f"file A, the {place} bit of the {name} changed", source, PASSWORD_A,
+                entries, f"file A, the {place} bit of the {name} changed", source, PASSWORD_A,
                 changed_bit(file_a, at, bit),
             )
-    document.not_made(
-        "the checks on the open file, K_db and the vault id in the Vault row (steps 1, 2 and 10 of the opening)",
-        "They test calls of the operating system and the database, not the bytes of the file.",
-    )
-    document.not_made(
-        "unchanged files after a wrong password, and the cases of setup",
-        "They test what Kexat does, not the bytes of one file.",
-    )
-    return document
+    head, rows = plain_text("key-file", entries).split("\n", 1)
+    commands = {entry["note"]: entry["p"] for entry in entries if "note" in entry}
+    comments = [f"# {OPENSSL_VERSION}", *(f"# {p} = {command}" for command, p in commands.items())]
+    return "\n".join([head, *comments, rows])
 
 
 def installed_openssl() -> str | None:
@@ -341,31 +338,21 @@ def run_openssl(command: str) -> bytes:
     return bytes.fromhex(done.stdout.replace(":", ""))
 
 
-def recorded_outputs() -> dict[str, bytes]:
-    """Return the Argon2id outputs in key-file.json by their commands."""
-    content = json.loads((FOLDER / "key-file.json").read_text())
-    entries = content["vectors"] + content["refusals"]
-    return {entry["note"]["command"]: bytes.fromhex(entry["p"]) for entry in entries if "note" in entry}
-
-
 def write() -> int:
-    """Write both files and return the exit code."""
+    """Write the file and return the exit code."""
     version = installed_openssl()
     if version != OPENSSL_VERSION:
-        print(f"Nothing written. The files name {OPENSSL_VERSION}, and this is {version}.", file=sys.stderr)
+        print(f"Nothing written. The file names {OPENSSL_VERSION}, and this is {version}.", file=sys.stderr)
         return 1
-    for name, content in make(run_openssl).files().items():
-        (FOLDER / name).write_bytes(content)
+    FILE.write_bytes(make(run_openssl).encode())
     return 0
 
 
 def check() -> int:
-    """Compare both files with what this program makes, say what was checked, and return the exit code."""
-    recorded = recorded_outputs()
-    problems = [
-        f"{name}: differs" for name, content in make(recorded.__getitem__).files().items()
-        if (FOLDER / name).read_bytes() != content
-    ]
+    """Compare the file with what this program makes, say what was checked, and return the exit code."""
+    stored = FILE.read_bytes().decode()
+    recorded = {command: bytes.fromhex(p) for p, command in re.findall(r"^# ([0-9a-f]{64}) = (.+)$", stored, re.M)}
+    problems = [] if make(recorded.__getitem__) == stored else ["key-file.txt: differs"]
     version = installed_openssl()
     if has_argon2id(version):
         problems += [f"{command}: another output" for command, p in recorded.items() if run_openssl(command) != p]

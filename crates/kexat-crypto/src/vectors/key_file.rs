@@ -8,8 +8,8 @@ use kexat_types::{KEY_LENGTH, MasterPassword, VaultId};
 use super::{array, lines, unhex};
 use crate::master_key::join_associated_data;
 use crate::{
-    OpenError, PasswordKey, WrappingKey, derive_password_key, derive_wrapping_key, open_master_key,
-    seal_master_key,
+    KeyFileHeader, OpenError, PasswordKey, WrappingKey, derive_password_key, derive_wrapping_key,
+    open_master_key, seal_master_key,
 };
 
 const VECTORS: &str = include_str!("../../../../Vectors/0.0.1/key-file.txt");
@@ -63,7 +63,8 @@ fn wrapping_key(password_key: &[u8; KEY_LENGTH], vault_id: [u8; 16]) -> [u8; KEY
 /// was: so no plaintext is in it.
 fn open(key: &[u8; KEY_LENGTH], file: &Parts) -> Option<[u8; KEY_LENGTH]> {
     let (key, mut buffer) = (WrappingKey { bytes: key }, file.sealed);
-    let error = match open_master_key(&key, &file.nonce, &file.header, &mut buffer) {
+    let error = match open_master_key(&key, &file.nonce, &KeyFileHeader(&file.header), &mut buffer)
+    {
         Ok(master_key) => return Some(*master_key.expose()),
         Err(error) => error,
     };
@@ -76,7 +77,7 @@ fn open(key: &[u8; KEY_LENGTH], file: &Parts) -> Option<[u8; KEY_LENGTH]> {
 fn seal(key: &[u8; KEY_LENGTH], file: &Parts, master_key: &[u8; KEY_LENGTH]) -> [u8; 48] {
     let (key, mut buffer) = (WrappingKey { bytes: key }, [0; 48]);
     buffer[..KEY_LENGTH].copy_from_slice(master_key);
-    seal_master_key(&key, &file.nonce, &file.header, &mut buffer).unwrap();
+    seal_master_key(&key, &file.nonce, &KeyFileHeader(&file.header), &mut buffer).unwrap();
     buffer
 }
 
@@ -130,7 +131,7 @@ fn every_key_file_is_that_of_the_vectors() {
                 assert_eq!(file.vault_id, array(vault_id), "{case}");
                 assert_eq!(file.nonce, array(nonce), "{case}");
                 assert!(key == array(k_file), "{case}: K_file");
-                let data = join_associated_data(&file.header);
+                let data = join_associated_data(&KeyFileHeader(&file.header));
                 assert_eq!(data, unhex(associated_data), "{case}");
                 let master_key = array(master_key);
                 assert!(seal(&key, &file, &master_key) == file.sealed, "{case}");

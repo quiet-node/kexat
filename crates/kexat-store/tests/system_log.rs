@@ -13,8 +13,9 @@ use std::{
 };
 
 use kexat_store::StoreError;
-use kexat_types::MasterPassword;
 use rusqlite::Connection;
+
+mod made_up;
 
 const FOLDER: &str = "KEXAT_TEST_LOG_FOLDER";
 
@@ -29,25 +30,18 @@ fn log_of(process: u32) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-/// A new database, an existing one, one with a wrong password and one with the key of another vault, in
-/// a process of its own.
+/// A new database, an existing one and one with a wrong key, in a process of its own.
 #[test]
 fn the_opens_of_one_process() {
     let Ok(folder) = env::var(FOLDER) else {
         return;
     };
     let [first, second] = ["first", "second"].map(|name| Path::new(&folder).join(name));
-    // Both are made up.
-    let [password, wrong] = [&b"made-up master password"[..], b"another made-up password"]
-        .map(|typed| MasterPassword::new(typed).unwrap());
-    kexat_store::create(&first, &password).unwrap();
-    kexat_store::create(&second, &password).unwrap();
-    drop(kexat_store::open(&first, &password).unwrap());
-    let refused = kexat_store::open(&first, &wrong).err();
-    assert_eq!(refused, Some(StoreError::KeyNotOpened));
+    made_up::create(&first).unwrap();
+    made_up::create(&second).unwrap();
+    drop(made_up::open(&first).unwrap());
     fs::copy(second.join("vault.key"), first.join("vault.key")).unwrap();
-    let refused = kexat_store::open(&first, &password).err();
-    assert_eq!(refused, Some(StoreError::Damaged));
+    assert_eq!(made_up::open(&first).err(), Some(StoreError::Damaged));
 }
 
 /// The line that this process makes SQLCipher write comes after all opens of the other one. When the

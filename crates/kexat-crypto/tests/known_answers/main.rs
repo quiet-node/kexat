@@ -93,12 +93,12 @@ fn check_sha256_chain(text: &str) -> usize {
 
 /// Runs each line of the file that is for Argon2id alone and returns how many there are.
 fn check_argon2id(text: &str) -> usize {
-    let mut ran = 0;
-    for line in text.lines() {
-        let cells: Vec<&str> = line.split('\t').collect();
-        if cells[..2] != ["ok", "-"] {
-            continue;
-        }
+    let lines: Vec<Vec<&str>> = text
+        .lines()
+        .map(|line| line.split('\t').collect())
+        .filter(|cells: &Vec<&str>| cells[..2] == ["ok", "-"])
+        .collect();
+    for cells in &lines {
         assert_eq!(cells[4], "19", "the version is not 0x13");
         let output = argon2id(
             &unhex(cells[2]),
@@ -108,9 +108,8 @@ fn check_argon2id(text: &str) -> usize {
             &unhex(cells[9]),
         );
         assert_eq!(output[..], unhex(cells[13]), "{}", cells[16]);
-        ran += 1;
     }
-    ran
+    lines.len()
 }
 
 /// Runs a check on every test of a Wycheproof file. The check gets the group, the test and whether

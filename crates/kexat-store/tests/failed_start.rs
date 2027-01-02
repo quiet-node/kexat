@@ -6,19 +6,18 @@ use std::{env, fs, path::Path, process::Command, thread};
 
 use kexat_store::StoreError;
 use kexat_sys::sqlite_seam as seam;
-use kexat_types::MasterPassword;
+
+mod made_up;
 
 const CASE: &str = "KEXAT_TEST_START_RESULT";
 
-/// Look at the folder, which is no vault, open it, and make a new vault in it. None of them looks at the
+/// Look for a vault in the folder, which is none, open it, and make a new one in it. None of them looks at the
 /// folder or puts anything into it before SQLCipher has started.
 fn request(folder: &Path) -> [Option<StoreError>; 3] {
-    // It is made up.
-    let password = MasterPassword::new(b"made-up master password").unwrap();
     [
         kexat_store::look(folder).err(),
-        kexat_store::open(folder, &password).err(),
-        kexat_store::create(&folder.join("vault"), &password).err(),
+        made_up::open(folder).err(),
+        made_up::create(&folder.join("vault")).err(),
     ]
 }
 

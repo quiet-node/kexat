@@ -24,7 +24,7 @@ pub use keys::{
     KeyDerivationError, ValueKey, WrappingKey, derive_database_key, derive_value_key,
     derive_wrapping_key,
 };
-pub use master_key::{open_master_key, seal_master_key};
+pub use master_key::{KeyFileHeader, open_master_key, seal_master_key};
 pub use password::{PasswordKey, PasswordKeyError, derive_password_key};
 pub use random::{RandomError, fill_random};
 pub use seal::{

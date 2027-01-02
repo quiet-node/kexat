@@ -441,8 +441,8 @@ fn the_time_of_a_list_with_many_logins_is_printed() {
     let insert = |db: &rusqlite::Transaction<'_>| -> Result<(), StoreError> {
         for number in 0..1_000 {
             let place = ValuePlace {
-                item_id: ItemId::from_bytes(random_bytes()?).unwrap(),
-                version_id: VersionId::from_bytes(random_bytes()?).unwrap(),
+                item_id: ItemId::from_bytes(random_id()?).unwrap(),
+                version_id: VersionId::from_bytes(random_id()?).unwrap(),
             };
             let name = format!("{NAME}{number:04}");
             let payload = LoginPayload {

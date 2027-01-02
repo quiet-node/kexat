@@ -78,15 +78,17 @@ jobs:
         env:
           CARGO_NET_OFFLINE: true
         run: |
-          bash .github/scripts/start_cargo.sh cargo test --package kexat-types --package kexat-crypto --no-run
-          time bash .github/scripts/start_cargo.sh cargo test --package kexat-types --package kexat-crypto --no-fail-fast
+          bash .github/scripts/start_cargo.sh cargo test --package kexat-types --package kexat-crypto --package kexat-files --no-run
+          time bash .github/scripts/start_cargo.sh cargo test --package kexat-types --package kexat-crypto --package kexat-files --no-fail-fast
       - name: Run clippy on them
         if: ${{ !cancelled() }}
         env:
           CARGO_NET_OFFLINE: true
         run: |
-          bash .github/scripts/start_cargo.sh cargo clippy --package kexat-types --package kexat-crypto --all-targets --keep-going -- -D warnings
-          bash .github/scripts/start_cargo.sh cargo fmt --package kexat-types --package kexat-crypto --check
+          bash .github/scripts/start_cargo.sh cargo clippy --package kexat-types --package kexat-crypto --package kexat-files --all-targets --keep-going -- -D warnings
+      - name: Check their format
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/start_cargo.sh cargo fmt --package kexat-types --package kexat-crypto --package kexat-files --check
   store:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

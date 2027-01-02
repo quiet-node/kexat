@@ -68,14 +68,16 @@ pub enum SealError {
     Refused,
 }
 
-/// The reason why a stored form was not opened. The buffer is then as it was.
+/// The reason why a stored form, or the encrypted master key of a key file, was not opened. The buffer
+/// is then as it was. For a key file only [`OpenError::Authentication`] occurs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpenError {
     /// The stored form is too short or too long.
     SealLength,
     /// The first byte names no format of release 0.1.
     SealFormat,
-    /// The key, the place or a byte of the stored form is not the one of the seal.
+    /// The key, the place or a byte of the stored form is not the one of the seal. For a key file: the
+    /// key or a byte of the file is not the one of the encryption.
     Authentication,
 }
 

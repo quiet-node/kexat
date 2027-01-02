@@ -1,19 +1,18 @@
 //! The program holds its own SQLite and takes none from the system (F5/SP-1).
+#![cfg(test)]
 #![cfg(target_os = "macos")]
 
 use std::{env, fs, process::Command};
 
-use kexat_types::MasterPassword;
+mod made_up;
 
 #[test]
 fn the_program_uses_no_sqlite_of_the_system() {
     // Made and opened, so that SQLite is linked into this program.
     let folder = fs::canonicalize(env::temp_dir()).unwrap();
     let folder = folder.join(format!("kexat-own-sqlite-{}", std::process::id()));
-    // It is made up.
-    let password = MasterPassword::new(b"made-up master password").unwrap();
-    kexat_store::create(&folder, &password).unwrap();
-    drop(kexat_store::open(&folder, &password).unwrap());
+    made_up::create(&folder).unwrap();
+    drop(made_up::open(&folder).unwrap());
     fs::remove_dir_all(&folder).unwrap();
 
     let lines = |tool: &str, option: &str| -> Vec<String> {

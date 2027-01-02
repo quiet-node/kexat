@@ -4,6 +4,7 @@
 //! that name.
 
 use std::{
+    borrow::Borrow,
     fs::{self, DirBuilder, File, OpenOptions},
     io::{self, ErrorKind, Read, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
@@ -11,8 +12,8 @@ use std::{
 };
 
 use kexat_crypto::{
-    WrappingKey, derive_database_key, derive_password_key, derive_wrapping_key, fill_random,
-    open_master_key, seal_master_key,
+    KeyFileHeader, WrappingKey, derive_database_key, derive_password_key, derive_wrapping_key,
+    fill_random, open_master_key, seal_master_key,
 };
 use kexat_files::{
     KEY_FILE_LENGTH, KeyFile, KeyFileError, SEALED_MASTER_KEY_LENGTH, encode_header,
@@ -52,14 +53,16 @@ pub struct OpenVault {
     pub master_key: SecretBuf,
 }
 
-/// Makes a new, empty vault with a random id and a random master key, which only this password opens.
-/// `folder` is the absolute path of the vault folder, and the folder around it exists. `Ok` means that
-/// the vault is on the disk and has been opened from there once with the password. So this runs
-/// Argon2id twice. Links above the vault folder are followed.
+/// Makes a new, empty vault with a random id and a random master key. `folder` is the absolute path
+/// of the vault folder, and the folder around it exists. `Ok` means that the vault is on the disk
+/// and has been opened from there once. Links above the vault folder are followed.
+///
+/// The password is the first `length` bytes of its buffer, which is wiped as soon as Argon2id has run
+/// for the last time or a step before that fails (ADR 0008, amendment of 2027-01-01, point 9).
 ///
 /// It leaves a whole vault or none, also after an error and when the process is killed: what such
 /// an end leaves is in the folder `<name>.new` beside the vault, and the next call removes it.
-/// After a whole vault, only the last flush can have failed, and [`open()`] does it again.
+/// After a whole vault, only the last flush can have failed, and [`open`] does it again.
 ///
 /// The call cannot know who made `<name>.new`. It removes an empty folder there, and a private one
 /// that holds only private files with names that a setup uses. So a whole vault that somebody has
@@ -75,11 +78,10 @@ pub struct OpenVault {
 /// mode, or got an access list, for example from the umask of the process or from the folder around
 /// the vault: a new call works once the cause is gone. [`StoreError::Leftover`] when `<name>.new`
 /// is anything else than the two folders above: it stays as it is. [`StoreError::Storage`] when
-/// `folder` is no path that [`open()`] takes, when the system refuses a step, and when the new vault
-/// does not open from the disk, for whatever reason. [`StoreError::Guard`] and
-/// [`StoreError::NotStarted`] as in [`look`].
-pub fn create(folder: &Path, password: &MasterPassword<'_>) -> Result<(), StoreError> {
-    create_as(folder, password, &database::BUILD)
+/// `folder` is no path that [`open`] takes, the password is none, the system refuses a step, or the new
+/// vault does not open from the disk. Else as [`look`].
+pub fn create(folder: &Path, password: SecretBuf, length: usize) -> Result<(), StoreError> {
+    create_as(folder, password, length, &database::BUILD)
 }
 
 /// [`create`] with the build of SQLCipher to expect. A refused build leaves nothing on the disk (ADR
@@ -90,7 +92,8 @@ pub fn create(folder: &Path, password: &MasterPassword<'_>) -> Result<(), StoreE
 /// As [`create`].
 fn create_as(
     folder: &Path,
-    password: &MasterPassword<'_>,
+    password: SecretBuf,
+    length: usize,
     build: &database::Build,
 ) -> Result<(), StoreError> {
     // Before any key is in use (ADR 0013, amendment of 2026-12-26 "a failed first start of
@@ -107,11 +110,12 @@ fn create_as(
     remove_leftover(&setup)?;
     new_folder(&setup)?;
 
-    let vault_id = VaultId::from_bytes(random_bytes()?).map_err(|_| StoreError::Storage)?;
+    let vault_id = VaultId::from_bytes(random_id()?).map_err(|_| StoreError::Storage)?;
     let mut master_key = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
     fill_random(master_key.expose_mut()).map_err(|_| StoreError::Storage)?;
     let key_path = setup.join(KEY_FILE);
-    write_new(&key_path, &seal_key_file(vault_id, &master_key, password)?)?;
+    let key_file = seal_key_file(vault_id, &master_key, &password, length)?;
+    write_new(&key_path, &key_file)?;
     flush(&key_path, PrivateKind::File)?;
     step();
 
@@ -138,10 +142,11 @@ fn create_as(
     step();
 
     // The key in memory proves nothing about the file, so the new vault has to open from the disk
-    // before it counts, with the password that the person has typed. Every error of this open is one of
-    // the storage, also a key that does not open (ADR 0008, amendment of 2027-01-01, point 5). The
-    // vault closes before the rename, because SQLite keeps the path that a database was opened with.
-    open_files(&setup, password)
+    // before it counts (ADR 0008, amendment of 2026-12-22, "Writing"). It closes before the rename,
+    // because SQLite keeps the path that a database was opened with. Every error is one of the storage,
+    // also a key that does not open (amendment of 2027-01-01, point 5). One of SQLCipher is not lost:
+    // `database` keeps a failed start, and it checks the build on every later connection again.
+    open_files(&setup, password, length)
         .and_then(|opened| opened.store.close())
         .map_err(|_| StoreError::Storage)?;
     step();
@@ -156,48 +161,40 @@ fn create_as(
 }
 
 /// Looks for a vault in `folder`, an absolute path as in [`create`]. `Ok` means that one is there and
-/// closed. It does not mean that the vault is in good order: this reads no secret and runs no Argon2id,
-/// so only [`open()`] finds a key that does not open and a damaged database. The checks run in the order
-/// of ADR 0060, amendment "the master password in the messages of 0.0.1", point 4, and the first one
-/// that fails gives the error.
+/// closed, not that it is in good order: this reads no secret and runs no Argon2id. The checks run in
+/// the order of ADR 0060, amendment "the master password in the messages of 0.0.1", point 4.
 ///
-/// The process has no vault in this folder open meanwhile, as in [`open()`].
+/// The process has no vault in this folder open meanwhile, as in [`open`].
 ///
 /// # Errors
 ///
-/// - [`StoreError::NotStarted`] and [`StoreError::Guard`] for SQLCipher, whatever is in the folder.
-/// - [`StoreError::NotFound`] when nothing has the name of the vault.
-/// - [`StoreError::NotPrivate`] when the folder fails a check that the text of that error names.
-/// - [`StoreError::DataMissing`] with 0 when the key file is missing, and with 1 to 11 for the check
-///   that it fails.
-/// - [`StoreError::DataMissing`] with 0 when the database is missing.
-/// - [`StoreError::NotPrivate`] when the database or a file of SQLite beside it fails such a check.
-/// - [`StoreError::Damaged`] when a rollback journal lies beside the database.
-/// - [`StoreError::Storage`] when `folder` is not absolute, has no name at its end or a name that ends
-///   in `.new`, and at any step that the system refuses, which can also be one before the folder.
+/// As [`open`], without [`StoreError::KeyNotOpened`] and the number 12. [`StoreError::Damaged`] stands
+/// for a rollback journal beside the database alone.
 pub fn look(folder: &Path) -> Result<(), StoreError> {
     let (_, folder) = find(folder)?;
     read_key_file(&folder.join(KEY_FILE), &mut [0; KEY_FILE_READ])?;
     check_database(&folder)
 }
 
-/// Opens the vault in `folder`, an absolute path as in [`create`], which runs Argon2id once. It never
-/// makes a missing or damaged file good. The changes that a killed process left in the write-ahead log
-/// stay there until the next save or [`Store::close`], and a vault that is refused keeps its log and its
-/// database as they are.
+/// Opens the vault in `folder`, an absolute path as in [`create`], with a password as there. It never makes a missing or
+/// damaged file good. The changes that a killed process left in the write-ahead log stay there until the
+/// next save or [`Store::close`], and a vault that is refused keeps its log and its database as they
+/// are.
 ///
 /// A process opens a vault once at a time: SQLite loses its locks on a file when another handle to
 /// that file closes, and every open makes such a handle for its checks.
 ///
 /// # Errors
 ///
-/// [`StoreError::KeyNotOpened`] when the master key in the key file does not open: the password is
-/// wrong or the file is damaged, and nobody can tell which. Nothing was read from the database then.
-/// The errors of [`look`], of which those of the database and its files come after this one.
-/// [`StoreError::DataMissing`] with 12 when the two files name different vaults.
-/// [`StoreError::Storage`] also when there is no memory for Argon2id. Else the error of the database, of
-/// which [`StoreError::Damaged`] stands for a damaged one and for a wrong key.
-pub fn open(folder: &Path, password: &MasterPassword<'_>) -> Result<OpenVault, StoreError> {
+/// [`StoreError::NotFound`] when nothing has the name of the vault. [`StoreError::NotPrivate`] when
+/// the folder, the database or a file of SQLite fails a check that the text of that error names.
+/// [`StoreError::DataMissing`] with a number: 0 when the key file or the database is missing, 1 to
+/// 11 for the check that the key file fails, and 12 when the two files name different vaults.
+/// [`StoreError::KeyNotOpened`] when the key file does not open with the password, before any look at
+/// the database. [`StoreError::Storage`] when `folder` is not absolute, has no name at its end or a
+/// name that ends in `.new`, the password is none, and when the system refuses a step. Else the error of the database, of which
+/// [`StoreError::Damaged`] stands for a damaged one and for a wrong key.
+pub fn open(folder: &Path, password: SecretBuf, length: usize) -> Result<OpenVault, StoreError> {
     let (parent, folder) = find(folder)?;
     // The vault got its name by a rename, and only the flush of the folder around it keeps that
     // name through a power cut (ADR 0016, amendment of 2027-01-01, point 2). It is repeated here
@@ -205,10 +202,10 @@ pub fn open(folder: &Path, password: &MasterPassword<'_>) -> Result<OpenVault, S
     File::open(parent)
         .and_then(|parent| parent.sync_all())
         .map_err(storage)?;
-    open_files(&folder, password)
+    open_files(&folder, password, length)
 }
 
-/// Starts SQLCipher, and then finds the folder of a vault and checks it. Gives back what [`locate`] does.
+/// Starts SQLCipher and finds the private folder of a vault. Gives back what [`locate`] does.
 ///
 /// # Errors
 ///
@@ -224,26 +221,44 @@ fn find(folder: &Path) -> Result<(PathBuf, PathBuf), StoreError> {
     Ok((parent, folder))
 }
 
-/// Opens the files of a vault whose folder is private, in the order of ADR 0008, amendment of
-/// 2027-01-01, point 6: the key file with the password, then the database with the key derived from the
-/// master key.
+/// Opens the files of a vault whose folder is private: the key file, then the database with the key
+/// derived from it, then the comparison of the two vault ids (ADR 0008, amendment of 2027-01-01).
 ///
 /// # Errors
 ///
-/// As [`open()`], but never [`StoreError::NotFound`].
-fn open_files(folder: &Path, password: &MasterPassword<'_>) -> Result<OpenVault, StoreError> {
+/// As [`open`], but never [`StoreError::NotFound`].
+fn open_files(folder: &Path, password: SecretBuf, length: usize) -> Result<OpenVault, StoreError> {
     let mut bytes = [0; KEY_FILE_READ];
     let key_file = read_key_file(&folder.join(KEY_FILE), &mut bytes)?;
-    let master_key = open_key_file(&key_file, password)?;
+    let master_key = open_key_file(&key_file, password, length)?;
     open_database(folder, key_file.vault_id, master_key)
 }
 
-/// Opens the database of a vault with the key derived from its master key, and compares the vault id of
-/// the key file with the one in there.
+/// Checks the database and the files of SQLite beside it, without a key.
 ///
 /// # Errors
 ///
-/// As [`open()`], without those of the folder and of the key file.
+/// Those of [`look`] about these files.
+fn check_database(folder: &Path) -> Result<(), StoreError> {
+    // These checks close each file again before SQLite opens it: SQLite loses its locks on a file
+    // when another handle to that file closes.
+    private(&folder.join(DATABASE), PrivateKind::File)?.ok_or(StoreError::DataMissing(0))?;
+    for name in [LOG, INDEX] {
+        private(&folder.join(name), PrivateKind::File)?;
+    }
+    // SQLite would write the pages of a journal into the database before any check. A finished
+    // vault has none, because its setup left the mode that uses one.
+    if private(&folder.join(JOURNAL), PrivateKind::File)?.is_some() {
+        return Err(StoreError::Damaged);
+    }
+    Ok(())
+}
+
+/// Opens the database of a vault with its master key, and compares the two vault ids.
+///
+/// # Errors
+///
+/// As [`open_files`], without those of the key file.
 fn open_database(
     folder: &Path,
     vault_id: VaultId,
@@ -253,32 +268,12 @@ fn open_database(
     check_database(folder)?;
     let key = derive_key(&master_key, vault_id)?;
     let store = Store::open(Database::open(&folder.join(DATABASE), &key)?)?;
-    drop(key);
     if store.vault()?.vault_id != vault_id {
         return Err(StoreError::DataMissing(12));
     }
     // The last step, because it reads the whole database.
     store.database.check_file()?;
     Ok(OpenVault { store, master_key })
-}
-
-/// Checks the database and the files of SQLite beside it, without a key. It closes each file again,
-/// because SQLite loses its locks on a file when another handle to that file closes.
-///
-/// # Errors
-///
-/// Those of [`look`] about these files.
-fn check_database(folder: &Path) -> Result<(), StoreError> {
-    private(&folder.join(DATABASE), PrivateKind::File)?.ok_or(StoreError::DataMissing(0))?;
-    for name in [LOG, INDEX] {
-        private(&folder.join(name), PrivateKind::File)?;
-    }
-    // SQLite would write the pages of a journal into the database before any check. A finished
-    // vault has none, because its setup left the mode that uses one.
-    match private(&folder.join(JOURNAL), PrivateKind::File)? {
-        Some(_) => Err(StoreError::Damaged),
-        None => Ok(()),
-    }
 }
 
 /// Takes the path of a vault folder apart, and gives back the folder around it without a link in
@@ -326,16 +321,15 @@ fn is_free(folder: &Path) -> Result<(), StoreError> {
     }
 }
 
-/// New random bytes that are no secret: an id, a salt or a nonce. The type of an id still has to
-/// refuse 16 zero bytes.
+/// The bytes of a new id. The type of the id still has to refuse 16 zero bytes.
 ///
 /// # Errors
 ///
 /// [`StoreError::Storage`] when the system gives no random bytes.
-pub(crate) fn random_bytes<const N: usize>() -> Result<[u8; N], StoreError> {
-    let mut bytes = [0; N];
-    fill_random(&mut bytes).map_err(|_| StoreError::Storage)?;
-    Ok(bytes)
+pub(crate) fn random_id() -> Result<[u8; 16], StoreError> {
+    let mut id = [0; 16];
+    fill_random(&mut id).map_err(|_| StoreError::Storage)?;
+    Ok(id)
 }
 
 /// Derives the key of the database, in a buffer that is wiped.
@@ -360,26 +354,25 @@ fn derive_key(master_key: &SecretBuf, vault_id: VaultId) -> Result<SecretBuf, St
 ///
 /// # Errors
 ///
-/// [`StoreError::Storage`] when the system gives no random bytes or no memory, or a package refuses its
-/// input.
+/// [`StoreError::Storage`] when the system gives no random bytes, or as [`wrapping_key`].
 fn seal_key_file(
     vault_id: VaultId,
     master_key: &SecretBuf,
-    password: &MasterPassword<'_>,
+    password: &SecretBuf,
+    length: usize,
 ) -> Result<Vec<u8>, StoreError> {
-    let (salt, nonce) = (random_bytes()?, random_bytes()?);
+    let (mut salt, mut nonce) = ([0; 16], [0; 24]);
+    fill_random(&mut salt).map_err(|_| StoreError::Storage)?;
+    fill_random(&mut nonce).map_err(|_| StoreError::Storage)?;
     let header = encode_header(vault_id, &salt, &nonce).map_err(|_| StoreError::Storage)?;
-    let mut key_memory = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
-    let key = wrapping_key(vault_id, &salt, password, &mut key_memory)?;
     let mut sealed = SecretBuf::new(SEALED_MASTER_KEY_LENGTH).map_err(|_| StoreError::Storage)?;
-    let buffer = array::<SEALED_MASTER_KEY_LENGTH>(&mut sealed)?;
-    let plaintext = buffer.first_chunk_mut::<KEY_LENGTH>();
-    plaintext
-        .ok_or(StoreError::Storage)?
-        .copy_from_slice(borrowed(master_key)?.expose());
-    seal_master_key(&key, &nonce, &header, buffer).map_err(|_| StoreError::Storage)?;
-    // Each opening derives this key anew (ADR 0008, amendment of 2027-01-01, point 9).
-    drop(key_memory);
+    let buffer: &mut [u8; SEALED_MASTER_KEY_LENGTH] = array(&mut sealed)?;
+    let plaintext = buffer.first_chunk_mut().ok_or(StoreError::Storage)?;
+    *plaintext = *borrowed(master_key)?.expose();
+    let mut key_memory = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
+    let key = wrapping_key(vault_id, &salt, password, length, &mut key_memory)?;
+    seal_master_key(&key, &nonce, &KeyFileHeader(&header), buffer)
+        .map_err(|_| StoreError::Storage)?;
     Ok([&header[..], sealed.expose()].concat())
 }
 
@@ -387,43 +380,47 @@ fn seal_key_file(
 ///
 /// # Errors
 ///
-/// [`StoreError::KeyNotOpened`] when the tag is wrong, and [`StoreError::Storage`] when the system gives
-/// no memory or a package refuses its input, which says nothing about the password.
+/// [`StoreError::KeyNotOpened`] when the tag is wrong, else as [`wrapping_key`].
 fn open_key_file(
     key_file: &KeyFile<'_>,
-    password: &MasterPassword<'_>,
+    password: SecretBuf,
+    length: usize,
 ) -> Result<SecretBuf, StoreError> {
     let mut master_key = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
-    let mut sealed = SecretBuf::new(SEALED_MASTER_KEY_LENGTH).map_err(|_| StoreError::Storage)?;
-    sealed
+    let mut buffer = SecretBuf::new(SEALED_MASTER_KEY_LENGTH).map_err(|_| StoreError::Storage)?;
+    buffer
         .expose_mut()
         .copy_from_slice(key_file.sealed_master_key);
-    let buffer = array(&mut sealed)?;
+    let (vault_id, salt) = (key_file.vault_id, key_file.salt);
     let mut key_memory = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
-    let key = wrapping_key(key_file.vault_id, key_file.salt, password, &mut key_memory)?;
-    let opened = open_master_key(&key, key_file.nonce, key_file.header, buffer);
-    // The tag is checked, right or wrong (ADR 0008, amendment of 2027-01-01, point 9).
-    drop(key_memory);
-    let opened = opened.map_err(|_| StoreError::KeyNotOpened)?;
+    let key = wrapping_key(vault_id, salt, password, length, &mut key_memory)?;
+    let (nonce, header) = (key_file.nonce, KeyFileHeader(key_file.header));
+    let opened = open_master_key(&key, nonce, &header, array(&mut buffer)?)
+        .map_err(|_| StoreError::KeyNotOpened)?;
     master_key.expose_mut().copy_from_slice(opened.expose());
     Ok(master_key)
 }
 
 /// Derives the key that encrypts the master key into `memory`, which has [`KEY_LENGTH`] bytes: Argon2id,
-/// then HKDF. The result of Argon2id is wiped when this returns.
+/// then HKDF. An owned password is wiped as soon as Argon2id is done. A lent one stays for the next use.
 ///
 /// # Errors
 ///
-/// [`StoreError::Storage`] when the system gives no memory or a package refuses its input.
+/// [`StoreError::Storage`] when the password is none, the system gives no memory or a package refuses.
 fn wrapping_key<'a>(
     vault_id: VaultId,
     salt: &[u8; 16],
-    password: &MasterPassword<'_>,
+    password: impl Borrow<SecretBuf>,
+    length: usize,
     memory: &'a mut SecretBuf,
 ) -> Result<WrappingKey<'a>, StoreError> {
     let mut password_memory = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
-    let password_key = derive_password_key(password, salt, array(&mut password_memory)?)
-        .map_err(|_| StoreError::Storage)?;
+    let buffer: &SecretBuf = password.borrow();
+    let typed = buffer.expose().get(..length).ok_or(StoreError::Storage)?;
+    let typed = MasterPassword::new(typed).map_err(|_| StoreError::Storage)?;
+    let password_key = derive_password_key(&typed, salt, array(&mut password_memory)?);
+    drop(password);
+    let password_key = password_key.map_err(|_| StoreError::Storage)?;
     derive_wrapping_key(&password_key, vault_id, array(memory)?).map_err(|_| StoreError::Storage)
 }
 
@@ -450,7 +447,7 @@ pub(crate) fn borrowed(master_key: &SecretBuf) -> Result<MasterKey<'_>, StoreErr
         .map_err(|_| StoreError::Storage)
 }
 
-/// Reads a key file into `bytes` and takes it apart, without a key. Nothing in the file is secret.
+/// Reads a key file into `bytes` and takes it apart, without a key. Nothing in it is secret.
 ///
 /// # Errors
 ///

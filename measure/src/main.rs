@@ -5,7 +5,7 @@ use std::hint::black_box;
 use std::sync::LazyLock;
 use std::time::Instant;
 
-use kexat_crypto::{SEAL_OVERHEAD, ValueKey, ValuePlace, WrappingKey};
+use kexat_crypto::{KeyFileHeader, SEAL_OVERHEAD, ValueKey, ValuePlace, WrappingKey};
 use kexat_types::{ItemId, MasterKey, MasterPassword, VaultId, VersionId};
 use zeroize::Zeroize;
 
@@ -94,6 +94,7 @@ static WRAPPING_KEY: LazyLock<WrappingKey<'static>> = LazyLock::new(|| {
 #[inline(never)]
 pub fn probe_master_key() {
     let (nonce, header) = (black_box([4; 24]), black_box([6; 65]));
+    let header = KeyFileHeader(&header);
     let mut buffer = black_box([8; 48]);
     kexat_crypto::seal_master_key(&WRAPPING_KEY, &nonce, &header, &mut buffer).unwrap();
     let opened = kexat_crypto::open_master_key(&WRAPPING_KEY, &nonce, &header, &mut buffer).unwrap();
