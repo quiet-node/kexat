@@ -6,7 +6,7 @@ Kexat is the agent vault only. The owner keeps their existing password manager f
 
 ## Status
 
-**The design of release 0.1 is complete, and 0.1 is not built yet.** There is only a trial version, Kexat 0.0.1, for made-up secrets only. It saves logins on your Mac, and you use it in Terminal. It has nothing for AI agents and no Touch ID yet: both come later. The repository holds the design documents, the engineering rules and the code of the trial version. Building of release 0.1 may start before all of the design's gate experiments have passed; no real secret goes into Kexat before the experiments that PD-174 (e) of the [PRD](docs/product/PRD.md) lists have passed.
+**The design of release 0.1 is complete, and 0.1 is not built yet.** There is only a trial version, Kexat 0.0.2, for made-up secrets only. It saves logins on your Mac, and you use it in Terminal. It has nothing for AI agents and no Touch ID yet: both come later. The repository holds the design documents, the engineering rules and the code of the trial version. Building of release 0.1 may start before all of the design's gate experiments have passed; no real secret goes into Kexat before the experiments that PD-174 (e) of the [PRD](docs/product/PRD.md) lists have passed.
 
 ## Install the trial version
 

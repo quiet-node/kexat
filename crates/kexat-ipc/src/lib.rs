@@ -21,4 +21,4 @@ pub mod stream;
 mod tests;
 
 /// The build number of this release (ADR 0060 section 3 and its amendment of 2026-12-31, point 3).
-pub const BUILD: u32 = 1;
+pub const BUILD: u32 = 2;
