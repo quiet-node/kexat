@@ -685,7 +685,7 @@ A login that was answered with code 0 can also be lost without the vault. Three 
    | 3, `vault_locked` | The look gave 1 or 2, or the open, or a page or login that fails its check, gave 2 | 1 or 2 |
    | 4, `nothing_available` | No login matches | 3 |
    | 6, `ambiguous_secret` | The request has no username, and several logins have the name | 3 |
-   | 17, `storage_error` | A read failed, or the vault is in another place | 1, 2 or 3, from a new look |
+   | 17, `storage_error` | A read failed, the system gave no memory for a secret, or the vault is in another place | 1, 2 or 3, from a new look |
    | 30, `key_not_opened` | The key did not open | 3 |
 
    A login that matches and has no password counts as one that fails its check, and so does the one login to show when its password is longer than the field takes. No build of 0.0.1 saves either.

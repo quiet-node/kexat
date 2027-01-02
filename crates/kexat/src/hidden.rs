@@ -13,8 +13,9 @@ use crate::problem::Problem;
 /// What a person reads before choosing the master password.
 pub(crate) const ADVICE: &str = "Choose several random words that you use nowhere else, 15 to 128 characters in all: if you forget them, the vault is lost.";
 
-/// The questions for the master password. Programs that run `kexat` wait for exactly these texts, so no other
-/// output holds them: [`visible`](crate::visible::visible) changes a saved text that does.
+/// The questions for the master password. Programs that run `kexat` wait for exactly these texts, so no name
+/// or username shows them: [`visible`](crate::visible::visible) changes one that would. A saved password is shown
+/// as it is, also with a question in it (ADR 0060, amendment "`reveal` in 0.0.1", point 7).
 pub(crate) const QUESTION: &CStr = c"Master password (not shown): ";
 pub(crate) const QUESTION_AGAIN: &CStr = c"Master password again (not shown): ";
 
