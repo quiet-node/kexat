@@ -6,9 +6,10 @@ use std::path::Path;
 use std::time::Duration;
 
 use kexat_ipc::message::{
-    CreateError, ListError, ListedLogin, ReplyError, Revealed, SetupError, VaultState,
-    read_create_secret_reply, read_hello_reply, read_list_reply, read_reveal_reply,
-    read_setup_reply, write_create_secret, write_hello, write_list, write_reveal, write_setup,
+    CreateError, Edit, Edited, ListError, ListedLogin, ReplyError, Revealed, SetupError,
+    VaultState, read_create_secret_reply, read_edit_reply, read_hello_reply, read_list_reply,
+    read_reveal_reply, read_setup_reply, write_create_secret, write_delete_item, write_hello,
+    write_list, write_reveal, write_set_value, write_setup,
 };
 use kexat_ipc::stream::TimedStream;
 use kexat_sys::{PeerRefused, SecretBuf, check_peer, monotonic_now};
@@ -153,7 +154,7 @@ pub(crate) fn list(
             }
             // `read_list_reply` refuses this pair.
             (Ok(_), _) => return Err(Problem::NoList),
-            (Err(error), state) => return Err(not_read(error, state, Problem::NoList)),
+            (Err(error), state) => return Err(refused(error, state, Problem::NoList)),
         }
     }
     Err(Problem::NoList)
@@ -184,13 +185,45 @@ pub(crate) fn reveal(
         (Ok(found), VaultState::Locked) => Ok(found),
         // `read_reveal_reply` refuses this pair.
         (Ok(_), _) => Err(Problem::NotArrived),
-        (Err(error), state) => Err(not_read(error, state, Problem::NotArrived)),
+        (Err(error), state) => Err(refused(error, state, Problem::NotArrived)),
     }
 }
 
-/// The problem of a request that only reads, from its error and the state beside it. `lost` is the one for a
+/// Replaces the password of the login with this name and this username, or deletes the login without
+/// `passwords`, on a connection after its hello. `passwords` are the two entries of the new password, which
+/// `kexatd` compares. The connection ends with this call, and nothing is sent a second time.
+///
+/// # Errors
+///
+/// The problem that `kexatd` names. [`Problem::ChangeUnknown`] or [`Problem::DeleteUnknown`] for
+/// `storage_error` and for every missing or invalid answer, as in [`save`].
+pub(crate) fn edit(
+    stream: UnixStream,
+    limit: Duration,
+    (name, username): (&str, Option<&str>),
+    passwords: Option<[&[u8]; 2]>,
+    master_password: &MasterPassword<'_>,
+) -> Result<Edited, Problem> {
+    let (edit, lost) = match passwords {
+        Some(_) => (Edit::SetValue, Problem::ChangeUnknown),
+        None => (Edit::DeleteItem, Problem::DeleteUnknown),
+    };
+    let write = |stream: &mut TimedStream<'_>| match passwords {
+        Some(new) => write_set_value(stream, REQUEST_OP_ID, name, username, new, master_password),
+        None => write_delete_item(stream, REQUEST_OP_ID, name, username, master_password),
+    };
+    let read = |stream: &mut TimedStream<'_>| read_edit_reply(stream, REQUEST_OP_ID, edit);
+    match exchange(&stream, limit, write, read).map_err(|_| lost)? {
+        (Ok(edited), VaultState::Locked) => Ok(edited),
+        // `read_edit_reply` refuses this pair.
+        (Ok(_), _) => Err(lost),
+        (Err(error), state) => Err(refused(error, state, lost)),
+    }
+}
+
+/// The problem of a request on saved logins, from its error and the state beside it. `lost` is the one for a
 /// cause that nobody knows.
-fn not_read(error: ListError, state: VaultState, lost: Problem) -> Problem {
+fn refused(error: ListError, state: VaultState, lost: Problem) -> Problem {
     match (error, state) {
         (ListError::KeyNotOpened, _) => Problem::KeyNotOpened,
         (ListError::VaultLocked, VaultState::Uninitialized) => Problem::NoVault,
@@ -227,7 +260,8 @@ mod tests {
     use kexat_ipc::frame::{FrameError, Rule, write_refusal};
     use kexat_ipc::message::{
         self, Fault, LONGEST_PASSWORD, ListPart, Request, read_hello, write_create_secret_reply,
-        write_hello_reply, write_list_reply, write_reveal_reply, write_setup_reply,
+        write_edit_reply, write_hello_reply, write_list_reply, write_reveal_reply,
+        write_setup_reply,
     };
     use kexat_types::LONGEST_MASTER_PASSWORD;
 
@@ -242,13 +276,21 @@ mod tests {
         MasterPassword::new(bytes).unwrap()
     }
 
-    /// Reads a request, checks its master password, and returns it with the other secret.
+    /// The second entry of a new password, which is never the first one here: both are sent as they are.
+    const OTHER_ENTRY: &[u8] = b"made-up other entry";
+
+    /// Reads a request, checks its master password and the second entry of a new password, and returns it with
+    /// the other secret.
     fn read_request(
         theirs: &mut UnixStream,
         op_id: u64,
     ) -> Result<(Request, [u8; LONGEST_PASSWORD]), FrameError> {
         let (mut secret, mut password) = ([0; LONGEST_PASSWORD], [0; LONGEST_MASTER_PASSWORD]);
-        let request = message::read_request(theirs, op_id, &mut secret, &mut password)?;
+        let mut again = [0; LONGEST_PASSWORD];
+        let request = message::read_request(theirs, op_id, &mut secret, &mut again, &mut password)?;
+        if let Request::SetValue { again_length, .. } = &request {
+            assert!(again[..*again_length] == *OTHER_ENTRY);
+        }
         let length = match &request {
             Request::Setup {
                 master_password_length,
@@ -263,6 +305,14 @@ mod tests {
                 ..
             }
             | Request::Reveal {
+                master_password_length,
+                ..
+            }
+            | Request::SetValue {
+                master_password_length,
+                ..
+            }
+            | Request::DeleteItem {
                 master_password_length,
                 ..
             } => *master_password_length,
@@ -461,11 +511,11 @@ mod tests {
         let mut password = SecretBuf::new(LONGEST_PASSWORD).unwrap();
         let answer_once = |theirs: &mut UnixStream| {
             let (request, _) = read_request(theirs, 2).unwrap();
-            let Request::Reveal { name, username, .. } = request else {
+            let Request::Reveal { target, .. } = request else {
                 panic!("another request");
             };
             assert_eq!(
-                (&name[..], username.as_deref()),
+                (&target.name[..], target.username.as_deref()),
                 (&b"made up"[..], Some(&b"me"[..]))
             );
             act(theirs);
@@ -529,6 +579,90 @@ mod tests {
             theirs.shutdown(Shutdown::Both).unwrap();
         };
         assert_eq!(reveal_from(cut_off).0, lost);
+    }
+
+    /// What becomes of a change, or of a delete without `password`, with a `kexatd` that reads the request and
+    /// then does `act`.
+    fn edit_from(
+        password: Option<&'static [u8]>,
+        act: impl FnOnce(&mut UnixStream) + Send + 'static,
+    ) -> Result<Edited, Problem> {
+        let act = move |theirs: &mut UnixStream| {
+            let (target, sent) = match read_request(theirs, 2).unwrap() {
+                (
+                    Request::SetValue {
+                        target,
+                        password_length,
+                        ..
+                    },
+                    secret,
+                ) => (target, Some(secret[..password_length].to_vec())),
+                (Request::DeleteItem { target, .. }, _) => (target, None),
+                _ => panic!("another request"),
+            };
+            assert_eq!(target.name, b"made up");
+            assert_eq!(target.username.as_deref(), Some(&b"me"[..]));
+            assert!(sent.as_deref() == password);
+            act(theirs);
+        };
+        let target = ("made up", Some("me"));
+        against(act, |ours| {
+            let passwords = password.map(|new| [new, OTHER_ENTRY]);
+            edit(ours, LONG, target, passwords, &master(MASTER))
+        })
+    }
+
+    #[test]
+    fn each_answer_to_a_change_or_a_delete_has_its_result() {
+        let (none, open) = (VaultState::Uninitialized, VaultState::Locked);
+        let damaged = VaultState::Degraded(Fault::new(5, 0).unwrap());
+        let (locked, storage) = (ListError::VaultLocked, ListError::StorageError);
+        for (password, call, lost) in [
+            (
+                Some(&b"made-up new"[..]),
+                Edit::SetValue,
+                Problem::ChangeUnknown,
+            ),
+            (None, Edit::DeleteItem, Problem::DeleteUnknown),
+        ] {
+            let not_in_full = Edited::NotInFull(vec!["me".to_owned()]);
+            let differ = password.map(|_| Edited::EntriesDiffer);
+            let answers = [Edited::Done, Edited::NoLogin, not_in_full];
+            for edited in answers.into_iter().chain(differ) {
+                let answer = edited.clone();
+                let reply = move |theirs: &mut UnixStream| {
+                    write_edit_reply(theirs, 2, call, open, Ok(&answer)).unwrap();
+                };
+                assert_eq!(edit_from(password, reply), Ok(edited));
+            }
+            for (error, state, problem) in [
+                (locked, none, Problem::NoVault),
+                (locked, damaged, Problem::Damaged),
+                (ListError::KeyNotOpened, open, Problem::KeyNotOpened),
+                (storage, none, lost),
+                (storage, open, lost),
+                (storage, damaged, lost),
+            ] {
+                let reply = move |theirs: &mut UnixStream| {
+                    write_edit_reply(theirs, 2, call, state, Err(error)).unwrap();
+                };
+                assert_eq!(edit_from(password, reply), Err(problem));
+            }
+            // No answer, one to another request, and one that is cut off.
+            let closed = |theirs: &mut UnixStream| theirs.shutdown(Shutdown::Both).unwrap();
+            assert_eq!(edit_from(password, closed), Err(lost));
+            let to_another = move |theirs: &mut UnixStream| {
+                write_edit_reply(theirs, 3, call, open, Ok(&Edited::Done)).unwrap();
+            };
+            assert_eq!(edit_from(password, to_another), Err(lost));
+            let cut_off = move |theirs: &mut UnixStream| {
+                let mut frame = Vec::new();
+                write_edit_reply(&mut frame, 2, call, open, Ok(&Edited::Done)).unwrap();
+                theirs.write_all(&frame[..frame.len() - 1]).unwrap();
+                theirs.shutdown(Shutdown::Both).unwrap();
+            };
+            assert_eq!(edit_from(password, cut_off), Err(lost));
+        }
     }
 
     /// A part of a made-up list with the logins of these numbers.

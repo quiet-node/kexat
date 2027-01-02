@@ -1250,3 +1250,22 @@ The row "Wipe after a computation" (amendment of 2026-12-27) asks for a size abo
 **Evidence.** VERIFIED 2027-01-02 by reading the repository, not by a run: `crates/kexat/src/get.rs` and `main.rs` (core dumps off and the connection made before the first secret buffer, then the same question as for the list), and `crates/kexat-store/src/login.rs` (one function compares for the save and for the search).
 
 **Revisit conditions.** Another command asks for the master password; another value is compared.
+
+## Amendment (2027-01-02): the passwords and the search of `kexat change` and `kexat delete`
+
+**Status of this amendment: Proposed** until the CTO session accepts it under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. It is an engineering matter. Because the subject is cryptography, a cryptography decision is recorded for it before the merge. It holds for 0.0.1 and the builds that correct it.
+
+**Context.** The two commands (ADR 0059, "`kexat change` and `kexat delete`") ask for the master password, look for a login by its name, and one of them asks for a new password and seals it. The points above name the commands and comparisons that were there before.
+
+**Decision.**
+
+1. **The input.** Point 8 of the amendment "Argon2id for the master password" holds for both commands as it does for the list. The new password of `kexat change` is asked by the same call for hidden input, with the limits that a typed password of `kexat add` has: 1 to 1,000 bytes. It is asked before the master password.
+2. **The two entries.** `kexat` sends both entries of the new password, and `kexatd` compares them with the function on top of `subtle` that compares the two entries of the master password at setup. Only their lengths can show. This adds one use to the row on the comparison of decrypted text in the table of "Argon2id for the master password", point 4, which allows two entries of a password at setup only: the two entries of the new password of a login, in `kexatd`, for `kexat change`. So the exception for the two entries at `kexat add` stays as narrow as it is. `kexat` ends only for an empty entry, which it knows from the length.
+3. **The search.** The function of point 7 of the amendment on the input of a password may also compare the name and the username of each saved login with those of the login to change or to delete. The function and its rules stay the same.
+4. **The seal.** A changed login is sealed by the same function, key and layout as a new one, with a new random version id, which the additional data holds, and a new random nonce. No seal is changed in place, and no nonce is used again.
+
+**Security implications.** No package, feature, version, label or layout is new, no guard is loosened, and no security claim is added. As before, the comparison of the search does not hide the lengths.
+
+**Evidence.** VERIFIED 2027-01-02 by reading the repository, not by a run: `crates/kexat/src/edit.rs` (the order, and the questions shared with `kexat add`), `crates/kexatd/src/vault.rs` (one function compares two entries, for the setup and for the change) and `crates/kexat-store/src/login.rs` (one function compares for the save, the search and the change, and one function seals).
+
+**Revisit conditions.** Another command asks for a password; another value is compared; earlier versions are kept.

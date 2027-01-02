@@ -1,5 +1,5 @@
-//! `kexat add`, `kexat list` and `kexat get` with the real programs `kexat` and `kexatd`. Every vault and every
-//! password is made up.
+//! `kexat add`, `kexat list`, `kexat get`, `kexat change` and `kexat delete` with the real programs `kexat` and
+//! `kexatd`. Every vault and every password is made up.
 //!
 //! They run on macOS only, and after `cargo build --workspace`, for the reasons that `setup.rs` gives.
 //! Each output is compared as a whole with a fixed text, so no password can be in it but the one that
@@ -27,7 +27,7 @@ use kexat_types::LONGEST_MASTER_PASSWORD;
 
 const READY: &str = "Your vault is ready. Save made-up secrets only.";
 const SAVED: &str = "The login is saved.";
-const USAGE: &str = "The commands are kexat setup, kexat add [--name <name>] [--username <username>], which asks in the terminal for the password and for what is not given, and kexat add --name <name> [--username <username>] --password-stdin, which reads the password from standard input: a program that hands over a password has seen it. kexat list shows the names and the usernames of the saved logins. kexat get <name> [<username>] asks for the master password and shows one of them with its password in the terminal.";
+const USAGE: &str = "The commands are kexat setup, kexat add [--name <name>] [--username <username>], which asks in the terminal for the password and for what is not given, and kexat add --name <name> [--username <username>] --password-stdin, which reads the password from standard input: a program that hands over a password has seen it. kexat list shows the names and the usernames of the saved logins. kexat get <name> [<username>] asks for the master password and shows one of them with its password in the terminal. kexat change <name> [<username>] asks for a new password and the master password, and puts the new password in the place of the old one. kexat delete <name> [<username>] asks for the master password and deletes the login.";
 const NO_TERMINAL: &str = "Kexat asks for the master password in a terminal on macOS and has none here, so nothing was done: open a Terminal window and run the command there.";
 const SHOWN_INPUT: &str = "With --password-stdin, the terminal would show the password that you type, so nothing was saved: leave --password-stdin out, and Kexat asks for the password.";
 const NO_VAULT: &str = "There is no vault yet: run kexat setup first.";
@@ -48,6 +48,16 @@ const PASSWORDS_DIFFER: &str =
     "The two passwords are not the same, so nothing was saved: run the command again.";
 const STOPPED: &str = "The entry was stopped, so nothing was saved: run the command again.";
 const SAVE_UNKNOWN: &str = "It is not known whether the login was saved: run the same command again with the same password, not a new one, which is safe, because Kexat never saves the same name and username twice, and if this comes back, free some space on the disk and restart your Mac.";
+const LONG_NEW: &str = "A password typed in the terminal has at most 1,000 bytes, so nothing was changed: to save a longer one, run kexat delete for this login and then kexat add with --password-stdin.";
+const NO_TARGET: &str = "No saved login has this name, or none has it with this username, so nothing was changed: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for.";
+const NOT_IN_FULL: &str = "The name, or the name with this username, does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for.";
+const CHANGE_UNKNOWN: &str = "It is not known whether the password was changed: run kexat get with the same name and username to see which password is saved, run this command again if it is the old one, and if this comes back, free some space on the disk and restart your Mac.";
+const DELETE_UNKNOWN: &str = "It is not known whether the login was deleted: run kexat list to see whether it is still there, run this command again if it is, and if this comes back, free some space on the disk and restart your Mac.";
+
+/// What the terminal shows before the first question of `kexat change` and of `kexat delete`, with that question.
+const CHANGE: &str =
+    "Change it on the website first. Kexat cannot undo this.\r\nNew password (not shown): ";
+const DELETE: &str = "Kexat cannot undo this.\r\nMaster password (not shown): ";
 
 /// A made-up password.
 const PASSWORD: &str = "made-up-password-7f3a";
@@ -198,6 +208,9 @@ impl Home {
         for (question, typed) in answers {
             asked.answer(question, &format!("{typed}\n"));
         }
+        // Only `kexat change` sends the person to the website first.
+        let is_change = answers.iter().any(|(question, _)| *question == CHANGE);
+        assert_eq!(asked.seen.contains("website"), is_change, "{}", asked.seen);
         let (_, code) = code_of(&asked.end());
         let text = |name| fs::read_to_string(self.path.join(name)).unwrap();
         (code, text("output"), text("error"))
@@ -420,6 +433,169 @@ fn a_login_that_does_not_arrive_is_named() {
     assert_eq!(sent.recv_timeout(LIMIT), Ok(None));
 }
 
+/// The answers of a person who changes a password to this one.
+fn to_change(new: &str) -> [(&'static str, &str); 3] {
+    [(CHANGE, new), (AGAIN, new), (MASTER, MASTER_PASSWORD)]
+}
+
+/// The answer of a person who deletes a login.
+const TO_DELETE: [(&str, &str); 1] = [(DELETE, MASTER_PASSWORD)];
+
+#[test]
+fn a_login_is_changed_and_then_deleted() {
+    let home = Home::new("edit");
+    for command in ["change", "delete"] {
+        assert_eq!(home.run(&[command, "site"], "", &[]), problem(1, NO_VAULT));
+    }
+    home.setup();
+    let bank = "bank\u{202e}";
+    for (name, username) in [("site", "me"), ("site", ""), (bank, "anna")] {
+        assert_eq!(home.add(name, username, "made-up old"), done(SAVED));
+    }
+    let shows = |words: &[&str], username: &str, password: &str| {
+        let login = done(&format!("Username: {username}\nPassword: {password}"));
+        assert_eq!(home.get(words, Some(MASTER_PASSWORD)), login, "{words:?}");
+    };
+    let change =
+        |words: &[&str], new: &str| home.run(&[&["change"], words].concat(), "", &to_change(new));
+    // The second time it is the same password again.
+    for _ in 0..2 {
+        assert_eq!(change(&["site", "me"], PASSWORD), done("Changed: site, me"));
+    }
+    shows(&["site", "me"], "me", PASSWORD);
+    shows(&["site", ""], "", "made-up old");
+    assert_eq!(change(&["site", ""], PASSWORD), done("Changed: site"));
+    shows(&["site", ""], "", PASSWORD);
+
+    // Nothing is changed when the words do not name one login in full.
+    let delete = |words: &[&str]| home.run(&[&["delete"], words].concat(), "", &TO_DELETE);
+    let one_of = |lines: &str| (Some(1), lines.to_owned(), format!("{NOT_IN_FULL}\n"));
+    for (words, refused) in [
+        (&["site"][..], one_of("\"\"\nme\n")),
+        (&[bank], one_of("anna\n")),
+        (&["site", "Me"], one_of("\"\"\nme\n")),
+        (&["Site", "me"], problem(1, NO_TARGET)),
+        (&["bank", "anna"], problem(1, NO_TARGET)),
+    ] {
+        assert_eq!(change(words, "made-up new"), refused, "{words:?}");
+        assert_eq!(delete(words), refused, "{words:?}");
+    }
+    let wrong = "made-up Master password 7f3a";
+    let answers = [
+        (CHANGE, "made-up new"),
+        (AGAIN, "made-up new"),
+        (MASTER, wrong),
+    ];
+    let refused = home.run(&["change", "site", "me"], "", &answers);
+    assert_eq!(refused, problem(1, KEY_NOT_OPENED));
+    // `kexatd` finds that these two differ, so the master password is asked before.
+    for other in ["made-up other", "made-up new "] {
+        let answers = [
+            (CHANGE, "made-up new"),
+            (AGAIN, other),
+            (MASTER, MASTER_PASSWORD),
+        ];
+        let refused = home.run(&["change", "site", "me"], "", &answers);
+        assert_eq!(refused, problem(1, PASSWORDS_DIFFER));
+    }
+    let refused = home.run(&["delete", "site", "me"], "", &[(DELETE, wrong)]);
+    assert_eq!(refused, problem(1, KEY_NOT_OPENED));
+    shows(&["site", "me"], "me", PASSWORD);
+    shows(&["site", ""], "", PASSWORD);
+    shows(&[bank], "anna", "made-up old");
+
+    assert_eq!(
+        delete(&[bank, "anna"]),
+        done("Deleted: bank\\u{202e}, anna")
+    );
+    assert_eq!(delete(&["site", ""]), done("Deleted: site"));
+    assert_eq!(delete(&["site", ""]), one_of("me\n"));
+    assert_eq!(delete(&[bank, "anna"]), problem(1, NO_TARGET));
+    // A name alone does not name the one that is left, because it has a username.
+    assert_eq!(delete(&["site"]), one_of("me\n"));
+    shows(&["site"], "me", PASSWORD);
+
+    // Two quotes as a saved username have a line of their own, and only the login that has them is deleted.
+    for username in ["", "\"\""] {
+        assert_eq!(home.add("quotes", username, "made-up old"), done(SAVED));
+    }
+    assert_eq!(delete(&["quotes"]), one_of("\"\"\n\\u{22}\"\n"));
+    assert_eq!(delete(&["quotes", "\"\""]), done("Deleted: quotes, \"\""));
+    shows(&["quotes"], "", "made-up old");
+    assert!(!holds_password(&home.folder()));
+}
+
+/// Nothing is sent without two entries that a password can be, and nothing is asked for a name that no login
+/// can have.
+#[test]
+fn a_change_is_sent_only_after_two_entries() {
+    let home = Home::new("edit-entries");
+    let sent = made_up_kexatd(&home, VaultState::Locked);
+    let words = ["change", "site", "me"];
+    let long = format!("{PASSWORD:x<1001}");
+    for (answers, sentence) in [
+        (&[(CHANGE, "")][..], EMPTY_PASSWORD),
+        (&[(CHANGE, long.as_str())], LONG_NEW),
+        (&[(CHANGE, PASSWORD), (AGAIN, "")], PASSWORDS_DIFFER),
+        (&[(CHANGE, PASSWORD), (AGAIN, long.as_str())], LONG_NEW),
+    ] {
+        assert_eq!(home.run(&words, "", answers), problem(1, sentence));
+        assert_eq!(sent.recv_timeout(LIMIT), Ok(None));
+    }
+    for command in ["change", "delete"] {
+        for words in [
+            &[command, ""][..],
+            &[command, "a\tb"],
+            &[command, "site", "a\u{1b}"],
+        ] {
+            assert_eq!(home.run(words, "", &[]), problem(1, NO_TARGET));
+        }
+    }
+    assert!(sent.recv_timeout(Duration::from_secs(1)).is_err());
+}
+
+/// A wrong username is seen in time only when the terminal shows what arrived before it asks for anything.
+#[test]
+fn a_change_and_a_delete_show_the_login_before_the_first_question() {
+    let home = Home::new("edit-lines");
+    let sent = made_up_kexatd(&home, VaultState::Locked);
+    for (words, login) in [
+        (&["site", "me"][..], "Name: site\r\nUsername: me\r\n"),
+        (&["site"], "Name: site\r\nNo username\r\n"),
+        (&["site", ""], "Name: site\r\nNo username\r\n"),
+    ] {
+        for (command, question) in [("change", CHANGE), ("delete", DELETE)] {
+            let mut asked = Asked::start(&home, RUN, &[&[command], words].concat());
+            // No password is typed, so the command ends here.
+            asked.answer(&format!("{login}{question}"), "\n");
+            assert_eq!(code_of(&asked.end()).1, Some(1));
+            assert_eq!(sent.recv_timeout(LIMIT), Ok(None));
+        }
+    }
+}
+
+#[test]
+fn a_lost_answer_to_a_change_or_a_delete_is_named_and_nothing_is_sent_again() {
+    let home = Home::new("edit-lost");
+    let sent = made_up_kexatd(&home, VaultState::Locked);
+    for login in [&["site"][..], &["site", ""], &["site", "me"]] {
+        let change = [&["change"], login].concat();
+        let lost = home.run(&change, "", &to_change(PASSWORD));
+        assert_eq!(lost, problem(4, CHANGE_UNKNOWN));
+        let asked = [login, &[PASSWORD, PASSWORD, MASTER_PASSWORD]].concat();
+        let asked = asked.iter().map(|text| text.as_bytes().to_vec()).collect();
+        assert_eq!(sent.recv_timeout(LIMIT), Ok(Some(asked)));
+
+        let delete = [&["delete"], login].concat();
+        let lost = home.run(&delete, "", &TO_DELETE);
+        assert_eq!(lost, problem(4, DELETE_UNKNOWN));
+        let asked = [&["delete"], login, &[MASTER_PASSWORD]].concat();
+        let asked = asked.iter().map(|text| text.as_bytes().to_vec()).collect();
+        assert_eq!(sent.recv_timeout(LIMIT), Ok(Some(asked)));
+    }
+    assert!(sent.recv_timeout(Duration::from_secs(1)).is_err());
+}
+
 #[test]
 fn a_wrong_master_password_opens_nothing_and_saves_nothing() {
     let home = Home::with_vault("wrong");
@@ -485,7 +661,15 @@ fn without_a_terminal_the_command_ends_at_once() {
     }
     let home = Home::new("no-terminal");
     let asks = ["add", "--name", "site", "--username", "me"];
-    for words in [&["add"][..], &asks, &ADD, &["setup"], &["list"]] {
+    for words in [
+        &["add"][..],
+        &asks,
+        &ADD,
+        &["setup"],
+        &["list"],
+        &["change", "site"],
+        &["delete", "site"],
+    ] {
         let mut child = start(&mut home.kexat(words));
         // The input stays open, so a program that reads it would wait.
         let input = child.stdin.take();
@@ -496,8 +680,9 @@ fn without_a_terminal_the_command_ends_at_once() {
 }
 
 /// What a made-up `kexatd` gets after the hello: the name, the username and the password of a login, if it is
-/// one, the name and a given username of a login to show, and the master password. It is `None` if the
-/// connection ends without one more byte.
+/// one, the name and a given username of a login to show, to change or to delete, the two entries of the new
+/// password of one to change, and the master password. It is `None` if the connection ends without one more
+/// byte. A request to delete starts with the word `delete` here, so it is no request to show a login.
 type Sent = Option<Vec<Vec<u8>>>;
 
 /// A made-up `kexatd` with a vault in this state, which ends with the test program. It sends what it gets on
@@ -526,8 +711,10 @@ fn read_sent(stream: &mut UnixStream) -> Sent {
     }
     let mut frame = first.as_slice().chain(stream);
     let mut password = [0; LONGEST_PASSWORD];
+    let mut again = [0; LONGEST_PASSWORD];
     let mut master = [0; LONGEST_MASTER_PASSWORD];
-    let (mut fields, length) = match read_request(&mut frame, 2, &mut password, &mut master) {
+    let request = read_request(&mut frame, 2, &mut password, &mut again, &mut master);
+    let (mut fields, length) = match request {
         Ok(Request::CreateSecret {
             login,
             master_password_length,
@@ -543,13 +730,33 @@ fn read_sent(stream: &mut UnixStream) -> Sent {
             ..
         }) => (vec![], master_password_length),
         Ok(Request::Reveal {
-            name,
-            username,
+            target,
             master_password_length,
         }) => (
-            [name].into_iter().chain(username).collect(),
+            [target.name].into_iter().chain(target.username).collect(),
             master_password_length,
         ),
+        Ok(Request::DeleteItem {
+            target,
+            master_password_length,
+        }) => {
+            let fields = [b"delete".to_vec(), target.name].into_iter();
+            (
+                fields.chain(target.username).collect(),
+                master_password_length,
+            )
+        }
+        Ok(Request::SetValue {
+            target,
+            password_length,
+            again_length,
+            master_password_length,
+        }) => {
+            let fields = [target.name].into_iter().chain(target.username);
+            let new = [&password[..password_length], &again[..again_length]];
+            let fields = fields.chain(new.map(<[u8]>::to_vec)).collect();
+            (fields, master_password_length)
+        }
         _ => panic!("another request"),
     };
     fields.push(master[..length].to_vec());
@@ -587,6 +794,7 @@ fn a_command_that_cannot_go_on_sends_nothing() {
     let degraded = |reason, detail| VaultState::Degraded(Fault::new(reason, detail).unwrap());
     let broken = |entry: &str| (VaultState::Locked, Some(entry.to_owned()), BROKEN_ENTRY);
     let passwords = [(ENTRY, PASSWORD), (AGAIN, PASSWORD)];
+    let new = [(CHANGE, PASSWORD), (AGAIN, PASSWORD)];
     for (state, entry, sentence) in [
         (VaultState::Uninitialized, None, NO_VAULT),
         (degraded(4, 0), None, DAMAGED),
@@ -609,6 +817,8 @@ fn a_command_that_cannot_go_on_sends_nothing() {
                 &passwords[..],
             ),
             (&["list"][..], &passwords[..0]),
+            (&["change", "site"][..], &new[..]),
+            (&["delete", "site", "me"][..], &passwords[..0]),
         ] {
             let answers = match &entry {
                 Some(entry) => [before, &[(MASTER, entry.as_str())]].concat(),
@@ -630,6 +840,8 @@ fn wrong_usage_reads_nothing() {
         &["add", "--username", "me", "--password-stdin"],
         &["get"],
         &["get", "site", "me", "me"],
+        &["change"],
+        &["delete", "site", "me", "--force"],
     ] {
         let mut child = start(&mut home.kexat(words));
         let input = child.stdin.take();

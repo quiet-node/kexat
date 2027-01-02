@@ -491,11 +491,12 @@ fn a_setup_is_sent_as_typed_and_a_lost_answer_is_named() {
     let (sender, sent) = mpsc::channel();
     made_up_kexatd(&home, states.into_iter(), move |mut stream| {
         let (mut again, mut first) = ([0; LONGEST_PASSWORD], [0; LONGEST_MASTER_PASSWORD]);
+        let mut unused = [0; LONGEST_PASSWORD];
         // `kexat` only asks for the state on every second connection.
         if let Ok(Request::Setup {
             master_password_length,
             again_length,
-        }) = read_request(&mut stream, 2, &mut again, &mut first)
+        }) = read_request(&mut stream, 2, &mut again, &mut unused, &mut first)
         {
             let typed = [&first[..master_password_length], &again[..again_length]];
             let _ = sender.send(typed.map(<[u8]>::to_vec));

@@ -2308,3 +2308,84 @@ Accepted by the maintainers (PRD PD-187). It takes effect when the pull request 
 **Evidence.** The owner's decisions: VERIFIED 2027-01-02 on ticket #667.
 
 **Revisit conditions.** A choice with the arrow keys, which the maintainers want for 0.0.2; a way to hand a password over without showing it; the commands of 0.1, for which item 26 stays as it is.
+
+## Amendment (2027-01-02): `kexat change` and `kexat delete`
+
+**Status of this amendment.** Points 1 and 2 are **accepted** by the maintainers' decision of 2027-01-02, recorded on ticket #678 and in PRD PD-189. So is, in points 3 and 4, that both commands show which login they mean before the master password is asked, that they warn there, what the two warnings say, and that typing the master password is the consent. Three details of points 1 and 2 are not named there: that the usernames are shown also when only one login has the name, the two quotes for an empty username, and the limit of 100 logins. These details, the place of the two lines and the warning before the very first question, the exact wording of every line on the screen, the way a username of two quotes is written here and in `kexat get`, the rest of points 3 and 4, and points 5 and 6 are engineering matters and **Proposed** until the CTO session accepts them under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. This section holds for 0.0.1 and the builds that correct it, and takes effect with the merge of the two commands.
+
+**Context.** The amendment of 2026-12-31, item 1, gives 0.0.1 commands that change and delete a record and bring back an earlier version or a deleted record. The maintainers have moved the second half to 0.0.2. So in 0.0.1 a change or a delete is final, and the commands have to say so. The requests and their answers are in ADR 0060, "`set_value` and `delete_item` in 0.0.1".
+
+**Options considered.** For the check that the person means it:
+
+- A question to answer with yes or no. Not chosen: the master password is asked anyway, and a second yes would be typed without reading.
+- An option that skips the check. Not chosen: it would serve scripts only, and the master password comes from a person at a terminal.
+- A sentence before the first question, with the master password as the yes. Chosen.
+
+**Decision.**
+
+1. **The commands.** `kexat change <name> [<username>]` replaces the password of one saved login. `kexat delete <name> [<username>]` deletes one. Neither changes a name or a username: a wrong one is corrected by deleting the login and adding it again. The old password and the deleted login are not kept. This replaces, for 0.0.1, the part of item 1 of the amendment of 2026-12-31 on earlier versions and deleted records, and what other items of that amendment say about them for 0.0.1.
+
+2. **One login, named in full.** The command acts only on a login whose name and username are both given exactly. A name alone is enough only when one login has it and that login has no username. Otherwise nothing is changed, and the command shows the usernames that are saved under the name and says how to run it again. An empty username, typed as `""`, means the login without one, as for `kexat get`. So a name alone never destroys a login that has a username.
+
+3. **The order.** Each command takes one or two words, each as it is, so there are no options. Any other number of words is a wrong use and ends the command before every other check. Then `kexat` opens the terminal for the questions and looks at the words: one that no login can have ends the command here. Then it turns core dumps off and connects to a `kexatd` with a vault, and only then writes the lines of point 4 to the terminal. `kexat change` asks for the new password twice, and an empty entry ends the command. The master password comes last, as in point 9 of the ADR 0060 amendment on the master password. There is no form that reads the new password from standard input. Until the master password is typed, nothing has been sent, and Ctrl-C ends the command with nothing changed. `kexat` does not compare the two entries of the new password: `kexatd` does, as it does for the two entries at setup, so the command says only after the master password that they differ. Nothing is changed then.
+
+4. **The screen.** The lines before the first question and the questions go to the terminal, and the line at the end goes to standard output.
+
+   ```
+   $ kexat change github.com anna@example.com
+   Name: github.com
+   Username: anna@example.com
+   Change it on the website first. Kexat cannot undo this.
+   New password (not shown):
+   The same password again:
+   Master password (not shown):
+   Changed: github.com, anna@example.com
+
+   $ kexat delete github.com anna@example.com
+   Name: github.com
+   Username: anna@example.com
+   Kexat cannot undo this.
+   Master password (not shown):
+   Deleted: github.com, anna@example.com
+   ```
+
+   For a login without a username the last line has the name only. Names and usernames are written as in the list, and several usernames are written as `kexat get` writes them. No output holds the new password, its length or the master password.
+
+   In a list of several usernames, `""` is the line of the login without one. A saved username that consists of these two quotes is written there as `\u{22}"`, with the number of its first quote, so that no two logins of the list have the same line. `kexat get` writes its list in the same way, and for it this replaces the sentence in point 2 of "what `kexat get` shows" that such a username looks the same. `kexat add` accepts this username as before.
+
+   The first two lines show what reached `kexat`, which is not always what was typed: a shell makes an empty username of `""`, and of `"$x"` when `x` is not set. For an empty username, and for a name alone, the second line is `No username`, because both commands then act on no other login than one without a username. A saved username always has `Username:` in front of it, so none reads like that line. Nothing is looked up in the vault for the two lines: they stand there also when the command ends later because no login fits.
+
+5. **Sentences and exit codes.** The exit code is 0 when the login was changed or deleted, 1 when nothing was changed, 2 for a wrong use of the command, a missing terminal included, and 4 when it is not known. The sentences go to standard error.
+
+   | Case | Exit code | Sentence |
+   |---|---|---|
+   | Code 4, or a word that no login can have | 1 | "No saved login has this name, or none has it with this username, so nothing was changed: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \u{...} stands in a name or username, type the sign that it stands for." |
+   | Code 6 with usernames, which are on standard output | 1 | "The name, or the name with this username, does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and "" for the login without a username. Where \u{...} stands in a name or username, type the sign that it stands for." |
+   | Code 6 without usernames | 1 | "More than 100 logins have this name, so nothing was changed: run kexat list to find the username, and run the same command again with the name and that username. Where \u{...} stands in a name or username, type the sign that it stands for." |
+   | Code 31, or an empty second entry | 1 | "The two passwords are not the same, so nothing was saved: run the command again." This is the sentence of `kexat add`. |
+   | The new password is longer than the terminal hands over for sure | 1 | "A password typed in the terminal has at most 1,000 bytes, so nothing was changed: to save a longer one, run kexat delete for this login and then kexat add with --password-stdin." |
+   | `kexat change`: code 17, or a lost or invalid answer | 4 | "It is not known whether the password was changed: run kexat get with the same name and username to see which password is saved, run this command again if it is the old one, and if this comes back, free some space on the disk and restart your Mac." |
+   | `kexat delete`: the same | 4 | "It is not known whether the login was deleted: run kexat list to see whether it is still there, run this command again if it is, and if this comes back, free some space on the disk and restart your Mac." |
+   | What was typed could not be read; for every command | 1 | "What was typed or handed over could not be read, so nothing was changed: run the command again." |
+   | The system gives no locked memory or does not turn core dumps off; for every command | 1 | "macOS did not give Kexat what it needs before it reads a password, so nothing was changed: close other programs, restart your Mac and run the command again." |
+
+   Every other case keeps the sentence and the exit code that it has for `kexat add` or the list. The last two sentences had "nothing was saved" in them before, which says too little for a command that deletes; they now say "nothing was changed" for every command.
+
+6. **A lost answer.** `kexat` sends the request once and never again by itself. Running `kexat change` again with the same new password does no harm, whichever way the first run ended. A second `kexat delete` after one that was done finds no such login: it says so, or shows the usernames that the name still has.
+
+**Limits.** They are part of the decision and no text may hide them:
+
+- There is no undo. A typing mistake that is made twice in the new password is found only when the website refuses it, and the old password is then gone from the vault.
+- Older copies of the vault, such as a backup, still hold the old password or the deleted login, and each opens with the master password that it had.
+- When somebody puts an older copy in the place of the vault, Kexat does not notice it. One older page of the database of the same vault can do the same to a single login: its old password, or the deleted login, is back. That takes the right to write the file, and no key.
+- The old sealed bytes can stay on the disk: in free parts of the database, in its log until a later save empties it, and in snapshots and freed blocks of the disk. The master password still opens them. So no sentence says that anything is erased.
+- A full disk can stop a delete too, because the database writes before it frees room.
+- Which login is meant is shown, not checked. Whoever overlooks the two lines at the start and types the master password can lose the password of another login under the same name, for example when a shell has emptied the username.
+
+**Security implications.** Every program of the owner's account that knows the master password can change or delete a login, and without it can delete or replace the whole vault ("a master password in 0.0.1", point 4). Nothing here changes that. No guard is loosened, and no security claim is added.
+
+**Consequences.** One mistake can cost a saved password in 0.0.1. This is accepted because 0.0.1 is for made-up secrets only. A script cannot run either command.
+
+**Evidence.** The owner's decision: VERIFIED 2027-01-02 on ticket #678. The limits on the disk: VERIFIED 2027-01-02 by reading `crates/kexat-store/src/database.rs`, which empties the log after a save and counts the save also when that fails; that freed pages, blocks and snapshots keep old bytes is UNVERIFIED and assumed. That an older page goes unnoticed: VERIFIED 2027-01-02 by reading the source of SQLCipher that `third_party/sqlcipher/` records, whose check of a page covers its encrypted bytes, its initialisation vector and its number, and nothing about its age; THREAT_MODEL.md names the same gap.
+
+**Revisit conditions.** 0.0.2 brings earlier versions, a way back and a list of deleted logins; real secrets are allowed; a command changes a name or a username.

@@ -20,16 +20,16 @@ use crate::{client, ready_vault};
 /// How a line names the login without a username. The same is typed to ask for it.
 const NO_USERNAME: &str = "\"\"";
 
-/// The words after `kexat get`, as they were typed.
+/// The words after `kexat get`, `kexat change` or `kexat delete`, as they were typed.
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) struct Words {
     name: OsString,
-    /// Empty for the login without a username, `None` for any username.
+    /// Empty for the login without a username, `None` if it was not typed.
     username: Option<OsString>,
 }
 
 impl Words {
-    /// Reads the words after `kexat get`: the name, and behind it the username or nothing. There are no
+    /// Reads the words after the command: the name, and behind it the username or nothing. There are no
     /// options, because a name can look like one.
     ///
     /// # Errors
@@ -47,7 +47,7 @@ impl Words {
     /// # Errors
     ///
     /// [`Problem::NoLogin`] if no login can have one of them.
-    fn texts(&self) -> Result<(&str, Option<&str>), Problem> {
+    pub(crate) fn texts(&self) -> Result<(&str, Option<&str>), Problem> {
         let name = text(&self.name).filter(|name| !name.is_empty());
         let username = self
             .username
@@ -113,22 +113,36 @@ fn show(found: Revealed, password: &SecretBuf, output: &mut impl Write) -> Resul
             write_login(&username, password, output).map_err(|_| Problem::NotShown)
         }
         Revealed::Several(usernames) if usernames.is_empty() => Err(Problem::TooManyLogins),
-        Revealed::Several(mut usernames) => {
-            usernames.sort_by_cached_key(|username| sort_key(username));
-            let lines: String = usernames.iter().map(|username| line(username)).collect();
-            let written = output.write_all(lines.as_bytes());
-            written.map_err(|_| Problem::NotShown)?;
+        Revealed::Several(usernames) => {
+            write_usernames(usernames, output)?;
             Err(Problem::SeveralLogins)
         }
     }
 }
 
-/// The line for one of several usernames.
+/// Writes a line for each of these usernames, in the order of the list.
+///
+/// # Errors
+///
+/// [`Problem::NotShown`] if `output` does not take everything.
+pub(crate) fn write_usernames(
+    mut usernames: Vec<String>,
+    output: &mut impl Write,
+) -> Result<(), Problem> {
+    usernames.sort_by_cached_key(|username| sort_key(username));
+    let lines: String = usernames.iter().map(|username| line(username)).collect();
+    let written = output.write_all(lines.as_bytes());
+    written.map_err(|_| Problem::NotShown)
+}
+
+/// The line for one of several usernames. A saved username that is itself [`NO_USERNAME`] has its first quote
+/// written as its number, because a person who takes one login for the other deletes the wrong one (ADR 0059,
+/// amendment "`kexat change` and `kexat delete`", point 4).
 fn line(username: &str) -> String {
-    if username.is_empty() {
-        format!("{NO_USERNAME}\n")
-    } else {
-        format!("{}\n", visible(username))
+    match username {
+        "" => format!("{NO_USERNAME}\n"),
+        NO_USERNAME => format!("{}\"\n", '"'.escape_unicode()),
+        _ => format!("{}\n", visible(username)),
     }
 }
 
@@ -255,6 +269,12 @@ mod tests {
     fn several_logins_show_their_usernames_in_the_order_of_the_list() {
         let output = several(&["zoe", "Anna", "", "anna", "a\nb"]);
         assert_eq!(output, "\"\"\na\\u{a}b\nAnna\nanna\nzoe\n");
+    }
+
+    #[test]
+    fn a_saved_username_of_two_quotes_does_not_read_as_no_username() {
+        let lines = ["", "\"\"", "\\u{22}\""].map(line);
+        assert_eq!(lines, ["\"\"\n", "\\u{22}\"\n", "\\u{5c}u{22}\"\n"]);
     }
 
     #[test]

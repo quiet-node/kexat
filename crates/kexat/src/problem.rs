@@ -2,7 +2,8 @@
 
 use kexat_ipc::message::Fault;
 
-/// Why there is no new vault, no saved login, no list or no login on the screen, or why it is not known. It
+/// Why there is no new vault, no saved, changed or deleted login, no list or no login on the screen, or why it
+/// is not known. It
 /// holds nothing from outside this program, so no foreign text or system error can reach the terminal
 /// (AGENTS.md section 7.4).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -103,6 +104,19 @@ pub(crate) enum Problem {
     NotArrived,
     /// The list or the login is there, and the output of this program did not take all of it.
     NotShown,
+    /// The new password from the terminal is longer than a terminal hands over for sure.
+    LongNew,
+    /// No login to change or delete has the name and the username, or none can have them.
+    NoTarget,
+    /// The words do not name one login to change or delete in full. The usernames that the name has are on the
+    /// screen.
+    NotInFull,
+    /// The same, and more logins have the name than an answer has room for.
+    TooManyTargets,
+    /// The new password was sent to `kexatd`, and the answer was lost or is `storage_error`.
+    ChangeUnknown,
+    /// The same for a login to delete.
+    DeleteUnknown,
 }
 
 impl Problem {
@@ -119,13 +133,14 @@ impl Problem {
     }
 
     /// The exit code: 2 for a wrong use of the command, 3 for a login that was there before, 4 when it is
-    /// not known whether the login was saved, and 1 for everything else. After 1, 2 and 3, the command
-    /// has saved nothing.
+    /// not known whether the login was saved, changed or deleted, and 1 for everything else. After 1, 2 and
+    /// 3, the command has saved, changed and deleted no login. A setup that ends with 1 can have made a vault,
+    /// as with [`Self::AnswerLost`].
     pub(crate) const fn exit_code(self) -> u8 {
         match self {
             Self::Usage | Self::NoTerminal | Self::ShownInput | Self::HiddenOutput => 2,
             Self::LoginExists => 3,
-            Self::SaveUnknown => 4,
+            Self::SaveUnknown | Self::ChangeUnknown | Self::DeleteUnknown => 4,
             _ => 1,
         }
     }
@@ -135,7 +150,7 @@ impl Problem {
     pub(crate) const fn sentence(self) -> &'static str {
         match self {
             Self::Usage => {
-                "The commands are kexat setup, kexat add [--name <name>] [--username <username>], which asks in the terminal for the password and for what is not given, and kexat add --name <name> [--username <username>] --password-stdin, which reads the password from standard input: a program that hands over a password has seen it. kexat list shows the names and the usernames of the saved logins. kexat get <name> [<username>] asks for the master password and shows one of them with its password in the terminal."
+                "The commands are kexat setup, kexat add [--name <name>] [--username <username>], which asks in the terminal for the password and for what is not given, and kexat add --name <name> [--username <username>] --password-stdin, which reads the password from standard input: a program that hands over a password has seen it. kexat list shows the names and the usernames of the saved logins. kexat get <name> [<username>] asks for the master password and shows one of them with its password in the terminal. kexat change <name> [<username>] asks for a new password and the master password, and puts the new password in the place of the old one. kexat delete <name> [<username>] asks for the master password and deletes the login."
             }
             Self::NoTerminal => {
                 "Kexat asks for the master password in a terminal on macOS and has none here, so nothing was done: open a Terminal window and run the command there."
@@ -231,10 +246,10 @@ impl Problem {
             }
             Self::Stopped => "The entry was stopped, so nothing was saved: run the command again.",
             Self::NoInput => {
-                "What was typed or handed over could not be read, so nothing was saved: run the command again."
+                "What was typed or handed over could not be read, so nothing was changed: run the command again."
             }
             Self::SystemRefused => {
-                "macOS did not give Kexat what it needs before it reads a password, so nothing was saved: close other programs, restart your Mac and run the command again."
+                "macOS did not give Kexat what it needs before it reads a password, so nothing was changed: close other programs, restart your Mac and run the command again."
             }
             Self::NoVault => "There is no vault yet: run kexat setup first.",
             Self::LoginExists => {
@@ -260,6 +275,24 @@ impl Problem {
             }
             Self::NotShown => {
                 "What you asked for could not be written in full, so do not rely on what is there: run the command again."
+            }
+            Self::LongNew => {
+                "A password typed in the terminal has at most 1,000 bytes, so nothing was changed: to save a longer one, run kexat delete for this login and then kexat add with --password-stdin."
+            }
+            Self::NoTarget => {
+                "No saved login has this name, or none has it with this username, so nothing was changed: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for."
+            }
+            Self::NotInFull => {
+                "The name, or the name with this username, does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for."
+            }
+            Self::TooManyTargets => {
+                "More than 100 logins have this name, so nothing was changed: run kexat list to find the username, and run the same command again with the name and that username. Where \\u{...} stands in a name or username, type the sign that it stands for."
+            }
+            Self::ChangeUnknown => {
+                "It is not known whether the password was changed: run kexat get with the same name and username to see which password is saved, run this command again if it is the old one, and if this comes back, free some space on the disk and restart your Mac."
+            }
+            Self::DeleteUnknown => {
+                "It is not known whether the login was deleted: run kexat list to see whether it is still there, run this command again if it is, and if this comes back, free some space on the disk and restart your Mac."
             }
         }
     }
@@ -301,6 +334,12 @@ mod tests {
             (Problem::HiddenOutput, 2),
             (Problem::LoginExists, 3),
             (Problem::SaveUnknown, 4),
+            (Problem::ChangeUnknown, 4),
+            (Problem::DeleteUnknown, 4),
+            (Problem::LongNew, 1),
+            (Problem::NoTarget, 1),
+            (Problem::NotInFull, 1),
+            (Problem::TooManyTargets, 1),
             (Problem::NoVault, 1),
             (Problem::VaultExists, 1),
             (Problem::EntryRefused, 1),
@@ -390,6 +429,47 @@ mod tests {
             (
                 Problem::NotShown,
                 "What you asked for could not be written in full, so do not rely on what is there: run the command again.",
+            ),
+        ] {
+            assert_eq!(problem.sentence(), sentence, "{problem:?}");
+        }
+    }
+
+    /// ADR 0059, amendment "`kexat change` and `kexat delete`", point 5, fixes these sentences.
+    #[test]
+    fn the_sentences_about_a_changed_or_deleted_login_are_those_of_the_record() {
+        for (problem, sentence) in [
+            (
+                Problem::LongNew,
+                "A password typed in the terminal has at most 1,000 bytes, so nothing was changed: to save a longer one, run kexat delete for this login and then kexat add with --password-stdin.",
+            ),
+            (
+                Problem::NoTarget,
+                "No saved login has this name, or none has it with this username, so nothing was changed: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for.",
+            ),
+            (
+                Problem::NotInFull,
+                "The name, or the name with this username, does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for.",
+            ),
+            (
+                Problem::TooManyTargets,
+                "More than 100 logins have this name, so nothing was changed: run kexat list to find the username, and run the same command again with the name and that username. Where \\u{...} stands in a name or username, type the sign that it stands for.",
+            ),
+            (
+                Problem::ChangeUnknown,
+                "It is not known whether the password was changed: run kexat get with the same name and username to see which password is saved, run this command again if it is the old one, and if this comes back, free some space on the disk and restart your Mac.",
+            ),
+            (
+                Problem::DeleteUnknown,
+                "It is not known whether the login was deleted: run kexat list to see whether it is still there, run this command again if it is, and if this comes back, free some space on the disk and restart your Mac.",
+            ),
+            (
+                Problem::NoInput,
+                "What was typed or handed over could not be read, so nothing was changed: run the command again.",
+            ),
+            (
+                Problem::SystemRefused,
+                "macOS did not give Kexat what it needs before it reads a password, so nothing was changed: close other programs, restart your Mac and run the command again.",
             ),
         ] {
             assert_eq!(problem.sentence(), sentence, "{problem:?}");

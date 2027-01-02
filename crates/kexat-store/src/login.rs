@@ -1,6 +1,6 @@
-//! Saves a login as one row of the table `login`, lists the saved logins and finds one by its name. A row
-//! holds two ids and the sealed bytes, in which the name, the username and the password stand together
-//! (ADR 0013, ADR 0051).
+//! Saves a login as one row of the table `login`, lists the saved logins, finds one by its name, and changes
+//! the password of one or deletes one. A row holds two ids and the sealed bytes, in which the name, the
+//! username and the password stand together (ADR 0013, ADR 0051).
 
 use std::{mem, ops::ControlFlow};
 
@@ -43,6 +43,18 @@ pub enum FoundLogin {
     },
     /// Several logins fit. These are their usernames, or none when there are more than asked for.
     Several(Vec<String>),
+}
+
+/// What came of a request to change or delete a login.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Edited {
+    /// The one login was changed or deleted.
+    Done,
+    /// No saved login has the name, or the request has bytes that no login can have. Nothing was changed.
+    NoLogin,
+    /// The name has saved logins, and the request does not name one of them in full. Nothing was changed.
+    /// These are their usernames, or none when there are more than asked for.
+    NotInFull(Vec<String>),
 }
 
 impl OpenVault {
@@ -151,8 +163,10 @@ impl OpenVault {
     /// `most` or none at all, in the order of their ids.
     ///
     /// It opens one login after the other. With a username it ends at the login that fits, because no
-    /// second one can. Only then a damaged login behind it is not met (ADR 0060, amendment "`reveal` in
-    /// 0.0.1", points 3 and 5). It holds one password at most, and wipes it when a second login fits.
+    /// second one can. Without one it gives up at the first match that is over `most` and at least the
+    /// second. Rows that it has not reached by then are not checked for damage (ADR 0060, amendment "`reveal`
+    /// in 0.0.1", points 3 and 5). At most one password is copied out of its row, and a second match wipes
+    /// that copy.
     ///
     /// # Errors
     ///
@@ -195,6 +209,146 @@ impl OpenVault {
         })??;
         ended.unwrap_or(Ok(()))?;
         Ok(found)
+    }
+
+    /// Replaces the password of the login with this name and this username. `None` as the username fits only
+    /// a login without one that is the only login with the name, and an empty username means the login
+    /// without one. The login keeps its id, and gets a new version id and a new seal. The old password is
+    /// not kept.
+    ///
+    /// The search and the change are one transaction, so no other change comes between them. The search opens
+    /// one login after the other. With a username it ends at the login that fits, however many others have
+    /// the name. Without one it ends as soon as it has met more than `most` logins with the name, and at least
+    /// two. Otherwise it opens every login. Rows behind an early end are not checked for damage.
+    ///
+    /// # Errors
+    ///
+    /// Only after [`StoreError::Storage`] can the login be changed all the same. After either error the
+    /// caller drops the vault.
+    ///
+    /// - [`StoreError::Damaged`] when a page of the database or a login that it opens does not pass its
+    ///   check.
+    /// - [`StoreError::Storage`] when the system or the database refuses a step. Also for an empty password
+    ///   and one over 65,536 bytes, which the caller refuses before.
+    pub fn change_password(
+        &mut self,
+        name: &[u8],
+        username: Option<&[u8]>,
+        password: &[u8],
+        most: usize,
+    ) -> Result<Edited, StoreError> {
+        let version_id = VersionId::from_bytes(random_id()?).map_err(|_| StoreError::Storage)?;
+        self.edit(name, username, most, |db, key, item_id, name, username| {
+            let login = LoginPayload {
+                name,
+                password: Some(BorrowedSecret::new(password)),
+                username: Some(username).filter(|text| !text.is_empty()),
+            };
+            let place = ValuePlace {
+                item_id,
+                version_id,
+            };
+            let sealed = seal(key, &place, &login)?;
+            db.execute(
+                "UPDATE login SET version_id = ?2, sealed = ?3 WHERE item_id = ?1",
+                (
+                    place.item_id.as_bytes(),
+                    place.version_id.as_bytes(),
+                    sealed.expose(),
+                ),
+            )
+            .map_err(|e| failure(&e))
+        })
+    }
+
+    /// Deletes the login with this name and this username, which fit as in [`Self::change_password`]. The
+    /// login is not kept.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::change_password`], of which those on the password do not apply.
+    pub fn delete_login(
+        &mut self,
+        name: &[u8],
+        username: Option<&[u8]>,
+        most: usize,
+    ) -> Result<Edited, StoreError> {
+        self.edit(name, username, most, |db, _, item_id, _, _| {
+            db.execute("DELETE FROM login WHERE item_id = ?1", [item_id.as_bytes()])
+                .map_err(|e| failure(&e))
+        })
+    }
+
+    /// Finds the one login that the name and the username name in full, and calls `change` for it in the same
+    /// transaction, with its id, its name and its username, which is empty for none. `change` gives back the
+    /// number of rows that it has changed.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::change_password`] and of `change`. [`StoreError::Damaged`] also when `change` has not
+    /// changed one row, which takes the transaction back.
+    fn edit(
+        &mut self,
+        name: &[u8],
+        username: Option<&[u8]>,
+        most: usize,
+        change: impl FnOnce(&Connection, &ValueKey<'_>, ItemId, &str, &str) -> Result<usize, StoreError>,
+    ) -> Result<Edited, StoreError> {
+        // Every saved name and username is a text, so no login has one that is not.
+        let (Ok(text), Ok(user)) = (
+            str::from_utf8(name),
+            str::from_utf8(username.unwrap_or_default()),
+        ) else {
+            return Ok(Edited::NoLogin);
+        };
+        let mut key_buffer = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
+        let key = self.value_key(&mut key_buffer)?;
+        let edited = self.store.database.write(|db| {
+            let (mut target, mut matches, mut usernames) = (None, 0_usize, Vec::new());
+            find_login(db, &key, None, |item_id, login| {
+                if !fits(login, name, None) {
+                    return ControlFlow::Continue(());
+                }
+                // No username in the request means the login without one, which `fits` takes for an empty one.
+                if fits(login, name, Some(username.unwrap_or_default())) {
+                    target = Some(item_id);
+                    if username.is_some() {
+                        return ControlFlow::Break(());
+                    }
+                }
+                matches = matches.saturating_add(1);
+                if matches <= most {
+                    usernames.push(login.username.unwrap_or_default().to_owned());
+                }
+                // A name alone fits none of several logins, and the answer lists no usernames when there are
+                // more than `most`. So no later login changes it. With a username in the request, the login
+                // that fits can still come.
+                if username.is_none() && matches > 1 && matches > most {
+                    return ControlFlow::Break(());
+                }
+                ControlFlow::Continue(())
+            })?;
+            // With a name alone nothing is ever changed while another login has the name too (ADR 0059,
+            // amendment "`kexat change` and `kexat delete`", point 2). The count decides that, because the
+            // usernames stop at `most`.
+            let item_id = match target {
+                Some(item_id) if username.is_some() || matches == 1 => item_id,
+                _ if matches == 0 => return Ok(Edited::NoLogin),
+                _ => {
+                    if matches > most {
+                        usernames.clear();
+                    }
+                    return Ok(Edited::NotInFull(usernames));
+                }
+            };
+            if change(db, &key, item_id, text, user)? != 1 {
+                return Err(StoreError::Damaged);
+            }
+            step();
+            Ok(Edited::Done)
+        })?;
+        step();
+        Ok(edited)
     }
 
     /// Derives the key that seals the logins of this vault into `buffer`, which has [`KEY_LENGTH`] bytes.
@@ -271,7 +425,8 @@ fn fits(login: &LoginPayload<'_>, name: &[u8], username: Option<&[u8]>) -> bool 
     equal_bytes(login.name.as_bytes(), name) & username.is_none_or(|text| equal_bytes(saved, text))
 }
 
-/// What the search has found with one more login that fits. A second one wipes the password of the first.
+/// What the search has found with one more login that fits. A second one wipes the copied password of the
+/// first, but its own row has to be opened before that, so the two overlap briefly.
 ///
 /// # Errors
 ///

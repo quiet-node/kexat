@@ -6,10 +6,12 @@ use subtle::ConstantTimeEq;
 ///
 /// It has two allowed uses (ADR 0045, amendments of 2027-01-01 and 2027-01-02). One is the search for a
 /// login: the name and the username of a saved login against those of a new one (on the input of a
-/// password, point 7) or those that `kexat get` asks for (on `kexat get`, point 2). The other is the
-/// comparison of the two entries of a new master password, in `kexatd` at setup only ("Argon2id for
-/// the master password", points 4 and 5). The types do not enforce that. A key, a tag, a token or any
-/// other password does not belong here, and any other use needs a change of that ADR first.
+/// password, point 7) or those that `kexat get`, `kexat change` or `kexat delete` asks for (on
+/// `kexat get`, point 2, and on the other two, point 3). The other is the comparison, in `kexatd`, of the
+/// two entries of a new master password at setup ("Argon2id for the master password", points 4 and 5) and
+/// of the new password of a login at `kexat change` (on that command, point 2). The types do not enforce
+/// that. A key, a tag, a token or any other password does not belong here, and any other use needs a
+/// change of that ADR first.
 ///
 /// For two strings of the same length, `subtle` compares every byte, wherever the first different one
 /// stands. The lengths are not hidden: with two different ones the comparison ends at once.
