@@ -871,18 +871,18 @@ jobs:
           grep PLANTED_BY_A_FILE <<< "$without" || { echo "::error::The compiler does not read the planted file even without the variable, so this step cannot show what the variable does."; exit 1; }
           grep __clang__ <<< "$with" || { echo "::error::With the variable the compiler does not print its macros."; exit 1; }
           if grep PLANTED_BY_A_FILE <<< "$with"; then echo "::error::The compiler reads the planted file in spite of the variable."; exit 1; fi
-      # `-vv` shows what the build scripts print, the commands of the C compiler among it, and `link-args` the command of the linker.
+      # `-vv` shows the variables of each command and what the build scripts print, the commands of the C compiler among it, and `link-args` the command of the linker.
       - name: Build each program by a command of its own, in a new folder
         if: runner.os == 'macOS'
         run: |
           mkdir target "$RUNNER_TEMP/kexat"
           /usr/bin/cc --version
           bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo rustc --package kexatd --bin kexatd --release --locked -vv -- --print link-args 2>&1 | tee "$RUNNER_TEMP/build.txt"
-          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --package kexat --bin kexat --release --locked -v --target-dir "$RUNNER_TEMP/kexat" 2>&1 | tee "$RUNNER_TEMP/build-kexat.txt"
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --package kexat --bin kexat --release --locked -vv --target-dir "$RUNNER_TEMP/kexat" 2>&1 | tee "$RUNNER_TEMP/build-kexat.txt"
       # The four packages are those with a test that reads a file with known answers. Nothing of them runs yet.
       - name: Build the tests with the known answers in the release profile
         if: runner.os == 'macOS'
-        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --package kexat-crypto --package kexat-files --package kexat-store --package kexat-wire --lib --test known_answers --release --locked --no-run -v --target-dir "$RUNNER_TEMP/vectors" 2>&1 | tee "$RUNNER_TEMP/build-vectors.txt"
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --package kexat-crypto --package kexat-files --package kexat-store --package kexat-wire --lib --test known_answers --release --locked --no-run -vv --target-dir "$RUNNER_TEMP/vectors" 2>&1 | tee "$RUNNER_TEMP/build-vectors.txt"
       # A command that holds what ADR 0045 does not name fails the job. A difference from the record does not: a pull request that changes a manifest or the lock file may not change the record with it. The step behind this one is then left out, and the release workflow looks for it.
       - name: Check the compiler commands
         if: runner.os == 'macOS'
@@ -948,9 +948,9 @@ jobs:
       - name: Pass the known answers in the release profile
         if: runner.os == 'macOS'
         run: |
-          # A build that lost its tests would pass too, so their number has a floor.
+          # A build that lost its tests would pass too, so the number of those with known answers has a floor. They stand in the program `known_answers`, without a module, and in the modules named here.
           bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --package kexat-crypto --package kexat-files --package kexat-store --package kexat-wire --lib --test known_answers --release --locked --target-dir "$RUNNER_TEMP/vectors" | tee "$RUNNER_TEMP/answers.txt"
-          awk '/^test result: ok/ { passed += $4 } END { print passed + 0, "tests passed."; exit passed < 150 }' "$RUNNER_TEMP/answers.txt"
+          awk '/^test [^ ]+ \.\.\. ok$/ && ($2 !~ /::/ || $2 ~ /(^|::)(vectors|known_answer)::/) { passed++ } END { print passed + 0, "tests with known answers passed."; exit passed < 39 }' "$RUNNER_TEMP/answers.txt"
       # `kexatd` reads the compile options of its SQLCipher whenever it opens the vault, and refuses one that is missing or forbidden (ADR 0013, amendment of 2026-12-24, item 5). The vault is empty, and the last line fails when no `kexatd` runs. Every Mac has the folder `Application Support`, so Kexat does not make it.
       - name: Make a vault with the two release programs
         if: runner.os == 'macOS'

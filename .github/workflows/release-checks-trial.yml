@@ -30,6 +30,13 @@ jobs:
             if [ ! -e "$manifest" ]; then continue; fi
             CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$manifest"
           done
+      - name: Check the fetched packages
+        run: |
+          python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*
+          for manifest in Cargo.toml fuzz/Cargo.toml; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$manifest" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
+          done
       - name: Fetch and check the packages of the test programs of the item check
         if: runner.os == 'macOS'
         run: |
@@ -37,64 +44,37 @@ jobs:
           CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$RUNNER_TEMP/proof/Cargo.toml"
           (cd "$RUNNER_TEMP/proof" && python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*)
           bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$RUNNER_TEMP/proof/Cargo.toml" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
-      - name: Refuse a use that is not recorded
+      - name: Build each program by a command of its own, in a new folder
+        if: runner.os == 'macOS'
+        run: |
+          mkdir target "$RUNNER_TEMP/kexat"
+          /usr/bin/cc --version
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo rustc --package kexatd --bin kexatd --release --locked -vv -- --print link-args 2>&1 | tee "$RUNNER_TEMP/build.txt"
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --package kexat --bin kexat --release --locked -vv --target-dir "$RUNNER_TEMP/kexat" 2>&1 | tee "$RUNNER_TEMP/build-kexat.txt"
+      - name: Build the tests with the known answers in the release profile
+        if: runner.os == 'macOS'
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --package kexat-crypto --package kexat-files --package kexat-store --package kexat-wire --lib --test known_answers --release --locked --no-run -vv --target-dir "$RUNNER_TEMP/vectors" 2>&1 | tee "$RUNNER_TEMP/build-vectors.txt"
+      - name: Check the compiler commands
+        if: runner.os == 'macOS'
+        id: commands
+        run: |
+          { bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo -vV; rustc -vV; } > "$RUNNER_TEMP/versions.txt"
+          code=0
+          python3 -I "$RUNNER_TEMP/scripts/check_compiler_commands.py" "$RUNNER_TEMP/versions.txt" "$RUNNER_TEMP/cargo-home" kexat "$RUNNER_TEMP/build-kexat.txt" "$RUNNER_TEMP/kexat" kexatd "$RUNNER_TEMP/build.txt" "$PWD/target" vectors "$RUNNER_TEMP/build-vectors.txt" "$RUNNER_TEMP/vectors" || code=$?
+          case $code in
+            0) echo "equal=true" >> "$GITHUB_OUTPUT" ;;
+            3) ;;
+            *) exit "$code" ;;
+          esac
+      - name: Refuse a use of an outside package that is not recorded
+        if: runner.os == 'macOS'
         run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash "$RUNNER_TEMP/scripts/item-check/run.sh" workspace "$RUNNER_TEMP/item-check"
       - name: Show that the item check refuses what it has to refuse
-        if: always()
+        if: runner.os == 'macOS'
         run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash .github/item-check/run.sh proof "$RUNNER_TEMP/proof-records" "$RUNNER_TEMP/proof"
-  packages:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - run: |
-          mkdir "$RUNNER_TEMP/scripts"
-          cp .github/scripts/*.py .github/scripts/start_cargo.sh .github/item-check/run.sh "$RUNNER_TEMP/scripts/"
-      - name: Refuse a package that is not from crates.io
+      - name: Pass the known answers in the release profile
+        if: runner.os == 'macOS'
         run: |
-          for lock in Cargo.lock fuzz/Cargo.lock .github/item-check/proof/lock.toml; do
-            if [ ! -e "$lock" ]; then continue; fi
-            python3 -I -c 'import sys, tomllib; lock = tomllib.load(sys.stdin.buffer); other = (lock.keys() - {"version", "package"}) | ({package.get("source") for package in lock.get("package", [])} - {None, "registry+https://github.com/rust-lang/crates.io-index"}); sys.exit(str(other) if other else 0)' < "$lock"
-          done
-      - name: Install the pinned toolchain
-        run: rustup toolchain install --profile minimal --no-self-update
-      - name: Install cargo-deny and cargo-vet
-        run: |
-          cd "$RUNNER_TEMP"
-          curl -sSfL --proto '=https' -o deny.tar.gz https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
-          curl -sSfL --proto '=https' -o vet.tar.xz https://github.com/mozilla/cargo-vet/releases/download/v0.10.5/cargo-vet-x86_64-unknown-linux-gnu.tar.xz
-          sha256sum -c - <<< 'f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  deny.tar.gz
-          b4f365ae6acf5f4600e3d4f39102e1ea01228e8b91690ca928324a0aadc267ae  vet.tar.xz'
-          mkdir tools
-          tar -xzf deny.tar.gz -C tools --strip-components=1
-          tar -xJf vet.tar.xz -C tools --strip-components=1
-      - name: Check every package
-        run: |
-          root=$PWD
-          start() { bash "$RUNNER_TEMP/scripts/start_cargo.sh" "$@"; }
-          mkdir "$RUNNER_TEMP/empty"
-          cd "$RUNNER_TEMP/empty"
-          for manifest in "$root/Cargo.toml" "$root/fuzz/Cargo.toml"; do
-            if [ ! -e "$manifest" ]; then continue; fi
-            start "$RUNNER_TEMP/tools/cargo-deny" --workspace --manifest-path "$manifest" --config "$root/deny.toml" --locked check -D index-failure
-            start "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
-          done
-      # The job `programs` builds them, and it waits for this one. The same two tools read their lock file, and the list of packages is compared with what a Mac builds from it. Nothing is compiled here.
-      - name: Check every package of the test programs of the item check
-        env:
-          BASE: ${{ github.sha }}
-          HEAD: ${{ github.sha }}
-        run: |
-          from=$BASE
-          git cat-file -e "$BASE:.github/item-check/run.sh" 2>/dev/null || from=$HEAD # First introduction.
-          git cat-file blob "$from:.github/item-check/run.sh" > "$RUNNER_TEMP/scripts/run.sh"
-          root=$PWD
-          start() { bash "$RUNNER_TEMP/scripts/start_cargo.sh" "$@"; }
-          bash "$RUNNER_TEMP/scripts/run.sh" unpack "$RUNNER_TEMP/proof"
-          cd "$RUNNER_TEMP/proof"
-          start "$RUNNER_TEMP/tools/cargo-deny" --workspace --manifest-path Cargo.toml --config "$root/deny.toml" --locked check -D index-failure
-          start "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path Cargo.toml --locked --store-path "$root/supply-chain"
-          start cargo tree --workspace --locked --prefix none --target aarch64-apple-darwin --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build
-
+          # A build that lost its tests would pass too, so the number of those with known answers has a floor. They stand in the program `known_answers`, without a module, and in the modules named here.
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --package kexat-crypto --package kexat-files --package kexat-store --package kexat-wire --lib --test known_answers --release --locked --target-dir "$RUNNER_TEMP/vectors" | tee "$RUNNER_TEMP/answers.txt"
+          awk '/^test [^ ]+ \.\.\. ok$/ && ($2 !~ /::/ || $2 ~ /(^|::)(vectors|known_answer)::/) { passed++ } END { print passed + 0, "tests with known answers passed."; exit passed < 39 }' "$RUNNER_TEMP/answers.txt"

@@ -29,7 +29,10 @@ VECTORS = "vectors"
 
 # A command in the output of Cargo. With `-vv` the variables in front of it can hold line ends.
 RUNNING = re.compile(r"^ +Running `((?:[^`]|`(?!\n))*)`$", re.MULTILINE)
-VARIABLE = re.compile(r"[A-Z_a-z][A-Z_a-z0-9]*=", re.ASCII)
+VARIABLE = re.compile(r"([A-Z_a-z][A-Z_a-z0-9]*)=", re.ASCII)
+# The variables that Cargo itself sets in front of a command, as the builds on the runner show them. `-vv` prints them.
+OF_COMPILER = r"CARGO|CARGO_(?:CRATE_NAME|MANIFEST_(?:DIR|PATH)|PKG_[A-Z_]+|BIN_NAME|PRIMARY_PACKAGE|TARGET_TMPDIR)|OUT_DIR|DYLD_FALLBACK_LIBRARY_PATH"
+OF_BUILD_SCRIPT = OF_COMPILER + r"|CARGO_(?:CFG|FEATURE)_[A-Z0-9_]+|CARGO_MANIFEST_LINKS|CARGO_ENCODED_RUSTFLAGS|CARGO_TRIM_PATHS_(?:REMAP|SCOPE)|DEBUG|HOST|NUM_JOBS|OPT_LEVEL|PROFILE|RUSTC|RUSTDOC|TARGET"
 PACKAGE = re.compile(r"PACKAGES/([^/]+?)-([0-9]+\.[0-9]+\.[0-9][^/]*)/")
 FEATURE = re.compile(r'feature="([^"]+)"')
 BUILD_SCRIPT = "build_script_"
@@ -55,20 +58,34 @@ class Unusable(Exception):
     """The output of Cargo, the versions or the record do not have the expected form."""
 
 
+def refuse_others(variables, allowed):
+    """Stop when a command has a variable whose name `allowed` does not match, since it could change what the command makes."""
+    for name in variables:
+        if not re.fullmatch(allowed, name):
+            raise Unusable(f"a command has the variable {name}, which is none that Cargo sets itself")
+
+
 def commands(text, packages, target):
     """Return the commands of the compiler in the output of Cargo, each as a list of arguments in which an option stands with its value. The folders of the packages and of the build get the names PACKAGES and TARGET."""
     if re.search(r"^ +Fresh ", text, re.MULTILINE):
         raise Unusable("Cargo took something that was built before, so its output does not hold every command")
+    if "\r" in text:
+        raise Unusable("the output of Cargo holds a carriage return, so a line of it may not be one that Cargo wrote")
     found = []
     for line in RUNNING.findall(text):
-        words = shlex.split(line)
-        while words and VARIABLE.match(words[0]):
+        words, variables = shlex.split(line), []
+        while words and (variable := VARIABLE.match(words[0])):
+            variables.append(variable[1])
             del words[0]
+        if any(re.search(r"(?:^|[/=])\.\.(?:/|$)", word) for word in words):
+            raise Unusable(f"a command names a folder by `..`: {' '.join(words)[:200]}")
         words = [re.sub(rf"(^|=){re.escape(str(packages))}/", r"\1PACKAGES/", re.sub(rf"(^|=){re.escape(str(target))}/", r"\1TARGET/", word)) for word in words]
         if words and re.fullmatch(r"TARGET/release/build/[^ ]+/build[-_]script[-_]\w+(?:-[0-9a-f]+)?", words[0]) and len(words) == 1:
+            refuse_others(variables, OF_BUILD_SCRIPT)
             continue # Cargo runs a build script that it has built.
         if not words or words[0] != "rustc":
             raise Unusable(f"Cargo started something else than the compiler: {' '.join(words)[:200]}")
+        refuse_others(variables, OF_COMPILER)
         arguments, rest = [], iter(words[1:])
         for word in rest:
             arguments.append(f"{word} {next(rest, '')}" if word in TAKES_VALUE else word)
@@ -193,7 +210,7 @@ def check(root, arguments):
         raise Unusable("the folder of Cargo does not hold the packages of one source")
     new = {}
     for name, log, target in zip(builds[::3], builds[1::3], builds[2::3]):
-        found = commands(Path(log).read_text(encoding="utf-8"), folders[0], target)
+        found = commands(Path(log).read_bytes().decode("utf-8"), folders[0], target)
         refused += faults(name, found, lists["Product"])
         new[name] = compared(found)
     changed = [line for name in PROGRAMS for line in differences(name, old[name], new[name])]
