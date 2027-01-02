@@ -18,7 +18,7 @@ use crate::visible::visible;
 use crate::{client, ready_vault};
 
 /// How a line names the login without a username. The same is typed to ask for it.
-pub(crate) const NO_USERNAME: &str = "\"\"";
+const NO_USERNAME: &str = "\"\"";
 
 /// The words after `kexat get`, `kexat change` or `kexat delete`, as they were typed.
 #[derive(Debug, Eq, PartialEq)]

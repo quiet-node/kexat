@@ -234,7 +234,7 @@ impl Problem {
                 "The answer to this setup was lost, so it is not known whether there is a vault: run kexat setup again to find out."
             }
             Self::Names => {
-                "Nothing was saved: a name has 1 to 256 bytes, a username at most 256, and neither has control characters such as a tab. Kexat does not take \"\" as a username, because that is how it names a login that has none. If yours has none, run the command without --username, and press Return if you are asked for it."
+                "Nothing was saved: a name has 1 to 256 bytes, a username at most 256, and neither has control characters such as a tab."
             }
             Self::EmptyPassword => "The password is empty, so nothing was saved.",
             Self::LongPassword => "The password is longer than 1,024 bytes, so nothing was saved.",

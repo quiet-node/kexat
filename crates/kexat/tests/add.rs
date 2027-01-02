@@ -42,7 +42,6 @@ const NO_LOGIN: &str = "No saved login has this name, or none has it with this u
 const SEVERAL_LOGINS: &str = "Several logins have this name, so no password is shown: run kexat get again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for.";
 const NOT_ARRIVED: &str = "The login did not arrive whole, so nothing of it is shown: run the command again, and if this comes back, free some space on the disk and restart your Mac.";
 const LOGIN_EXISTS: &str = "A login with this name and this username is there already, so nothing was changed: its password may not be the one that you gave now.";
-const NAMES: &str = "Nothing was saved: a name has 1 to 256 bytes, a username at most 256, and neither has control characters such as a tab. Kexat does not take \"\" as a username, because that is how it names a login that has none. If yours has none, run the command without --username, and press Return if you are asked for it.";
 const EMPTY_PASSWORD: &str = "The password is empty, so nothing was saved.";
 const LONG_TYPED: &str = "A password typed in the terminal has at most 1,000 bytes, so nothing was saved: hand over a longer one with --password-stdin.";
 const PASSWORDS_DIFFER: &str =
@@ -300,20 +299,6 @@ fn a_name_and_a_username_are_saved_together_once() {
     let refused = home.add("site", "second", &line);
     assert_eq!(refused, problem(3, LOGIN_EXISTS));
     assert_eq!(home.add("site", "", &line), done(SAVED));
-
-    // A username that would look like none is refused before the password, in both forms of the command.
-    let words = [
-        "add",
-        "--name",
-        "site",
-        "--username",
-        "\"\"",
-        "--password-stdin",
-    ];
-    assert_eq!(home.run(&words, &line, &[]), problem(1, NAMES));
-    let typed = [(NAME, "site"), (USERNAME, "\"\"")];
-    assert_eq!(home.run(&["add"], "", &typed), problem(1, NAMES));
-    assert_eq!(list(&home), done("site\t\nsite\tfirst\nsite\tsecond"));
 }
 
 /// Runs `kexat list`.
@@ -559,6 +544,26 @@ fn a_change_is_sent_only_after_two_entries() {
         }
     }
     assert!(sent.recv_timeout(Duration::from_secs(1)).is_err());
+}
+
+/// A wrong username is seen in time only when the terminal shows what arrived before it asks for anything.
+#[test]
+fn a_change_and_a_delete_show_the_login_before_the_first_question() {
+    let home = Home::new("edit-lines");
+    let sent = made_up_kexatd(&home, VaultState::Locked);
+    for (words, login) in [
+        (&["site", "me"][..], "Name: site\r\nUsername: me\r\n"),
+        (&["site"], "Name: site\r\nNo username\r\n"),
+        (&["site", ""], "Name: site\r\nNo username\r\n"),
+    ] {
+        for (command, question) in [("change", CHANGE), ("delete", DELETE)] {
+            let mut asked = Asked::start(&home, RUN, &[&[command], words].concat());
+            // No password is typed, so the command ends here.
+            asked.answer(&format!("{login}{question}"), "\n");
+            assert_eq!(code_of(&asked.end()).1, Some(1));
+            assert_eq!(sent.recv_timeout(LIMIT), Ok(None));
+        }
+    }
 }
 
 #[test]
