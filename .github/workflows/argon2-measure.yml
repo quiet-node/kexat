@@ -1,0 +1,117 @@
+# Not for merge (#744). Measures the time and the stack of Argon2id as kexat-crypto calls it.
+name: argon2-measure
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+cache-mode: none
+concurrency:
+  group: argon2-measure
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash # With pipefail.
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - &check
+        name: Check the machine and the start of the run
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          [ "$PRIVATE" = false ] || { echo "::error::The repository is not public."; exit 1; }
+          [ "$BASE" = main ] || { echo "::error::The base is not main."; exit 1; }
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &toolchain
+        run: rustup toolchain install --profile minimal --no-self-update
+      - run: rustup target add aarch64-apple-darwin
+      # The lock file of the product, to which Cargo adds only the measuring program itself.
+      - &fetch
+        name: Fetch the packages and check them before the compiler starts
+        run: |
+          start() { bash .github/scripts/start_cargo.sh "$@"; }
+          mkdir "$RUNNER_TEMP/cargo-home"
+          cp Cargo.lock measure/Cargo.lock
+          start cargo fetch
+          start cargo fetch --manifest-path measure/Cargo.toml
+          python3 -I .github/scripts/check_fetched.py "$RUNNER_TEMP"/cargo-home/registry/src/*
+          export CARGO_NET_OFFLINE=true
+          for manifest in Cargo.toml measure/Cargo.toml; do
+            start cargo metadata --locked --all-features --format-version 1 --manifest-path "$manifest" | python3 -I .github/scripts/check_fetched.py graph "$RUNNER_TEMP"/cargo-home/registry/src/*
+          done
+          start cargo tree --locked --manifest-path measure/Cargo.toml --edges normal --target aarch64-apple-darwin --format "{p} [{f}]" | sed "s|$GITHUB_WORKSPACE|.|"
+      - name: Compile kexat-crypto for the first time
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: |
+          bash .github/scripts/start_cargo.sh cargo check --package kexat-types --package kexat-crypto
+          bash .github/scripts/start_cargo.sh cargo check --manifest-path measure/Cargo.toml --target aarch64-apple-darwin
+      - name: Run the tests of kexat-types and kexat-crypto
+        env:
+          CARGO_NET_OFFLINE: true
+        run: bash .github/scripts/start_cargo.sh cargo test --package kexat-types --package kexat-crypto --no-fail-fast
+  mac:
+    needs: compile
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - *check
+      - name: Name the machine
+        run: |
+          sw_vers
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+          uname -m
+      - *checkout
+      - *toolchain
+      - *fetch
+      - name: Time in the release build
+        env:
+          CARGO_NET_OFFLINE: true
+        run: |
+          bash .github/scripts/start_cargo.sh cargo build --release --locked --manifest-path measure/Cargo.toml --target-dir "$RUNNER_TEMP/release"
+          "$RUNNER_TEMP/release/release/measure"
+      - name: Stack in the release build, from the machine code
+        if: ${{ !cancelled() }}
+        run: |
+          xcrun otool -tvV "$RUNNER_TEMP/release/release/measure" > "$RUNNER_TEMP/code.txt"
+          python3 -I measure/stack_depth.py < "$RUNNER_TEMP/code.txt"
+      # With a wipe of 16 bytes, so that the wipe does not cover what the computation touched. Nothing else differs.
+      - name: Stack in the release build, from a run without the wipe
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: |
+          sed -i.before 's/^const WIPED_BYTES: usize = 16 \* 1024;$/const WIPED_BYTES: usize = 16;/' crates/kexat-crypto/src/stack.rs
+          ! cmp -s crates/kexat-crypto/src/stack.rs crates/kexat-crypto/src/stack.rs.before
+          bash .github/scripts/start_cargo.sh cargo build --release --locked --manifest-path measure/Cargo.toml --target-dir "$RUNNER_TEMP/unwiped"
+          "$RUNNER_TEMP/unwiped/release/measure" stack
+          mv crates/kexat-crypto/src/stack.rs.before crates/kexat-crypto/src/stack.rs
+          echo "And with the wipe of 16384 bytes:"
+          "$RUNNER_TEMP/release/release/measure" stack
+      - name: Time in the development build, with opt-level 3 for argon2 and blake2
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: |
+          bash .github/scripts/start_cargo.sh cargo build --locked --manifest-path measure/Cargo.toml --target-dir "$RUNNER_TEMP/dev"
+          "$RUNNER_TEMP/dev/debug/measure"
+      - name: Time in the development build, without opt-level 3
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: |
+          bash .github/scripts/start_cargo.sh cargo build --locked --manifest-path measure/Cargo.toml --target-dir "$RUNNER_TEMP/plain" --config 'profile.dev.package.argon2.opt-level=0' --config 'profile.dev.package.blake2.opt-level=0'
+          "$RUNNER_TEMP/plain/debug/measure"

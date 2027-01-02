@@ -1,0 +1,30 @@
+# Not for merge: measures Argon2id (#744). A workspace of its own, so that the lints and profiles of the product stay as they are.
+[package]
+name = "measure"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+kexat-crypto = { path = "../crates/kexat-crypto" }
+kexat-types = { path = "../crates/kexat-types" }
+argon2 = { version = "=0.6.0", default-features = false, features = ["zeroize"] }
+base64ct = { version = "=1.8.3", default-features = false }
+blake2 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+
+# The same as in the root manifest.
+[profile.release]
+opt-level = 3
+debug-assertions = false
+overflow-checks = false
+panic = "abort"
+codegen-units = 1
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

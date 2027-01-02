@@ -1,0 +1,412 @@
+{
+ "note": "Every value is made up for the test or copied from a published RFC. None is or was a real key or secret.",
+ "sources": [
+  "ADR 0008, amendment of 2027-01-01 (the key file under a master password)",
+  "ADR 0013, amendment of 2026-12-30 (XChaCha20-Poly1305 with a random 24-byte nonce)",
+  "ADR 0016, amendment of 2026-12-13, rule 3 (the encoded form of a label)",
+  "RFC 9106, section 5.3 (the test vector of Argon2id)"
+ ],
+ "vectors": [
+  {
+   "name": "Argon2id: RFC 9106 section 5.3",
+   "inputs": {
+    "password": "0101010101010101010101010101010101010101010101010101010101010101",
+    "salt": "02020202020202020202020202020202",
+    "argon2_version": 19,
+    "memory_kib": 32,
+    "passes": 3,
+    "lanes": 4,
+    "argon2_secret": "0303030303030303",
+    "argon2_associated_data": "040404040404040404040404"
+   },
+   "p": "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:0101010101010101010101010101010101010101010101010101010101010101 -kdfopt hexsalt:02020202020202020202020202020202 -kdfopt version:19 -kdfopt memcost:32 -kdfopt iter:3 -kdfopt lanes:4 -kdfopt hexsecret:0303030303030303 -kdfopt hexad:040404040404040404040404 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   }
+  },
+  {
+   "name": "Argon2id: the parameters of the key file",
+   "inputs": {
+    "password": "61206d6164652d75702070617373776f7264",
+    "salt": "61206d6164652d75702073616c742043",
+    "argon2_version": 19,
+    "memory_kib": 65536,
+    "passes": 3,
+    "lanes": 4,
+    "argon2_secret": "",
+    "argon2_associated_data": ""
+   },
+   "p": "fbea2e0c9fbe300259218d9afc45d836fba2f43c4f1f94729dd3a9a76306e7b2",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:61206d6164652d75702070617373776f7264 -kdfopt hexsalt:61206d6164652d75702073616c742043 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   }
+  },
+  {
+   "name": "file A: a password of 15 characters",
+   "inputs": {
+    "password": "6d6164652d75702070617373203135",
+    "vault_id": "6d6164652d7570207661756c74206964",
+    "salt": "61206d6164652d75702073616c742041",
+    "nonce": "61206d6164652d7570206e6f6e6365206f66207665632041",
+    "mk": "61206d6164652d7570207661756c74206b657920666f7220766563746f722041"
+   },
+   "bytes": "4b455841544b4559026d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "p": "7f49aebd55a4da445069bbe80713ca32a0d9581c380568ab5dc6465be7e12088",
+   "k_file": "e6f4e1093dfecb0f84d8209bec6f6d28c470d91d7092303c36846a609ca2df7e",
+   "associated_data": "6b65792d66696c652f7631004b455841544b4559026d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f66207665632041",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:6d6164652d75702070617373203135 -kdfopt hexsalt:61206d6164652d75702073616c742041 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   }
+  },
+  {
+   "name": "file B: a password of 128 characters, 0x20 first and 0x7E last",
+   "inputs": {
+    "password": "206d6164652d75702070617373776f7264206f6620746865206c6f6e6765737420616c6c6f776564206c656e6774682c2031323820636861726163746572733a2030313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334353637383931327e",
+    "vault_id": "6d6164652d7570206964206e6f2e2032",
+    "salt": "61206d6164652d75702073616c742042",
+    "nonce": "61206d6164652d7570206e6f6e6365206f66207665632042",
+    "mk": "61206d6164652d7570207661756c74206b657920666f7220766563746f722042"
+   },
+   "bytes": "4b455841544b4559026d6164652d7570206964206e6f2e203261206d6164652d75702073616c74204261206d6164652d7570206e6f6e6365206f66207665632042ddbd63552db39e6c2737b8f5a11335ad5a155222062dd3425909763d3ab3bcf3949c56ab9b34e107925841877102702b",
+   "p": "a725630687d5222b564f3a5503c007fa8747fe974fab5ff277ca95609dde04b4",
+   "k_file": "6f1ddce6b1cd785dd17632d8f258457c4af46c2e447d527c757ccea82f63c89d",
+   "associated_data": "6b65792d66696c652f7631004b455841544b4559026d6164652d7570206964206e6f2e203261206d6164652d75702073616c74204261206d6164652d7570206e6f6e6365206f66207665632042",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:206d6164652d75702070617373776f7264206f6620746865206c6f6e6765737420616c6c6f776564206c656e6774682c2031323820636861726163746572733a2030313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334353637383931327e -kdfopt hexsalt:61206d6164652d75702073616c742042 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   }
+  }
+ ],
+ "refusals": [
+  {
+   "name": "0 bytes",
+   "bytes": "",
+   "refused_by": "too_short"
+  },
+  {
+   "name": "8 bytes",
+   "bytes": "4b455841544b4559",
+   "refused_by": "too_short"
+  },
+  {
+   "name": "9 bytes",
+   "bytes": "4b455841544b455902",
+   "refused_by": "length"
+  },
+  {
+   "name": "112 bytes",
+   "bytes": "4b455841544b4559026d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e5560",
+   "refused_by": "length"
+  },
+  {
+   "name": "114 bytes",
+   "bytes": "4b455841544b4559026d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f0a",
+   "refused_by": "length"
+  },
+  {
+   "name": "a wrong magic",
+   "bytes": "4b455841544b4558026d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "refused_by": "magic"
+  },
+  {
+   "name": "format version 0",
+   "bytes": "4b455841544b4559006d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "refused_by": "version"
+  },
+  {
+   "name": "format version 1",
+   "bytes": "4b455841544b4559016d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "refused_by": "version"
+  },
+  {
+   "name": "format version 3",
+   "bytes": "4b455841544b4559036d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "refused_by": "version"
+  },
+  {
+   "name": "a whole file of format version 1, 57 bytes",
+   "bytes": "4b455841544b4559016d6164652d7570207661756c7420696461206d6164652d7570207661756c74206b657920696e20746865206f70656e2e",
+   "refused_by": "version"
+  },
+  {
+   "name": "a vault id of zero bytes",
+   "bytes": "4b455841544b4559020000000000000000000000000000000061206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "refused_by": "zero_identifier"
+  },
+  {
+   "name": "8 bytes and a wrong magic",
+   "bytes": "4b455841544b4558",
+   "refused_by": "too_short"
+  },
+  {
+   "name": "a wrong magic and format version 1",
+   "bytes": "4b455841544b4558016d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "refused_by": "magic"
+  },
+  {
+   "name": "a wrong magic and 112 bytes",
+   "bytes": "4b455841544b4558026d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e5560",
+   "refused_by": "magic"
+  },
+  {
+   "name": "a wrong magic and a vault id of zero bytes",
+   "bytes": "4b455841544b4558020000000000000000000000000000000061206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "refused_by": "magic"
+  },
+  {
+   "name": "format version 3 and 112 bytes",
+   "bytes": "4b455841544b4559036d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e5560",
+   "refused_by": "version"
+  },
+  {
+   "name": "format version 3 and a vault id of zero bytes",
+   "bytes": "4b455841544b4559030000000000000000000000000000000061206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "refused_by": "version"
+  },
+  {
+   "name": "112 bytes and a vault id of zero bytes",
+   "bytes": "4b455841544b4559020000000000000000000000000000000061206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e5560",
+   "refused_by": "length"
+  },
+  {
+   "name": "114 bytes and a vault id of zero bytes",
+   "bytes": "4b455841544b4559020000000000000000000000000000000061206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f0a",
+   "refused_by": "length"
+  },
+  {
+   "name": "file A, the last character of the password differs",
+   "inputs": {
+    "password": "6d6164652d75702070617373203136"
+   },
+   "bytes": "4b455841544b4559026d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "p": "419ae2099767c128398a9111d5a8053649bf3e0f120c09cac68f6e1c7ba18553",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:6d6164652d75702070617373203136 -kdfopt hexsalt:61206d6164652d75702073616c742041 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   },
+   "refused_by": "key_not_opened"
+  },
+  {
+   "name": "file A, one letter of the password in upper case",
+   "inputs": {
+    "password": "4d6164652d75702070617373203135"
+   },
+   "bytes": "4b455841544b4559026d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "p": "613c0fa55493ebf642a06cd5642ffe248da06e56ae55b8cf9cff2ba49594dab0",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:4d6164652d75702070617373203135 -kdfopt hexsalt:61206d6164652d75702073616c742041 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   },
+   "refused_by": "key_not_opened"
+  },
+  {
+   "name": "file A, one character more at the end of the password, a space",
+   "inputs": {
+    "password": "6d6164652d7570207061737320313520"
+   },
+   "bytes": "4b455841544b4559026d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "p": "72679089e966ebb34ca3792a22fdb33089aaefa805172db827acf0d210a18cf2",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:6d6164652d7570207061737320313520 -kdfopt hexsalt:61206d6164652d75702073616c742041 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   },
+   "refused_by": "key_not_opened"
+  },
+  {
+   "name": "file B, one character less at the end of the password",
+   "inputs": {
+    "password": "206d6164652d75702070617373776f7264206f6620746865206c6f6e6765737420616c6c6f776564206c656e6774682c2031323820636861726163746572733a203031323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393132"
+   },
+   "bytes": "4b455841544b4559026d6164652d7570206964206e6f2e203261206d6164652d75702073616c74204261206d6164652d7570206e6f6e6365206f66207665632042ddbd63552db39e6c2737b8f5a11335ad5a155222062dd3425909763d3ab3bcf3949c56ab9b34e107925841877102702b",
+   "p": "1c8ad716cc2d8e4f26ce97b1cbb5af678651899f31363a8943b6cfdfdcb02ac8",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:206d6164652d75702070617373776f7264206f6620746865206c6f6e6765737420616c6c6f776564206c656e6774682c2031323820636861726163746572733a203031323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393132 -kdfopt hexsalt:61206d6164652d75702073616c742042 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   },
+   "refused_by": "key_not_opened"
+  },
+  {
+   "name": "file B, without the space at the start of the password",
+   "inputs": {
+    "password": "6d6164652d75702070617373776f7264206f6620746865206c6f6e6765737420616c6c6f776564206c656e6774682c2031323820636861726163746572733a2030313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334353637383931327e"
+   },
+   "bytes": "4b455841544b4559026d6164652d7570206964206e6f2e203261206d6164652d75702073616c74204261206d6164652d7570206e6f6e6365206f66207665632042ddbd63552db39e6c2737b8f5a11335ad5a155222062dd3425909763d3ab3bcf3949c56ab9b34e107925841877102702b",
+   "p": "2136d5fc7ae7d8546452091524eb9137e102ce6c0419463ffdf3719b77db248d",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:6d6164652d75702070617373776f7264206f6620746865206c6f6e6765737420616c6c6f776564206c656e6774682c2031323820636861726163746572733a2030313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334353637383931327e -kdfopt hexsalt:61206d6164652d75702073616c742042 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   },
+   "refused_by": "key_not_opened"
+  },
+  {
+   "name": "file A, the first bit of the vault id changed",
+   "inputs": {
+    "password": "6d6164652d75702070617373203135"
+   },
+   "bytes": "4b455841544b455902ed6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "p": "7f49aebd55a4da445069bbe80713ca32a0d9581c380568ab5dc6465be7e12088",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:6d6164652d75702070617373203135 -kdfopt hexsalt:61206d6164652d75702073616c742041 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   },
+   "refused_by": "key_not_opened"
+  },
+  {
+   "name": "file A, the last bit of the vault id changed",
+   "inputs": {
+    "password": "6d6164652d75702070617373203135"
+   },
+   "bytes": "4b455841544b4559026d6164652d7570207661756c7420696561206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "p": "7f49aebd55a4da445069bbe80713ca32a0d9581c380568ab5dc6465be7e12088",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:6d6164652d75702070617373203135 -kdfopt hexsalt:61206d6164652d75702073616c742041 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   },
+   "refused_by": "key_not_opened"
+  },
+  {
+   "name": "file A, the first bit of the salt changed",
+   "inputs": {
+    "password": "6d6164652d75702070617373203135"
+   },
+   "bytes": "4b455841544b4559026d6164652d7570207661756c74206964e1206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "p": "bbbd5a00f2e4048a2070960e01a850135a7a54903f3762565394e79402d8c56e",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:6d6164652d75702070617373203135 -kdfopt hexsalt:e1206d6164652d75702073616c742041 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   },
+   "refused_by": "key_not_opened"
+  },
+  {
+   "name": "file A, the last bit of the salt changed",
+   "inputs": {
+    "password": "6d6164652d75702070617373203135"
+   },
+   "bytes": "4b455841544b4559026d6164652d7570207661756c7420696461206d6164652d75702073616c74204061206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "p": "10d2f11a609b1290b6776b7e560a99361920bf2eebd7b3faab51d9d8027ec3a6",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:6d6164652d75702070617373203135 -kdfopt hexsalt:61206d6164652d75702073616c742040 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   },
+   "refused_by": "key_not_opened"
+  },
+  {
+   "name": "file A, the first bit of the nonce changed",
+   "inputs": {
+    "password": "6d6164652d75702070617373203135"
+   },
+   "bytes": "4b455841544b4559026d6164652d7570207661756c7420696461206d6164652d75702073616c742041e1206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "p": "7f49aebd55a4da445069bbe80713ca32a0d9581c380568ab5dc6465be7e12088",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:6d6164652d75702070617373203135 -kdfopt hexsalt:61206d6164652d75702073616c742041 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   },
+   "refused_by": "key_not_opened"
+  },
+  {
+   "name": "file A, the last bit of the nonce changed",
+   "inputs": {
+    "password": "6d6164652d75702070617373203135"
+   },
+   "bytes": "4b455841544b4559026d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320400d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "p": "7f49aebd55a4da445069bbe80713ca32a0d9581c380568ab5dc6465be7e12088",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:6d6164652d75702070617373203135 -kdfopt hexsalt:61206d6164652d75702073616c742041 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   },
+   "refused_by": "key_not_opened"
+  },
+  {
+   "name": "file A, the first bit of the encrypted MK changed",
+   "inputs": {
+    "password": "6d6164652d75702070617373203135"
+   },
+   "bytes": "4b455841544b4559026d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320418d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607f",
+   "p": "7f49aebd55a4da445069bbe80713ca32a0d9581c380568ab5dc6465be7e12088",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:6d6164652d75702070617373203135 -kdfopt hexsalt:61206d6164652d75702073616c742041 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   },
+   "refused_by": "key_not_opened"
+  },
+  {
+   "name": "file A, the last bit of the encrypted MK changed",
+   "inputs": {
+    "password": "6d6164652d75702070617373203135"
+   },
+   "bytes": "4b455841544b4559026d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a727a95f8adf3a06c19ab961bc7e55607f",
+   "p": "7f49aebd55a4da445069bbe80713ca32a0d9581c380568ab5dc6465be7e12088",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:6d6164652d75702070617373203135 -kdfopt hexsalt:61206d6164652d75702073616c742041 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   },
+   "refused_by": "key_not_opened"
+  },
+  {
+   "name": "file A, the first bit of the tag changed",
+   "inputs": {
+    "password": "6d6164652d75702070617373203135"
+   },
+   "bytes": "4b455841544b4559026d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a6a7a95f8adf3a06c19ab961bc7e55607f",
+   "p": "7f49aebd55a4da445069bbe80713ca32a0d9581c380568ab5dc6465be7e12088",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:6d6164652d75702070617373203135 -kdfopt hexsalt:61206d6164652d75702073616c742041 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   },
+   "refused_by": "key_not_opened"
+  },
+  {
+   "name": "file A, the last bit of the tag changed",
+   "inputs": {
+    "password": "6d6164652d75702070617373203135"
+   },
+   "bytes": "4b455841544b4559026d6164652d7570207661756c7420696461206d6164652d75702073616c74204161206d6164652d7570206e6f6e6365206f662076656320410d37d9faaf493fc4f09ed4da2b0c46f918205e5c74b8c42427c5c1111af625a627a95f8adf3a06c19ab961bc7e55607e",
+   "p": "7f49aebd55a4da445069bbe80713ca32a0d9581c380568ab5dc6465be7e12088",
+   "note": {
+    "command": "openssl kdf -keylen 32 -kdfopt hexpass:6d6164652d75702070617373203135 -kdfopt hexsalt:61206d6164652d75702073616c742041 -kdfopt version:19 -kdfopt memcost:65536 -kdfopt iter:3 -kdfopt lanes:4 ARGON2ID",
+    "openssl_version": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+    "openssl_package": "openssl 3.5.5-1ubuntu3.8 of Ubuntu, arm64"
+   },
+   "refused_by": "key_not_opened"
+  }
+ ],
+ "checks": {
+  "zero_identifier": "The identifier is 16 zero bytes, which the core never issues.",
+  "too_short": "The file has fewer than 9 bytes.",
+  "magic": "The file does not begin with KEXATKEY.",
+  "version": "The format version is not 2.",
+  "length": "The file does not have exactly 113 bytes.",
+  "key_not_opened": "The tag is wrong: another password, or a changed file."
+ },
+ "not_made": [
+  {
+   "name": "the checks on the open file, K_db and the vault id in the Vault row (steps 1, 2 and 10 of the opening)",
+   "reason": "They test calls of the operating system and the database, not the bytes of the file."
+  },
+  {
+   "name": "unchanged files after a wrong password, and the cases of setup",
+   "reason": "They test what Kexat does, not the bytes of one file."
+  }
+ ]
+}

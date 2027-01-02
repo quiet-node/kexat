@@ -17,9 +17,9 @@ pub const SEAL_OVERHEAD: usize = 1 + NONCE_LENGTH + TAG_LENGTH;
 /// The longest stored form.
 const MAX_STORED_LENGTH: usize = MAX_PLAINTEXT_LENGTH + SEAL_OVERHEAD;
 /// The length of a nonce of XChaCha20-Poly1305.
-const NONCE_LENGTH: usize = 24;
+pub(crate) const NONCE_LENGTH: usize = 24;
 /// The length of a tag of Poly1305.
-const TAG_LENGTH: usize = 16;
+pub(crate) const TAG_LENGTH: usize = 16;
 
 /// The only format of release 0.1: XChaCha20-Poly1305 with a random nonce.
 const FORMAT: u8 = 2;
