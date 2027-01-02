@@ -83,7 +83,7 @@ The status cells are copied from each file's Status section. Where this index an
 
 - The commands `kexat change` and `kexat delete` of Kexat 0.0.1 (PRD PD-189) amend three ADRs on 2027-01-02. The rows above do not name these amendments:
   - ADR 0045, "the passwords and the search of `kexat change` and `kexat delete`": Proposed until the CTO session's approval comment (PRD PD-112).
-  - ADR 0059, "`kexat change` and `kexat delete`": points 1 and 2 and the substance of the two warnings accepted by the maintainers, except for the details that its Status names; the rest Proposed until that comment.
+  - ADR 0059, "`kexat change` and `kexat delete`": points 1 and 2, that the login is shown before the master password is asked, and the substance of the two warnings accepted by the maintainers, except for the details that its Status names; the rest Proposed until that comment.
   - ADR 0060, "`set_value` and `delete_item` in 0.0.1": Proposed until that comment; both calls name the login by its name and username, and carry no version number.
 - The command `kexat get` of Kexat 0.0.1 amends three ADRs on 2027-01-02. These lines continue the rows above, which do not name these amendments:
   - ADR 0045, "the master password and the search of `kexat get`": Proposed until the CTO session's approval comment (PRD PD-112); the hidden input, the rule on core dumps and the comparison with `subtle` hold for this command too.

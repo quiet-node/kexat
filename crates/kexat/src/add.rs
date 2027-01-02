@@ -376,6 +376,7 @@ mod tests {
         let (longest, too_long) = ("n".repeat(256), "n".repeat(257));
         for fits in [
             login("n", ""),
+            login("n", "\"\""),
             login(&longest, &longest),
             login("b\u{fc}cher \u{1f511}", "me@example.com"),
         ] {
