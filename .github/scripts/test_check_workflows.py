@@ -552,7 +552,7 @@ INSTALL_JOB = """\
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Take the script of this job, from the base commit where it has it
+      - name: Take the scripts of this job, from the base commit where it has them
         if: runner.os == 'macOS'
         env:
           BASE: ${{ needs.range.outputs.base }}
@@ -560,7 +560,7 @@ INSTALL_JOB = """\
         run: |
           if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
           mkdir "$RUNNER_TEMP/scripts"
-          for name in setup_vault.py; do
+          for name in setup_vault.py use_vault.py; do
             from=$BASE
             git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
             echo "Taking $name as the commit $from has it."
@@ -572,7 +572,7 @@ INSTALL_JOB = """\
         with:
           name: programs
           path: ${{ runner.temp }}/archive
-      - name: Install with install.sh and set up a vault
+      - name: Install with install.sh, set up a vault and use each command
         if: runner.os == 'macOS'
         run: |
           cd "$RUNNER_TEMP"
@@ -588,7 +588,8 @@ INSTALL_JOB = """\
           SHELL=/bin/zsh CURL_HOME=$RUNNER_TEMP/curl sh < "$GITHUB_WORKSPACE/install.sh" # The machine names bash as its shell.
           # The script answers the prompts for a master password. It accepts a setup without a prompt only until the code that asks for one is on main.
           "$python" -I -B "$RUNNER_TEMP/scripts/setup_vault.py" zsh -ic 'kexat setup' # A new shell that reads ~/.zshrc, as a new Terminal window does.
-          pkill -x kexatd # Fails when none runs."""
+          pgrep -x kexatd # Fails when none runs.
+          "$python" -I -B "$RUNNER_TEMP/scripts/use_vault.py" # It ends kexatd."""
 
 # The whole release workflow.
 RELEASE = """\
