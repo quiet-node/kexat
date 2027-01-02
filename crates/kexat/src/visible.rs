@@ -57,10 +57,11 @@ fn signs(text: &str, has_label: bool) -> impl Iterator<Item = (char, bool)> {
     })
 }
 
-/// Whether a colon behind `before` can be the end of a question for the master password. The question can
-/// begin in another text, such as the name in front of a username, because a terminal can show the tab
-/// between the two as spaces or, at the end of a row, as nothing. So `before` ends with the last word of the
-/// question, or it is only an end of that word or empty. After a label it has to have the whole word.
+/// Whether a colon behind `before` can finish a question for the master password. Each question finishes with
+/// one word and its colon, and `before` has that word in front of the colon. Without a label in front of the
+/// text, a part of the word is enough, and so is no letter at all: the name in front of a username can hold
+/// the rest, because a terminal can show the tab between the two as spaces or, at the edge of the window, not
+/// at all.
 fn ends_a_question(before: &str, has_label: bool) -> bool {
     let before = before.as_bytes();
     [QUESTION, QUESTION_AGAIN].iter().any(|question| {
