@@ -675,9 +675,8 @@ mod tests {
             let streams = [connect(), connect()];
             set_up(&connect());
             let start = Barrier::new(streams.len());
-            // A few rounds are enough: a save holds the vault for a run of Argon2id, so the other one comes
-            // while it runs.
-            for op_id in 2..=4 {
+            // Many rounds, because the two need not meet in each one.
+            for op_id in 2..=20 {
                 let name = format!("made up {op_id}");
                 let save_with_other = |stream: &UnixStream| {
                     start.wait();

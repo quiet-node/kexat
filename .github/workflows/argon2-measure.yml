@@ -167,6 +167,11 @@ jobs:
         env:
           CARGO_NET_OFFLINE: true
         run: bash .github/scripts/start_cargo.sh cargo test --workspace --locked --no-fail-fast
+      - name: Time of the test with two saves at the same time
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: time bash .github/scripts/start_cargo.sh cargo test --locked --package kexatd of_two_saves_of_one_pair_at_the_same_time_exactly_one_is_done
       - name: Check the format
         if: ${{ !cancelled() }}
         run: bash .github/scripts/start_cargo.sh cargo fmt --all --check
