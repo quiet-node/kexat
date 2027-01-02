@@ -1513,6 +1513,17 @@ pub(crate) mod tests {
         }
     }
 
+    /// Lets the vault in `folder` and the one in the folder `other` beside it change places.
+    fn exchange(folder: &Path) {
+        let (other, moved) = (
+            folder.with_file_name("other"),
+            folder.with_file_name("moved"),
+        );
+        fs::rename(folder, &moved).unwrap();
+        fs::rename(&other, folder).unwrap();
+        fs::rename(moved, other).unwrap();
+    }
+
     /// The vault that comes instead is a whole one with the same password, so only its place tells it apart.
     #[test]
     fn the_list_of_a_replaced_vault_is_an_error() {
@@ -1523,15 +1534,7 @@ pub(crate) mod tests {
         let mut vault = new_vault(&folder);
         assert!(save(&mut vault, &folder, "made up", "").0.is_ok());
         for point in ["before the open", "after the open", "after the call"] {
-            change_at(point, &folder, |folder| {
-                let (other, moved) = (
-                    folder.with_file_name("other"),
-                    folder.with_file_name("moved"),
-                );
-                fs::rename(folder, &moved).unwrap();
-                fs::rename(&other, folder).unwrap();
-                fs::rename(moved, other).unwrap();
-            });
+            change_at(point, &folder, exchange);
             let refused = (Err(ListError::StorageError), VaultState::Locked);
             assert_eq!(list(&mut vault, &folder), refused, "{point}");
         }
@@ -1736,6 +1739,32 @@ pub(crate) mod tests {
             fs::copy(folder.with_file_name("whole"), folder.join(DATABASE)).unwrap();
             let (answer, _) = edit(&mut vault, &folder, true, "made up", None);
             assert_eq!(answer, Ok(Edited::Done), "{deletes}");
+        }
+    }
+
+    /// The vault that comes instead has a login with the same name and the same master password.
+    #[test]
+    fn a_change_and_a_delete_in_a_replaced_vault_are_errors_and_leave_the_new_one_alone() {
+        let home = Home::new("edit-replaced");
+        let folder = place(&home);
+        let other = folder.with_file_name("other");
+        let names = ["made up".to_owned()];
+        new_vault(&other);
+        fill(&other, &names, "", b"made-up other");
+        let mut vault = new_vault(&folder);
+        fill(&folder, &names, "", b"made-up own");
+        // The last round deletes the login of the vault that is moved away.
+        for deletes in [false, true] {
+            for point in ["before the open", "after the open", "after the call"] {
+                change_at(point, &folder, exchange);
+                let refused = (Err(ListError::StorageError), VaultState::Locked);
+                let answer = edit(&mut vault, &folder, deletes, "made up", None);
+                assert_eq!(answer, refused, "{deletes} {point}");
+                let shown = reveal(&mut vault, &folder, "made up", None);
+                let kept = (Ok(one(b"made-up other")), VaultState::Locked);
+                assert_eq!(shown, kept, "{deletes} {point}");
+                exchange(&folder);
+            }
         }
     }
 

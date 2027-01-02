@@ -1247,6 +1247,83 @@ fn a_login_that_is_not_named_in_full_is_not_touched() {
     }
 }
 
+/// With room for no username, a name alone still fits a login only when no other one has the name, whichever
+/// of the two the search meets first.
+#[test]
+fn a_name_alone_fits_only_a_single_login_when_there_is_no_room_for_usernames() {
+    for (low, random) in [("", "first"), ("first", "")] {
+        let place = Place::with_vault("login-edit-no-room");
+        let mut vault = opened(&place);
+        // The id of this one is low, so nearly every random id comes after it.
+        let payload = LoginPayload {
+            name: "two",
+            password: Some(BorrowedSecret::new(b"made-up old")),
+            username: Some(low).filter(|text| !text.is_empty()),
+        };
+        insert_sealed(&vault, &payload);
+        vault.add_login("two", random, b"made-up old").unwrap();
+        let before = rows(&vault);
+        let changed = vault.change_password(b"two", None, b"made-up new", 0);
+        assert_eq!(changed, Ok(Edited::NotInFull(vec![])), "{low:?}");
+        let deleted = vault.delete_login(b"two", None, 0);
+        assert_eq!(deleted, Ok(Edited::NotInFull(vec![])), "{low:?}");
+        assert!(rows(&vault) == before, "{low:?}");
+
+        let deleted = vault.delete_login(b"two", Some(b"first"), 0);
+        assert_eq!(deleted, Ok(Edited::Done), "{low:?}");
+        // The one without a username is now alone.
+        let changed = vault.change_password(b"two", None, b"made-up new", 0);
+        assert_eq!(changed, Ok(Edited::Done), "{low:?}");
+        assert!(saved(&vault) == [login("two", "", b"made-up new")]);
+        let deleted = vault.delete_login(b"two", None, 0);
+        assert_eq!(deleted, Ok(Edited::Done), "{low:?}");
+        assert!(rows(&vault).is_empty(), "{low:?}");
+    }
+}
+
+/// A damaged login behind all others shows where the search ends: with a name alone once more logins have the
+/// name than there is room for, and with a username only at the login that has it.
+#[test]
+fn only_a_name_alone_ends_the_search_when_too_many_logins_have_it() {
+    let place = Place::with_vault("login-edit-too-many");
+    let usernames = ["", "first", "second"];
+    let mut vault = filled(&place, &usernames.map(|username| ("three", username)));
+    // It does not open under another id, and no random id comes after this one.
+    run(
+        &vault,
+        &format!(
+            "INSERT INTO login SELECT x'{}', version_id, sealed FROM login LIMIT 1",
+            "FF".repeat(16)
+        ),
+    );
+    let before = rows(&vault);
+    for most in 0..5 {
+        let alone = if most < usernames.len() {
+            Ok(Edited::NotInFull(vec![]))
+        } else {
+            Err(StoreError::Damaged)
+        };
+        let other = (Some(&b"other"[..]), Err(StoreError::Damaged));
+        for (username, expected) in [(None, alone), other] {
+            let changed = vault.change_password(b"three", username, b"made-up new", most);
+            assert_eq!(changed, expected, "{most} {username:?}");
+            let deleted = vault.delete_login(b"three", username, most);
+            assert_eq!(deleted, expected, "{most} {username:?}");
+        }
+    }
+    assert!(rows(&vault) == before);
+    // One of the three is the last that the search meets, where there is room for no username.
+    for username in usernames.map(|username| Some(username.as_bytes())) {
+        let changed = vault.change_password(b"three", username, b"made-up new", 0);
+        assert_eq!(changed, Ok(Edited::Done), "{username:?}");
+    }
+    for username in usernames.map(|username| Some(username.as_bytes())) {
+        let deleted = vault.delete_login(b"three", username, 0);
+        assert_eq!(deleted, Ok(Edited::Done), "{username:?}");
+    }
+    assert!(rows(&vault) == before[3..]);
+}
+
 /// Each way in which a change or a delete fails leaves every row as it was.
 #[test]
 fn a_failed_change_or_delete_changes_nothing() {
@@ -1320,6 +1397,30 @@ fn a_damaged_login_ends_the_change_and_the_delete_that_meet_it() {
         assert_eq!(deleted, Err(StoreError::Damaged));
     }
     assert!(rows(&vault) == before);
+    drop(vault);
+
+    // No random id comes after this one, so a login that is named with its username is found before it.
+    let place = Place::with_vault("login-edit-row-behind");
+    let mut vault = filled(&place, &[("made-up name", "first")]);
+    run(
+        &vault,
+        &format!(
+            "INSERT INTO login SELECT x'{}', version_id, sealed FROM login",
+            "FF".repeat(16)
+        ),
+    );
+    let behind = rows(&vault).split_off(1);
+    assert_eq!(behind.len(), 1);
+    let asked = Some("first");
+    let changed = change(&mut vault, "made-up name", asked, b"made-up new");
+    assert_eq!(changed, Ok(Edited::Done));
+    assert!(rows(&vault).split_off(1) == behind);
+    let found = search(&vault, "made-up name", asked);
+    assert_eq!(found, one("first", b"made-up new"));
+    let deleted = delete(&mut vault, "made-up name", asked);
+    assert_eq!(deleted, Ok(Edited::Done));
+    assert!(rows(&vault) == behind);
+    drop(vault);
 
     let place = Place::with_vault("login-edit-page");
     let whole = save_long(&place);
