@@ -386,8 +386,7 @@ fn is_free(folder: &Path) -> bool {
 }
 
 /// The state of a vault whose look or open ended with this error (ADR 0060, amendment of 2026-12-31,
-/// point 4).
-/// Only a name that nothing has counts as no vault.
+/// point 4). Only a name that nothing has counts as no vault.
 const fn state_after(error: StoreError) -> VaultState {
     let fault = match error {
         StoreError::NotFound => return VaultState::Uninitialized,
@@ -858,7 +857,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_setup_after_the_open_vault_was_moved_makes_a_new_one() {
+    fn a_setup_after_the_vault_was_moved_makes_a_new_one() {
         let home = Home::new("moved");
         let folder = place(&home);
         let mut vault = Vault::open(&folder);
@@ -874,7 +873,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn without_an_open_vault_a_save_is_refused_as_locked() {
+    fn without_a_vault_a_save_and_a_list_are_refused_as_locked() {
         let home = Home::new("locked");
         let folder = place(&home);
         let mut vault = Vault::open(&folder);
@@ -917,7 +916,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_text_that_breaks_a_rule_is_refused_and_the_vault_stays_open() {
+    fn a_text_that_breaks_a_rule_is_refused_before_the_open() {
         let home = Home::new("text");
         let folder = place(&home);
         let mut vault = new_vault(&folder);
@@ -1119,7 +1118,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_list_has_every_login_of_the_open_vault() {
+    fn the_list_has_every_login_of_the_vault() {
         let home = Home::new("list");
         let folder = place(&home);
         let mut vault = Vault::open(&folder);

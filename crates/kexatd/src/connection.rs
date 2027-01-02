@@ -611,6 +611,15 @@ mod tests {
             assert!(list(&stream, 10, None).0.is_ok());
             assert_eq!(list_with(&stream, 11, None, WRONG), not_opened);
             assert_eq!(list(&stream, 12, after), not_kept);
+
+            // So does a vault that is away for one part, also when the same one is there again.
+            assert!(list(&stream, 13, None).0.is_ok());
+            let moved = folder.with_file_name("moved");
+            fs::rename(folder, &moved).unwrap();
+            let locked = (Err(ListError::VaultLocked), VaultState::Uninitialized);
+            assert_eq!(list(&stream, 14, after), locked);
+            fs::rename(&moved, folder).unwrap();
+            assert_eq!(list(&stream, 15, after), not_kept);
         });
     }
 
