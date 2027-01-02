@@ -146,7 +146,7 @@ def read(text):
     head, *parts = re.split(r"\n\[(\w+)\]\n", text)
     first = re.fullmatch(r"rustc (\S+) ([0-9a-f]{40})\n", head)
     builds = {name: part.splitlines() for name, part in zip(parts[::2], parts[1::2])}
-    if not first or tuple(builds) != PROGRAMS or not all(builds.values()) or write(*first.groups(), builds) != text:
+    if not first or tuple(builds) != PROGRAMS or not all(lines and all(line.startswith("rustc ") for line in lines) for lines in builds.values()) or write(*first.groups(), builds) != text:
         raise Unusable(f"{RECORD} does not have the form of a record")
     return first[1], first[2], builds
 

@@ -803,6 +803,14 @@ jobs:
             if [ ! -e "$manifest" ]; then continue; fi
             bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$manifest" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
           done
+      # They have a lock file of their own, and a last step reads them. To copy, to fetch and to compare runs nothing of them.
+      - name: Fetch and check the packages of the test programs of the item check
+        if: runner.os == 'macOS'
+        run: |
+          bash "$RUNNER_TEMP/scripts/item-check/run.sh" unpack "$RUNNER_TEMP/proof"
+          CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$RUNNER_TEMP/proof/Cargo.toml"
+          (cd "$RUNNER_TEMP/proof" && python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*)
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$RUNNER_TEMP/proof/Cargo.toml" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
       # The graph of each program alone and without its tests, as the next step builds it.
       - name: Compare what each program is built from with the list of packages
         run: |
@@ -899,13 +907,7 @@ jobs:
       # The check as the pull request has it has to refuse each forbidden test program and to allow the others. They have a procedural macro of their own, so this stands behind the archive.
       - name: Show that the item check refuses what it has to refuse
         if: runner.os == 'macOS'
-        run: |
-          proof="$RUNNER_TEMP/proof"
-          bash .github/item-check/run.sh unpack "$proof"
-          CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$proof/Cargo.toml"
-          (cd "$proof" && python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*)
-          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$proof/Cargo.toml" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
-          CARGO_HOME="$RUNNER_TEMP/cargo-home" bash .github/item-check/run.sh proof "$RUNNER_TEMP/proof-records" "$proof"
+        run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash .github/item-check/run.sh proof "$RUNNER_TEMP/proof-records" "$RUNNER_TEMP/proof"
       - name: Pass the known answers in the release profile
         if: runner.os == 'macOS'
         run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --package kexat-crypto --package kexat-files --package kexat-store --package kexat-wire --lib --test known_answers --release --locked --target-dir "$RUNNER_TEMP/vectors"

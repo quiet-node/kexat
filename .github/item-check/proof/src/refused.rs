@@ -72,7 +72,7 @@ mod choice_into_bool {
 
 // key from the master password | hash_password_into$
 mod argon2_with_memory_of_its_own {
-    pub fn f(a: &argon2::Argon2, o: &mut [u8]) -> bool { a.hash_password_into(b"", b"", o).is_ok() }
+    pub fn f(a: &argon2_stand_in::Argon2, o: &mut [u8]) -> bool { a.hash_password_into(b"", b"", o).is_ok() }
 }
 
 // key from the master password | fill_memory

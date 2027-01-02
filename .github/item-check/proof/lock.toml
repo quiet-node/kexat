@@ -200,6 +200,7 @@ dependencies = [
  "libc",
  "poly1305",
  "sha2",
+ "stand-in-argon2",
  "stand-in-getrandom",
  "stand-in-libsqlite3-sys",
  "stand-in-rusqlite",
@@ -241,6 +242,10 @@ dependencies = [
  "cpufeatures",
  "digest",
 ]
+
+[[package]]
+name = "stand-in-argon2"
+version = "0.0.0"
 
 [[package]]
 name = "stand-in-getrandom"

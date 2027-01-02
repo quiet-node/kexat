@@ -3,7 +3,7 @@
 #
 # Usage, on a GitHub-hosted runner:
 #   run.sh workspace FOLDER    read every library and program of the workspace in the current folder; the packages have been fetched into the folder that CARGO_HOME names
-#   run.sh unpack PROOF        write the test programs under proof/ into the new folder PROOF as a workspace that Cargo can read, with the list of packages of the current folder beside it
+#   run.sh unpack PROOF        write the test programs under .github/item-check/proof in the current folder into the new folder PROOF as a workspace that Cargo can read, with the list of packages of the current folder beside it; this runs nothing of the current folder
 #   run.sh proof FOLDER PROOF  read the test programs in PROOF and require that each is refused or allowed as it says; their packages have been fetched into the folder that CARGO_HOME names
 # FOLDER is new and gets the reader, the records and the build.
 set -euo pipefail
@@ -13,7 +13,7 @@ read -r nightly version < "$here/nightly.txt"
 target=aarch64-apple-darwin
 if [ "$mode" = unpack ]; then
   # The two files have other names in the repository, where every package is a member of the workspace.
-  cp -R "$here/proof" "$2"
+  cp -R .github/item-check/proof "$2"
   for folder in "$2" "$2"/stand-ins/*; do mv "$folder/manifest.toml" "$folder/Cargo.toml"; done
   mv "$2/lock.toml" "$2/Cargo.lock"
   mkdir "$2/third_party"

@@ -111,15 +111,14 @@ class CheckItemsTest(unittest.TestCase):
                 self.assertEqual(self.one("kexat_b::f\t" + record, "kexat_b.lib"), code)
         self.assertEqual(self.one("kexat_a::f\tcall\tq::good\tq"), 1)
 
-    def test_what_runs_no_code_of_a_package_needs_no_row(self):
+    def test_dropping_a_listed_value_alone_needs_no_row(self):
+        """ADR 0045 (amendment of 2026-12-27, item 2) always allows it. The handling of a result has a row like any other use."""
         failed, tag, other = "kexat_a::Failed", "p::T<#5>", "p::Error"
         residual = "core::ops::try_trait::FromResidual<core::result::Result<!, {}>>>::from_residual"
         cases = {
             "through\tcore::mem::drop": 0,
             "through\tcore::mem::forget": 1,
-            "through\tcore::result::Result::<T, E>::map_err": 0,
-            f"call\t<core::result::Result<{tag}, {failed}> as {residual.format(failed)}": 0,
-            f"call\t<core::result::Result<{tag}, {other}> as {residual.format(other)}": 0,
+            "through\tcore::result::Result::<T, E>::map_err": 1,
             f"call\t<core::result::Result<{tag}, {failed}> as {residual.format(other)}": 1,
             f"call\t<core::result::Result<{tag}, x::Two<u8, {failed}>> as {residual.format(failed)}": 1,
         }
