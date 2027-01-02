@@ -7,7 +7,7 @@ use zeroize::Zeroize;
 pub(crate) struct Failed;
 
 pub(crate) fn random_bytes(out: &mut [u8; 32]) -> Result<(), Failed> {
-    fn with_the_error(out: &mut [u8; 32]) -> Result<(), getrandom::Error> { getrandom::fill(out) }
+    let with_the_error = |out: &mut [u8; 32]| -> Result<(), getrandom::Error> { getrandom::fill(out) };
     with_the_error(out).map_err(|_| Failed)?;
     getrandom::fill(out).map_err(|_| Failed)
 }

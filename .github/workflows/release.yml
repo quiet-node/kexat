@@ -1,4 +1,4 @@
-# Publishes Kexat 0.0.2 as a pre-release when its tag is pushed. A later version needs its own tag here first (ADR 0059, amendments of 2027-01-01 and 2027-01-02; ADR 0054, amendment of 2027-01-01, the programs for the release).
+# Publishes Kexat 0.0.2 as a pre-release when its tag is pushed. The tag goes on the commit on `main` that brings the version number, never on an earlier one (ADR 0045, amendment of 2027-01-02 on the compiler commands, item 7). A later version needs its own tag here first (ADR 0059, amendments of 2027-01-01 and 2027-01-02; ADR 0054, amendment of 2027-01-01, the programs for the release).
 name: Release
 
 on:

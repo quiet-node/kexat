@@ -85,7 +85,7 @@ def value(command, option):
 
 def is_program(command):
     """Say whether a command makes a program or a test, and not a build script."""
-    return "--test" in command or "--crate-type bin" in command and not value(command, "--crate-name ")[0].startswith(BUILD_SCRIPT)
+    return "--test" in command or "--crate-type bin" in command and not "".join(value(command, "--crate-name ")).startswith(BUILD_SCRIPT)
 
 
 def faults(name, found, rows):

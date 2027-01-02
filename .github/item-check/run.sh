@@ -9,8 +9,6 @@
 set -euo pipefail
 mode=$1
 here=$(cd "$(dirname "$0")" && pwd)
-read -r nightly version < "$here/nightly.txt"
-target=aarch64-apple-darwin
 if [ "$mode" = unpack ]; then
   # The two files have other names in the repository, where every package is a member of the workspace.
   cp -R .github/item-check/proof "$2"
@@ -20,6 +18,8 @@ if [ "$mode" = unpack ]; then
   cp third_party/ALLOWLIST.md "$2/third_party/"
   exit
 fi
+read -r nightly version < "$here/nightly.txt"
+target=aarch64-apple-darwin
 mkdir "$2" # Stops when it is there: records of an earlier run could stand in for missing ones.
 out=$(cd "$2" && pwd)
 mkdir "$out/records"
