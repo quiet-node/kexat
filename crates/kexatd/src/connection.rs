@@ -106,7 +106,7 @@ fn requests(
     let mut listed: Option<Place> = None;
     // The hello has the operation id 1.
     for op_id in 2..=u64::MAX {
-        let (request, _held, secret, master_password) = next_request(stream, op_id)?;
+        let (request, _held, [secret, second, master_password]) = next_request(stream, op_id)?;
         match request {
             Request::Setup {
                 master_password_length,
@@ -173,13 +173,22 @@ fn requests(
             Request::SetValue {
                 target,
                 password_length,
+                again_length,
                 master_password_length,
             } => {
                 let entry = Entry {
                     buffer: master_password,
                     length: master_password_length,
                 };
-                let new = Some((secret, password_length));
+                let new = Entry {
+                    buffer: secret,
+                    length: password_length,
+                };
+                let again = Entry {
+                    buffer: second,
+                    length: again_length,
+                };
+                let new = Some([new, again]);
                 let (outcome, state) = ask(jobs, |answer| Job::Edit(target, new, entry, answer))?;
                 let outcome = outcome.as_ref().map_err(|error| *error);
                 write_edit_reply(&mut limited(stream)?, op_id, Edit::SetValue, state, outcome)
@@ -209,10 +218,11 @@ fn requests(
 }
 
 /// Waits without a limit for the first byte of the next request, then reads the rest in the time for a
-/// frame (ADR 0060 section 1, Deadlines). Of the two buffers, the first holds the password of a login or the
-/// second entry of a setup at its start, and only zero bytes for a list and a login to show or delete. The second one
-/// holds the master password at its start. Their drop wipes them, also after an error in the middle of a
-/// password. The guard of [`PASSWORDS`] has to outlive both.
+/// frame (ADR 0060 section 1, Deadlines). Of the three buffers, the first holds the password of a login or the
+/// second entry of a setup at its start, and only zero bytes for a list and a login to show or delete. The
+/// second one holds the second entry of a new password, and only zero bytes for every other request. The third
+/// one holds the master password at its start. Their drop wipes them, also after an error in the middle of a
+/// password. The guard of [`PASSWORDS`] has to outlive them.
 ///
 /// # Errors
 ///
@@ -221,7 +231,7 @@ fn requests(
 fn next_request(
     stream: &UnixStream,
     op_id: u64,
-) -> Result<(Request, RwLockReadGuard<'static, ()>, SecretBuf, SecretBuf), FrameError> {
+) -> Result<(Request, RwLockReadGuard<'static, ()>, [SecretBuf; 3]), FrameError> {
     let mut idle = stream;
     let mut first = [0];
     // The frame before has left its timeout on the socket. macOS refuses this call when the peer has
@@ -231,17 +241,20 @@ fn next_request(
     let held = PASSWORDS.read().unwrap_or_else(PoisonError::into_inner);
     let no_memory = FrameError::Stream(io::ErrorKind::OutOfMemory);
     let mut secret = SecretBuf::new(LONGEST_PASSWORD).map_err(|_| no_memory)?;
+    let mut second = SecretBuf::new(LONGEST_PASSWORD).map_err(|_| no_memory)?;
     let mut master_password = SecretBuf::new(LONGEST_MASTER_PASSWORD).map_err(|_| no_memory)?;
     let secret_bytes = <&mut [u8; LONGEST_PASSWORD]>::try_from(secret.expose_mut());
+    let second_bytes = <&mut [u8; LONGEST_PASSWORD]>::try_from(second.expose_mut());
     let master_bytes = <&mut [u8; LONGEST_MASTER_PASSWORD]>::try_from(master_password.expose_mut());
     let mut frame = first.as_slice().chain(limited(stream)?);
     let request = read_request(
         &mut frame,
         op_id,
         secret_bytes.map_err(|_| no_memory)?,
+        second_bytes.map_err(|_| no_memory)?,
         master_bytes.map_err(|_| no_memory)?,
     )?;
-    Ok((request, held, secret, master_password))
+    Ok((request, held, [secret, second, master_password]))
 }
 
 /// The stream with the time for one frame, which starts now.
@@ -762,7 +775,7 @@ mod tests {
         let typed = master(typed);
         match edit {
             Edit::SetValue => {
-                write_set_value(&mut stream, op_id, name, username, CANARY, &typed).unwrap();
+                write_set_value(&mut stream, op_id, name, username, [CANARY; 2], &typed).unwrap();
             }
             Edit::DeleteItem => {
                 write_delete_item(&mut stream, op_id, name, username, &typed).unwrap();
@@ -785,7 +798,11 @@ mod tests {
             set_up(&connect());
             fill(folder, &["one".to_owned()], "", b"made-up old");
             fill(folder, &["two".to_owned()], "me", b"made-up old");
-            for (edit, op_id) in edits.into_iter().zip([4_u64, 8]) {
+            let entries = [CANARY, b"made-up other"];
+            write_set_value(&mut &stream, 4, "one", None, entries, &master(MASTER)).unwrap();
+            let differ = read_edit_reply(&mut &reply(&stream)[..], 4, Edit::SetValue).unwrap();
+            assert_eq!(differ, (Ok(Edited::EntriesDiffer), locked));
+            for (edit, op_id) in edits.into_iter().zip([5_u64, 9]) {
                 let ask = |at: u64, asked, typed| {
                     edit_with(&stream, op_id.checked_add(at).unwrap(), edit, asked, typed)
                 };
@@ -881,7 +898,7 @@ mod tests {
             let (found, _, shown) = reveal_with(&stream, 5, asked, typed.expose());
             assert!(matches!(found, Ok(Revealed::One { .. })));
             assert_eq!(shown[..], password);
-            write_set_value(&mut &stream, 6, name, asked.1, &password, &typed).unwrap();
+            write_set_value(&mut &stream, 6, name, asked.1, [&password; 2], &typed).unwrap();
             write_delete_item(&mut &stream, 7, name, asked.1, &typed).unwrap();
             for (op_id, edit) in [(6, Edit::SetValue), (7, Edit::DeleteItem)] {
                 let (answer, _) = read_edit_reply(&mut &reply(&stream)[..], op_id, edit).unwrap();
@@ -935,7 +952,7 @@ mod tests {
         write_setup(&mut setup, 2, &typed, &typed).unwrap();
         write_list(&mut list, 2, None, &typed).unwrap();
         write_reveal(&mut reveal, 2, "made up", None, &typed).unwrap();
-        write_set_value(&mut change, 2, "made up", None, CANARY, &typed).unwrap();
+        write_set_value(&mut change, 2, "made up", None, [CANARY; 2], &typed).unwrap();
         write_delete_item(&mut delete, 2, "made up", None, &typed).unwrap();
         for frame in [save, setup, list, reveal, change, delete] {
             // In the header, in the first field, before the last password, and before its last byte.

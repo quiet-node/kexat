@@ -155,32 +155,39 @@ fn add_from_terminal(
         username: username.map_or_else(|| ask("Username (may be empty): "), Ok)?,
     };
     login.check()?;
-    let (password, length) = ask_password(c"Password (not shown): ", unread)?;
+    let [(password, length), (again, again_length)] =
+        ask_password(c"Password (not shown): ", unread)?;
+    // It also finds a password of which a closed terminal handed over only a part.
+    if !same_password(filled(&password, length)?, filled(&again, again_length)?) {
+        return Err(Problem::PasswordsDiffer);
+    }
+    // Only the comparison needs it, and the next question can wait long, so it is wiped here (AGENTS.md
+    // section 7.2).
+    drop(again);
     ask_and_save(stream, &login, filled(&password, length)?)
 }
 
-/// Asks twice for the password of a login, the first time with this question, and returns its buffer with its
-/// length. `unread` gives the problem of a question without an answer.
+/// Asks twice for the password of a login, the first time with this question, and returns the buffer of each
+/// entry with its length. Both have a byte, and the caller has them compared. `unread` gives the problem of a
+/// question without an answer.
 ///
 /// # Errors
 ///
-/// Those of `unread`, [`Problem::EmptyPassword`] and [`Problem::PasswordsDiffer`].
+/// Those of `unread`, [`Problem::EmptyPassword`], and [`Problem::PasswordsDiffer`] if only the second entry is
+/// empty.
 pub(crate) fn ask_password(
     question: &CStr,
     unread: fn(HiddenError) -> Problem,
-) -> Result<(SecretBuf, usize), Problem> {
-    let (password, length) = ask_hidden(question, unread)?;
-    if length == 0 {
+) -> Result<[(SecretBuf, usize); 2], Problem> {
+    let first = ask_hidden(question, unread)?;
+    if first.1 == 0 {
         return Err(Problem::EmptyPassword);
     }
-    // It also finds a password of which a closed terminal handed over only a part. Only the comparison needs
-    // it, and the next question can wait long, so it is wiped here (AGENTS.md section 7.2).
-    let (again, again_length) = ask_hidden(c"The same password again: ", unread)?;
-    if same_password(filled(&password, length)?, filled(&again, again_length)?) {
-        Ok((password, length))
-    } else {
-        Err(Problem::PasswordsDiffer)
+    let again = ask_hidden(c"The same password again: ", unread)?;
+    if again.1 == 0 {
+        return Err(Problem::PasswordsDiffer);
     }
+    Ok([first, again])
 }
 
 /// Asks for the master password and sends the login with it.

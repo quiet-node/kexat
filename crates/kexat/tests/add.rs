@@ -483,6 +483,16 @@ fn a_login_is_changed_and_then_deleted() {
     ];
     let refused = home.run(&["change", "site", "me"], "", &answers);
     assert_eq!(refused, problem(1, KEY_NOT_OPENED));
+    // `kexatd` finds that these two differ, so the master password is asked before.
+    for other in ["made-up other", "made-up new "] {
+        let answers = [
+            (CHANGE, "made-up new"),
+            (AGAIN, other),
+            (MASTER, MASTER_PASSWORD),
+        ];
+        let refused = home.run(&["change", "site", "me"], "", &answers);
+        assert_eq!(refused, problem(1, PASSWORDS_DIFFER));
+    }
     let refused = home.run(&["delete", "site", "me"], "", &[(DELETE, wrong)]);
     assert_eq!(refused, problem(1, KEY_NOT_OPENED));
     shows(&["site", "me"], "me", PASSWORD);
@@ -501,10 +511,10 @@ fn a_login_is_changed_and_then_deleted() {
     assert!(!holds_password(&home.folder()));
 }
 
-/// Nothing is sent before both entries of the new password are equal, and nothing is asked for a name that no
-/// login can have.
+/// Nothing is sent without two entries that a password can be, and nothing is asked for a name that no login
+/// can have.
 #[test]
-fn a_change_is_sent_only_after_two_equal_entries() {
+fn a_change_is_sent_only_after_two_entries() {
     let home = Home::new("edit-entries");
     let sent = made_up_kexatd(&home, VaultState::Locked);
     let words = ["change", "site", "me"];
@@ -512,11 +522,8 @@ fn a_change_is_sent_only_after_two_equal_entries() {
     for (answers, sentence) in [
         (&[(CHANGE, "")][..], EMPTY_PASSWORD),
         (&[(CHANGE, long.as_str())], LONG_NEW),
-        (
-            &[(CHANGE, PASSWORD), (AGAIN, "made-up other")],
-            PASSWORDS_DIFFER,
-        ),
         (&[(CHANGE, PASSWORD), (AGAIN, "")], PASSWORDS_DIFFER),
+        (&[(CHANGE, PASSWORD), (AGAIN, long.as_str())], LONG_NEW),
     ] {
         assert_eq!(home.run(&words, "", answers), problem(1, sentence));
         assert_eq!(sent.recv_timeout(LIMIT), Ok(None));
@@ -541,7 +548,7 @@ fn a_lost_answer_to_a_change_or_a_delete_is_named_and_nothing_is_sent_again() {
         let change = [&["change"], login].concat();
         let lost = home.run(&change, "", &to_change(PASSWORD));
         assert_eq!(lost, problem(4, CHANGE_UNKNOWN));
-        let asked = [login, &[PASSWORD, MASTER_PASSWORD]].concat();
+        let asked = [login, &[PASSWORD, PASSWORD, MASTER_PASSWORD]].concat();
         let asked = asked.iter().map(|text| text.as_bytes().to_vec()).collect();
         assert_eq!(sent.recv_timeout(LIMIT), Ok(Some(asked)));
 
@@ -639,9 +646,9 @@ fn without_a_terminal_the_command_ends_at_once() {
 }
 
 /// What a made-up `kexatd` gets after the hello: the name, the username and the password of a login, if it is
-/// one, the name and a given username of a login to show, to change or to delete, the new password of one to
-/// change, and the master password. It is `None` if the
-/// connection ends without one more byte.
+/// one, the name and a given username of a login to show, to change or to delete, the two entries of the new
+/// password of one to change, and the master password. It is `None` if the connection ends without one more
+/// byte.
 type Sent = Option<Vec<Vec<u8>>>;
 
 /// A made-up `kexatd` with a vault in this state, which ends with the test program. It sends what it gets on
@@ -670,8 +677,10 @@ fn read_sent(stream: &mut UnixStream) -> Sent {
     }
     let mut frame = first.as_slice().chain(stream);
     let mut password = [0; LONGEST_PASSWORD];
+    let mut again = [0; LONGEST_PASSWORD];
     let mut master = [0; LONGEST_MASTER_PASSWORD];
-    let (mut fields, length) = match read_request(&mut frame, 2, &mut password, &mut master) {
+    let request = read_request(&mut frame, 2, &mut password, &mut again, &mut master);
+    let (mut fields, length) = match request {
         Ok(Request::CreateSecret {
             login,
             master_password_length,
@@ -702,11 +711,13 @@ fn read_sent(stream: &mut UnixStream) -> Sent {
         Ok(Request::SetValue {
             target,
             password_length,
+            again_length,
             master_password_length,
         }) => {
             let fields = [target.name].into_iter().chain(target.username);
-            let new = password[..password_length].to_vec();
-            (fields.chain([new]).collect(), master_password_length)
+            let new = [&password[..password_length], &again[..again_length]];
+            let fields = fields.chain(new.map(<[u8]>::to_vec)).collect();
+            (fields, master_password_length)
         }
         _ => panic!("another request"),
     };

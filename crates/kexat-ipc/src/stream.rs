@@ -230,8 +230,9 @@ mod tests {
             let again = MasterPassword::new(b"another made-up entry").unwrap();
             write_setup(&mut client, op_id, &master, &again).unwrap();
             let mut password = [0; LONGEST_PASSWORD];
+            let mut second = [0; LONGEST_PASSWORD];
             let mut typed = [0; LONGEST_MASTER_PASSWORD];
-            let request = read_request(&mut server, op_id, &mut password, &mut typed);
+            let request = read_request(&mut server, op_id, &mut password, &mut second, &mut typed);
             let expected = Request::Setup {
                 master_password_length: 23,
                 again_length: 21,
@@ -241,7 +242,7 @@ mod tests {
             write_setup_reply(&mut server, op_id, state, outcome).unwrap();
             assert_eq!(read_setup_reply(&mut client, op_id), Ok((outcome, state)));
             write_create_secret(&mut client, op_id, "name", "", b"made up", &master).unwrap();
-            let request = read_request(&mut server, op_id, &mut password, &mut typed);
+            let request = read_request(&mut server, op_id, &mut password, &mut second, &mut typed);
             let (name, username, password_length) = (b"name".to_vec(), Vec::new(), 7);
             let login = NewLogin {
                 name,

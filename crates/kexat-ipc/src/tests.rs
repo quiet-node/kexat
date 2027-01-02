@@ -109,7 +109,8 @@ enum Got {
     Listed(Result<ListPart, ListError>, VaultState),
     /// The request that names a login, the login, the new password, which only one of them has, and the
     /// master password.
-    Wanted(Reader, Target, Vec<u8>, Vec<u8>),
+    /// With both entries of a new password.
+    Wanted(Reader, Target, Vec<Vec<u8>>, Vec<u8>),
     /// What was found, and the password.
     Found(Result<Revealed, ListError>, Vec<u8>, VaultState),
     Edited(Result<Edited, ListError>, VaultState),
@@ -143,10 +144,15 @@ impl Reader {
             Hello => read_hello(peer).map(|()| Got::Nothing).map_err(Frame),
             HelloReply => read_hello_reply(peer).map(Got::State),
             Setup | Create | List | Reveal | SetValue | DeleteItem => {
-                let (outcome, secret, master) = request(peer);
+                let (outcome, [secret, again], master) = request(peer);
                 let secret = |length| start(&secret, length);
+                let again = |length| start(&again, length);
                 let master = |length| start(&master, length);
-                Ok(match outcome.map_err(Frame)? {
+                let outcome = outcome.map_err(Frame)?;
+                if !matches!(outcome, Request::SetValue { .. }) {
+                    assert_eq!(again(0), []);
+                }
+                Ok(match outcome {
                     Request::Setup {
                         master_password_length,
                         again_length,
@@ -170,21 +176,25 @@ impl Reader {
                     Request::Reveal {
                         target,
                         master_password_length,
-                    } => Got::Wanted(Reveal, target, secret(0), master(master_password_length)),
+                    } => {
+                        assert_eq!(secret(0), []);
+                        Got::Wanted(Reveal, target, vec![], master(master_password_length))
+                    }
                     Request::SetValue {
                         target,
                         password_length,
+                        again_length,
                         master_password_length,
                     } => {
-                        let typed = master(master_password_length);
-                        Got::Wanted(SetValue, target, secret(password_length), typed)
+                        let entries = vec![secret(password_length), again(again_length)];
+                        Got::Wanted(SetValue, target, entries, master(master_password_length))
                     }
                     Request::DeleteItem {
                         target,
                         master_password_length,
                     } => {
-                        let typed = master(master_password_length);
-                        Got::Wanted(DeleteItem, target, secret(0), typed)
+                        assert_eq!(secret(0), []);
+                        Got::Wanted(DeleteItem, target, vec![], master(master_password_length))
                     }
                 })
             }
@@ -219,6 +229,14 @@ impl Reader {
             SetValueReply => Edit::SetValue,
             _ => Edit::DeleteItem,
         }
+    }
+
+    /// [`EDITED`] for this reply. To delete a login has no answer on two entries.
+    fn edited(self) -> [(EditExample, u32, &'static [u32]); 7] {
+        EDITED.map(|(answer, code, beside)| {
+            let never = code == 31 && self == DeleteItemReply;
+            (answer, code, if never { &[] } else { beside })
+        })
     }
 
     /// Reads the bytes with more behind them, and gives the number of bytes taken too.
@@ -269,7 +287,9 @@ impl Reader {
             ListReply => LISTS.map(|(_, code, beside)| (code, beside)).to_vec(),
             RevealReply => FOUND.map(|(_, code, beside)| (code, beside)).to_vec(),
             SetValueReply | DeleteItemReply => {
-                EDITED.map(|(_, code, beside)| (code, beside)).to_vec()
+                let codes = self.edited().map(|(_, code, beside)| (code, beside));
+                let given = codes.into_iter().filter(|(_, beside)| !beside.is_empty());
+                given.collect()
             }
             Hello | Setup | Create | List | Reveal | SetValue | DeleteItem => Vec::new(),
         }
@@ -280,7 +300,7 @@ impl Reader {
         match (self, place) {
             (Create, 0) => vec![0, 257, 0x0100_0000, 0xFFFF_FFFF],
             (Create, 1) => vec![257, 0x0100_0000, 0xFFFF_FFFF],
-            (Create | SetValue, 2) => vec![0, 1025, 0x0100_0000, 0xFFFF_FFFF],
+            (Create | SetValue, 2) | (SetValue, 3) => vec![0, 1025, 0x0100_0000, 0xFFFF_FFFF],
             (Reveal | SetValue | DeleteItem, 0) => vec![0, 257, 0x0100_0000, 0xFFFF_FFFF],
             (Reveal | SetValue | DeleteItem, 1) | (RevealReply, 9) => {
                 vec![257, 0x0100_0000, 0xFFFF_FFFF]
@@ -303,7 +323,8 @@ impl Reader {
             Setup => vec![field(0x20, MASTER), field(0x21, AGAIN)],
             HelloReply => self.reply(0, [2, 4, 12], BUILD),
             SetupReply => self.reply(3, [2, 4, 12], BUILD),
-            Create | SetValue => login(NAME, USERNAME, PASSWORD),
+            Create => login(NAME, USERNAME, PASSWORD),
+            SetValue => wanted(&target(NAME, Some(USERNAME)), &[PASSWORD, AGAIN], MASTER),
             CreateReply | ListReply | RevealReply | SetValueReply | DeleteItemReply => {
                 self.reply(0, [3, 0, 0], BUILD)
             }
@@ -376,28 +397,30 @@ fn target(name: &[u8], username: Option<&[u8]>) -> Target {
     }
 }
 
-/// The fields of a request that names a login. The password is there only if it has a byte.
-fn wanted(target: &Target, password: &[u8], typed: &[u8]) -> Vec<Vec<u8>> {
+/// The fields of a request that names a login, with the two entries of a new password or none.
+fn wanted(target: &Target, passwords: &[&[u8]], typed: &[u8]) -> Vec<Vec<u8>> {
     let username = target.username.iter().map(|text| field(0x11, text));
-    let password = (!password.is_empty()).then(|| field(0x15, password));
+    let passwords = passwords.iter().zip([0x15, 0x16]);
+    let passwords = passwords.map(|(entry, tag)| field(tag, entry));
     let name = [field(0x10, &target.name)].into_iter();
-    let fields = name.chain(username).chain(password);
+    let fields = name.chain(username).chain(passwords);
     fields.chain([field(0x20, typed)]).collect()
 }
 
-/// Reads a request with the operation id 2. Gives the two buffers too: that for the password of a login or
-/// the second entry of setup, and that for the master password.
+/// Reads a request with the operation id 2. Gives the three buffers too: that for the password of a login or
+/// the second entry of setup, that for the second entry of a new password, and that for the master password.
 fn request(
     peer: &mut impl Read,
 ) -> (
     Result<Request, FrameError>,
-    [u8; LONGEST_PASSWORD],
+    [[u8; LONGEST_PASSWORD]; 2],
     [u8; LONGEST_MASTER_PASSWORD],
 ) {
     let mut secret = [UNTOUCHED; LONGEST_PASSWORD];
+    let mut again = [UNTOUCHED; LONGEST_PASSWORD];
     let mut master = [UNTOUCHED; LONGEST_MASTER_PASSWORD];
-    let outcome = read_request(peer, 2, &mut secret, &mut master);
-    (outcome, secret, master)
+    let outcome = read_request(peer, 2, &mut secret, &mut again, &mut master);
+    (outcome, [secret, again], master)
 }
 
 /// The secret of `length` bytes at the start of `buffer`. Nothing may have been written behind it.
@@ -547,7 +570,7 @@ const EDITS: [Reader; 2] = [SetValueReply, DeleteItemReply];
 
 /// The same for both of them, with one example of each answer, from the amendment on these calls.
 type EditExample = fn() -> Result<Edited, ListError>;
-const EDITED: [(EditExample, u32, &[u32]); 6] = [
+const EDITED: [(EditExample, u32, &[u32]); 7] = [
     (|| Ok(Edited::Done), 0, &[3]),
     (|| Err(ListError::VaultLocked), 3, &[1, 2]),
     (|| Ok(Edited::NoLogin), 4, &[3]),
@@ -558,6 +581,7 @@ const EDITED: [(EditExample, u32, &[u32]); 6] = [
     ),
     (|| Err(ListError::StorageError), 17, &[1, 2, 3]),
     (|| Err(ListError::KeyNotOpened), 30, &[3]),
+    (|| Ok(Edited::EntriesDiffer), 31, &[3]),
 ];
 
 const REFUSALS: [(ReplyError, u32); 2] = [(ReplyError::Outdated, 1), (ReplyError::Refused, 2)];
@@ -571,9 +595,14 @@ fn valid(reader: Reader) -> Vec<(Vec<u8>, Outcome)> {
             Create => Got::Login([NAME, USERNAME, PASSWORD, MASTER].map(<[u8]>::to_vec)),
             List => Got::After(Some(ID), MASTER.to_vec()),
             Reveal | SetValue | DeleteItem => {
-                let password = if reader == SetValue { PASSWORD } else { &[] };
+                let passwords = if reader == SetValue {
+                    &[PASSWORD, AGAIN][..]
+                } else {
+                    &[]
+                };
+                let passwords = passwords.iter().map(|entry| entry.to_vec()).collect();
                 let target = target(NAME, Some(USERNAME));
-                Got::Wanted(reader, target, password.to_vec(), MASTER.to_vec())
+                Got::Wanted(reader, target, passwords, MASTER.to_vec())
             }
             _ => Got::Nothing,
         };
@@ -608,7 +637,7 @@ fn valid(reader: Reader) -> Vec<(Vec<u8>, Outcome)> {
                 }
             }
             SetValueReply | DeleteItemReply => {
-                for (answer, code, beside) in EDITED {
+                for (answer, code, beside) in reader.edited() {
                     add(code, beside, Got::Edited(answer(), state));
                 }
             }
@@ -687,15 +716,18 @@ fn one_example_of_each_message_has_the_bytes_of_the_record() {
     );
     is(found(several(2)), &expected);
     let typed = || master(MASTER);
+    let entries = [PASSWORD, AGAIN];
     let set = |username| {
-        written(|to| write_set_value(to, 2, "Made-up mail", username, PASSWORD, &typed()))
+        written(|to| write_set_value(to, 2, "Made-up mail", username, entries, &typed()))
     };
-    let expected = "00000053 0001 0014 0000000000000002 0010 0000000c 4d6164652d7570206d61696c
+    let expected = "0000006e 0001 0014 0000000000000002 0010 0000000c 4d6164652d7570206d61696c
         0011 00000008 736f6d65626f6479 0015 00000010 6d6164652d75702070617373776f7264
+        0016 00000015 616e6f74686572206d6164652d757020656e747279
         0020 00000017 6d6164652d7570206d61737465722070617373776f7264";
     is(set(Some("somebody")), expected);
-    let expected = "00000045 0001 0014 0000000000000002 0010 0000000c 4d6164652d7570206d61696c
+    let expected = "00000060 0001 0014 0000000000000002 0010 0000000c 4d6164652d7570206d61696c
         0015 00000010 6d6164652d75702070617373776f7264
+        0016 00000015 616e6f74686572206d6164652d757020656e747279
         0020 00000017 6d6164652d7570206d61737465722070617373776f7264";
     is(set(None), expected);
     let delete =
@@ -763,7 +795,7 @@ fn one_example_of_each_message_has_the_bytes_of_the_record() {
             check(RevealReply, code, beside, outcome, bytes);
         }
         for reader in EDITS {
-            for (answer, code, beside) in EDITED {
+            for (answer, code, beside) in reader.edited() {
                 let (answer, mut bytes) = (answer(), Vec::new());
                 let answer = answer.as_ref().map_err(|error| *error);
                 let outcome = write_edit_reply(&mut bytes, 2, reader.edit(), state, answer);
@@ -1046,12 +1078,19 @@ fn a_request_needs_all_its_fields_in_their_order() {
         (&[0, 1], 2),
         (&[0, 2], 2),
         (&[0, 3], 1),
+        (&[0, 4], 1),
         (&[0, 2, 1], 2),
+        (&[0, 2, 3], 3),
+        (&[0, 2, 4], 2),
         (&[0, 1, 1], 2),
         (&[0, 1, 2], 3),
+        (&[0, 1, 2, 2], 3),
+        (&[0, 1, 2, 4], 3),
+        (&[0, 1, 2, 3], 4),
         (&[0, 1, 3, 2], 2),
-        (&[2, 0, 1, 3], 0),
-        (&[3, 0, 1, 2], 0),
+        (&[2, 0, 1, 3, 4], 0),
+        (&[3, 0, 1, 2, 4], 0),
+        (&[4, 0, 1, 2, 3], 0),
     ];
     let named = [
         (&[][..], 0),
@@ -1088,7 +1127,7 @@ const MASTER_PLACES: [(Reader, usize); 7] = [
     (Create, 3),
     (List, 1),
     (Reveal, 2),
-    (SetValue, 3),
+    (SetValue, 4),
     (DeleteItem, 2),
 ];
 
@@ -1161,11 +1200,13 @@ fn a_broken_master_password_leaves_the_secret_before_it_in_its_buffer() {
     for (reader, place, first) in [
         (Create, 3, PASSWORD),
         (Setup, 1, MASTER),
-        (SetValue, 3, PASSWORD),
+        (SetValue, 4, PASSWORD),
     ] {
         let bytes = reader.frame(&with_value(reader, place, broken));
-        let (outcome, secret, master) = request(&mut &bytes[..]);
+        let (outcome, [secret, again], master) = request(&mut &bytes[..]);
         assert_eq!(outcome, Err(invalid));
+        let second = if reader == SetValue { AGAIN } else { &[] };
+        assert_eq!(start(&again, second.len()), second);
         let (good, bad) = if reader != Setup {
             (&secret[..], &master[..])
         } else {
@@ -1237,7 +1278,7 @@ fn a_secret_goes_between_the_stream_and_the_memory_of_the_caller_only() {
         2,
         "Made-up mail",
         None,
-        PASSWORD,
+        [PASSWORD, AGAIN],
         &master(MASTER),
     )
     .unwrap();
@@ -1247,7 +1288,7 @@ fn a_secret_goes_between_the_stream_and_the_memory_of_the_caller_only() {
         &[PASSWORD, MASTER],
         &[MASTER],
         &[MASTER],
-        &[PASSWORD, MASTER],
+        &[PASSWORD, AGAIN, MASTER],
         &[MASTER],
     ];
     for (Places(bytes, calls), secrets) in streams.into_iter().zip(secrets) {
@@ -1263,13 +1304,16 @@ fn a_secret_goes_between_the_stream_and_the_memory_of_the_caller_only() {
         }
 
         let mut password = [UNTOUCHED; LONGEST_PASSWORD];
+        let mut again = [UNTOUCHED; LONGEST_PASSWORD];
         let mut typed = [UNTOUCHED; LONGEST_MASTER_PASSWORD];
         let mut stream = Places(&bytes[..], Vec::new());
-        read_request(&mut stream, 2, &mut password, &mut typed).unwrap();
-        let mut buffers = [typed.as_ptr(), password.as_ptr()];
-        if secrets[0] == PASSWORD {
-            buffers.reverse();
-        }
+        read_request(&mut stream, 2, &mut password, &mut again, &mut typed).unwrap();
+        let (password, again, typed) = (password.as_ptr(), again.as_ptr(), typed.as_ptr());
+        let buffers = match secrets.len() {
+            3 => vec![password, again, typed],
+            _ if secrets[0] == PASSWORD => vec![password, typed],
+            _ => vec![typed, password],
+        };
         let lengths = secrets.iter().map(|secret| secret.len());
         let expected: Vec<_> = buffers.into_iter().zip(lengths).collect();
         let (straight, others): (Vec<_>, Vec<_>) = stream
@@ -1450,15 +1494,16 @@ fn what_was_found_is_read_at_its_bounds_and_as_it_was_sent() {
         (b"\xFF\0", Some(&long[..256])),
         (b"x", Some(b"\xC3\n")),
     ] {
-        for (reader, password) in [
-            (Reveal, &b""[..]),
-            (DeleteItem, b""),
-            (SetValue, b"\xFF"),
-            (SetValue, &long),
+        for (reader, passwords) in [
+            (Reveal, &[][..]),
+            (DeleteItem, &[]),
+            (SetValue, &[&b"\xFF"[..], &long]),
+            (SetValue, &[&long, b"\0"]),
         ] {
             let target = target(name, username);
-            let bytes = reader.frame(&wanted(&target, password, MASTER));
-            let got = Got::Wanted(reader, target, password.to_vec(), MASTER.to_vec());
+            let bytes = reader.frame(&wanted(&target, passwords, MASTER));
+            let passwords = passwords.iter().map(|entry| entry.to_vec()).collect();
+            let got = Got::Wanted(reader, target, passwords, MASTER.to_vec());
             assert_eq!(reader.read(&bytes), (Ok(got), bytes.len()));
         }
     }
@@ -1516,6 +1561,15 @@ fn the_usernames_of_a_login_not_named_in_full_are_read_at_their_bounds() {
             (6, vec![field(0x11, &[b'x'; 257])], FieldLength),
             (6, vec![username(); 101], TrailingBytes),
             (17, vec![username()], TrailingBytes),
+            (
+                31,
+                vec![username()],
+                if reader == SetValueReply {
+                    TrailingBytes
+                } else {
+                    Value
+                },
+            ),
         ] {
             let common = reader.reply(99, [3, 0, 0], BUILD)[1..].to_vec();
             let fields = [vec![number(0x01, 2, code)], common, own].concat();
@@ -1536,11 +1590,13 @@ fn a_message_on_a_login_to_show_change_or_delete_that_would_be_refused_is_not_wr
     };
     for (name, username) in [("", None), (&*long, None), ("name", Some(&*long))] {
         refused(&|to| write_reveal(to, 2, name, username, &master(MASTER)));
-        refused(&|to| write_set_value(to, 2, name, username, PASSWORD, &master(MASTER)));
+        refused(&|to| write_set_value(to, 2, name, username, [PASSWORD; 2], &master(MASTER)));
         refused(&|to| write_delete_item(to, 2, name, username, &master(MASTER)));
     }
     for password in [&b""[..], &[b'x'; LONGEST_PASSWORD + 1]] {
-        refused(&|to| write_set_value(to, 2, "name", None, password, &master(MASTER)));
+        for entries in [[password, PASSWORD], [PASSWORD, password]] {
+            refused(&|to| write_set_value(to, 2, "name", None, entries, &master(MASTER)));
+        }
     }
     for usernames in [vec![String::new(); 101], vec![long.clone()]] {
         let answer = Edited::NotInFull(usernames);
@@ -1637,8 +1693,9 @@ fn a_changed_byte_gives_another_valid_message_or_an_error() {
                         written(|to| write_list(to, 2, *after, &master(password)))
                     }
                     // One request can turn into another one with the same fields.
-                    Ok(Got::Wanted(request, target, password, typed)) => {
-                        request.frame(&wanted(target, password, typed))
+                    Ok(Got::Wanted(request, target, passwords, typed)) => {
+                        let passwords: Vec<_> = passwords.iter().map(Vec::as_slice).collect();
+                        request.frame(&wanted(target, &passwords, typed))
                     }
                     Ok(Got::Edited(Ok(answer), state)) => {
                         written(|to| write_edit_reply(to, 2, reader.edit(), *state, Ok(answer)))

@@ -189,9 +189,9 @@ pub(crate) fn reveal(
     }
 }
 
-/// Replaces the password of the login with this name and this username with `password`, or deletes the login
-/// without one, on a connection after its hello. The connection ends with this call, and nothing is sent a
-/// second time.
+/// Replaces the password of the login with this name and this username, or deletes the login without
+/// `passwords`, on a connection after its hello. `passwords` are the two entries of the new password, which
+/// `kexatd` compares. The connection ends with this call, and nothing is sent a second time.
 ///
 /// # Errors
 ///
@@ -201,14 +201,14 @@ pub(crate) fn edit(
     stream: UnixStream,
     limit: Duration,
     (name, username): (&str, Option<&str>),
-    password: Option<&[u8]>,
+    passwords: Option<[&[u8]; 2]>,
     master_password: &MasterPassword<'_>,
 ) -> Result<Edited, Problem> {
-    let (edit, lost) = match password {
+    let (edit, lost) = match passwords {
         Some(_) => (Edit::SetValue, Problem::ChangeUnknown),
         None => (Edit::DeleteItem, Problem::DeleteUnknown),
     };
-    let write = |stream: &mut TimedStream<'_>| match password {
+    let write = |stream: &mut TimedStream<'_>| match passwords {
         Some(new) => write_set_value(stream, REQUEST_OP_ID, name, username, new, master_password),
         None => write_delete_item(stream, REQUEST_OP_ID, name, username, master_password),
     };
@@ -276,13 +276,21 @@ mod tests {
         MasterPassword::new(bytes).unwrap()
     }
 
-    /// Reads a request, checks its master password, and returns it with the other secret.
+    /// The second entry of a new password, which is never the first one here: both are sent as they are.
+    const OTHER_ENTRY: &[u8] = b"made-up other entry";
+
+    /// Reads a request, checks its master password and the second entry of a new password, and returns it with
+    /// the other secret.
     fn read_request(
         theirs: &mut UnixStream,
         op_id: u64,
     ) -> Result<(Request, [u8; LONGEST_PASSWORD]), FrameError> {
         let (mut secret, mut password) = ([0; LONGEST_PASSWORD], [0; LONGEST_MASTER_PASSWORD]);
-        let request = message::read_request(theirs, op_id, &mut secret, &mut password)?;
+        let mut again = [0; LONGEST_PASSWORD];
+        let request = message::read_request(theirs, op_id, &mut secret, &mut again, &mut password)?;
+        if let Request::SetValue { again_length, .. } = &request {
+            assert!(again[..*again_length] == *OTHER_ENTRY);
+        }
         let length = match &request {
             Request::Setup {
                 master_password_length,
@@ -599,7 +607,8 @@ mod tests {
         };
         let target = ("made up", Some("me"));
         against(act, |ours| {
-            edit(ours, LONG, target, password, &master(MASTER))
+            let passwords = password.map(|new| [new, OTHER_ENTRY]);
+            edit(ours, LONG, target, passwords, &master(MASTER))
         })
     }
 
@@ -617,7 +626,9 @@ mod tests {
             (None, Edit::DeleteItem, Problem::DeleteUnknown),
         ] {
             let not_in_full = Edited::NotInFull(vec!["me".to_owned()]);
-            for edited in [Edited::Done, Edited::NoLogin, not_in_full] {
+            let differ = password.map(|_| Edited::EntriesDiffer);
+            let answers = [Edited::Done, Edited::NoLogin, not_in_full];
+            for edited in answers.into_iter().chain(differ) {
                 let answer = edited.clone();
                 let reply = move |theirs: &mut UnixStream| {
                     write_edit_reply(theirs, 2, call, open, Ok(&answer)).unwrap();

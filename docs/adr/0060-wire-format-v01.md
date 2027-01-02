@@ -703,3 +703,58 @@ A login that was answered with code 0 can also be lost without the vault. Three 
 **Evidence.** VERIFIED 2027-01-02 by reading the repository: codes 4 and 6 and the caps (section 2), and that a login is found only by opening it, because the table has no column for the name (ADR 0059, "saved logins in 0.0.x", point 2).
 
 **Revisit conditions.** Versions or deleted records come to 0.0.1; a record of another kind than a login is saved.
+
+## Amendment (2027-01-02): `set_value` and `delete_item` in 0.0.1
+
+**Status of this amendment: Proposed** until the CTO session accepts it under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. It holds for 0.0.1 and the builds that correct it, and takes effect with the merge of the commands `kexat change` and `kexat delete`. What the commands do and say is in ADR 0059, "`kexat change` and `kexat delete`".
+
+**Context.** The amendment of 2026-12-31 lets both calls name a record by its item id and carry the version number that the caller has seen. In 0.0.1 a person names a login by its name and username, and no earlier version is kept (PRD PD-189).
+
+**Options considered.**
+
+- `reveal` or the list first, then the change by item id: not chosen. It needs a second run of Argon2id, another change could come between the two requests, and `kexat` would receive a password that it does not need.
+- One request that names the login as `reveal` does: chosen. The search and the change are one step in the database.
+- A version number in the request: not chosen for 0.0.1. It protects a caller who has read a record and writes it back changed. Here the caller has read nothing, and the new password replaces whichever one is there.
+
+**Decision.**
+
+1. **Fields.** For these two calls the following rows replace those of the amendment of 2026-12-31. `edit_item` and `restore_version` are not built for 0.0.1, and their rows stay.
+
+   | Call | Direction | Tag | Field | Rule |
+   |---|---|---|---|---|
+   | both | request | `0x0010` | name | Required, 1 to 256 bytes |
+   | both | request | `0x0011` | username | Optional, 0 to 256 bytes. Empty means the login without a username; what no field means is in point 2 |
+   | `set_value` | request | `0x0015` | new password, first entry, secret | Required, 1 to 1,024 bytes |
+   | `set_value` | request | `0x0016` | new password, second entry, secret | Required, 1 to 1,024 bytes |
+   | both | request | `0x0020` | master password, secret | Required, as in the amendment on the master password, point 2 |
+   | both | reply, code 6 | `0x0011` | username | 1 to 100 times, or not at all when more than 100 logins have the name. Each 0 to 256 bytes, empty for none |
+
+   With every other code, 0 included, the reply has only the common fields. A username in a reply has to be UTF-8, as for `reveal`. The caps of the two requests stay. The cap of both replies goes from 4 KiB to 128 KiB, because 100 usernames do not fit in 4 KiB. As for `reveal`, code 6 is outside the PD-10 set here. The field "generate" of `set_value` is not in this build, which refuses it like every unknown field. Each of the three secrets of `set_value` is read into a locked buffer of its own.
+
+2. **Which login.** Name and username have to be equal byte for byte to those of one saved login. Without a username in the request, the name has to belong to one login only, and that login has to have no username. In every other case with that name the answer is code 6 with the usernames, also when there is only one. That is stricter than `reveal`, where a name alone is enough for the only login that has it: a wrong guess there shows a password, and here it destroys one. A name or username that no login can have matches none, so there is no code 2.
+
+3. **The work.** For `set_value`, `kexatd` first compares the two entries of the new password in constant time (ADR 0045, "the passwords and the search of `kexat change` and `kexat delete`", point 2). When they differ, it only looks at the vault and answers: the master password is not tried, the vault is not opened and nothing is written. Otherwise, and for `delete_item` always, it goes as in point 7 of the amendment on the master password: look, note of the place, open, the call between two looks at the place, close, answer. The call is one transaction that holds the right to write from its start. It searches as `reveal` does and then changes or deletes the row with the item id that it has found. When that is not exactly one row, the transaction is taken back and the answer is that of a login that fails its check. `set_value` keeps the item id, draws a new random version id, and seals the name, the username and the new password again with a new random nonce. The format of the database and of the sealed bytes does not change. A new password that is equal to the old one is saved like any other. `kexatd` wipes both entries of the new password before it answers.
+
+4. **Codes and states.** These pairs are all there are. `kexatd` sends no other one, and `kexat` refuses any other one as an invalid value.
+
+   | Code | When | State |
+   |---|---|---|
+   | 0 | The login is changed or deleted | 3 |
+   | 3, `vault_locked` | The look gave 1 or 2, or the open, or a page or login that fails its check, gave 2. Nothing was changed | 1 or 2 |
+   | 4, `nothing_available` | No login matches | 3 |
+   | 6, `ambiguous_secret` | The name alone does not name one login by the rule of point 2 | 3 |
+   | 17, `storage_error` | A step of the system or the database failed, or the vault is in another place. Nobody knows whether the change was made | 1, 2 or 3, from a new look |
+   | 30, `key_not_opened` | The key did not open | 3 |
+   | 31, `entries_differ` | Only for `set_value`: the two entries of the new password differ. Nothing was changed | 3 |
+
+   When the entries differ and the look gives 1 or 2, the answer is code 3. `kexatd` does not tell an error before the write from one after it, so code 17 always means "not known". A username over 256 bytes gets no reply, as for `reveal`. No build of 0.0.1 saves one.
+
+5. **A damaged login.** The search refuses at a damaged login when it meets one, as `reveal` does, and then nothing is changed. With a username it can find its login before the damaged one. Then the change is made, and the damaged login stays as it was.
+
+**Security implications.** The two calls destroy data for whoever may connect and knows the master password. Codes 4 and 6 come only after the key has opened. Code 31 comes without the master password being tried, and says only whether two values that came in the same request are equal. No check is loosened, and no security claim is added.
+
+**Consequences.** Two changes of the same login one after the other both succeed, and the later one stays. 0.0.2, which is to keep earlier versions, settles how a request names one.
+
+**Evidence.** VERIFIED 2027-01-02 by reading the repository: the caps and codes (section 2), and that one process at a time writes to the database and one thread of it does the work. 100 usernames of 256 bytes, each with the header of its field, are over 25,600 bytes and under 128 KiB.
+
+**Revisit conditions.** Earlier versions or deleted logins are kept; a name or username can be changed; a record of another kind than a login is saved.

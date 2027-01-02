@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! `kexat` of version 0.0.1 and its six commands, `kexat setup`, `kexat add`, `kexat list`, `kexat get`,
-//! `kexat change` and `kexat delete` (ADR 0059, amendment of 2026-12-31). It never opens the vault: it starts `kexatd` and asks it over the
-//! socket in the folder of Kexat.
+//! `kexat change` and `kexat delete` (ADR 0059, amendment of 2026-12-31). It never opens the vault: it starts
+//! `kexatd` and asks it over the socket in the folder of Kexat.
 
 mod add;
 mod client;

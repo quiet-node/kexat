@@ -33,9 +33,6 @@ pub(crate) type Shown = Result<(Revealed, Option<SecretBuf>), ListError>;
 /// The answer to a request to change or delete a login: what came of it, or the code for the reply.
 pub(crate) type Changed = Result<Edited, ListError>;
 
-/// A password in the locked buffer that the connection has read it into, and its length.
-pub(crate) type Password = (SecretBuf, usize);
-
 /// The step that saves a name, a username and a password.
 type AddLogin = fn(&mut OpenVault, &str, &str, &[u8]) -> Result<ItemId, StoreError>;
 
@@ -85,8 +82,9 @@ pub(crate) const STORE: Steps = Steps {
     delete: OpenVault::delete_login,
 };
 
-/// An entry of the master password, in the locked buffer that the connection has read it into. It moves with
-/// that buffer into the step that runs Argon2id, which wipes it (ADR 0008, amendment of 2027-01-01, point 9).
+/// An entry of the master password or of a new password, in the locked buffer that the connection has read it
+/// into. The master password moves with that buffer into the step that runs Argon2id, which wipes it (ADR 0008,
+/// amendment of 2027-01-01, point 9).
 pub(crate) struct Entry {
     /// The buffer, which holds the password at its start.
     pub(crate) buffer: SecretBuf,
@@ -130,11 +128,11 @@ pub(crate) enum Job {
     /// The login with this name and this username, or the only one with this name, and the master password.
     /// The answer is the outcome, and the state after it.
     Reveal(Target, Entry, SyncSender<(Shown, VaultState)>),
-    /// The login to change, with its new password, or to delete without one, and the master password. The
-    /// answer is the outcome, and the state after it.
+    /// The login to change, with the two entries of its new password, or to delete without them, and the master
+    /// password. The answer is the outcome, and the state after it.
     Edit(
         Target,
-        Option<Password>,
+        Option<[Entry; 2]>,
         Entry,
         SyncSender<(Changed, VaultState)>,
     ),
@@ -377,8 +375,9 @@ impl Vault {
     }
 
     /// Replaces the password of the login that `target` names in the vault in `folder`, or deletes that login
-    /// without a new password. Nothing is changed if the target does not name one login in full (ADR 0060,
-    /// amendment "`set_value` and `delete_item` in 0.0.1", point 2).
+    /// without a new password. Nothing is changed if the two entries of that password differ, or if the target
+    /// does not name one login in full (ADR 0060, amendment "`set_value` and `delete_item` in 0.0.1", points 2
+    /// and 3).
     ///
     /// # Errors
     ///
@@ -388,13 +387,21 @@ impl Vault {
         &mut self,
         folder: &Path,
         target: &Target,
-        password: Option<&Password>,
+        passwords: Option<&[Entry; 2]>,
         entry: Entry,
     ) -> Changed {
+        // Before Argon2id and before the vault is opened, as in `setup`.
+        if passwords.is_some_and(|[new, again]| !new.equals(again)) {
+            self.look(folder);
+            return match self.state {
+                VaultState::Locked => Ok(Edited::EntriesDiffer),
+                _ => Err(ListError::VaultLocked),
+            };
+        }
         let (change, delete) = (self.steps.change, self.steps.delete);
         let (name, username) = (&target.name, target.username.as_deref());
-        let call = |vault: &mut OpenVault| match password {
-            Some((buffer, length)) => {
+        let call = |vault: &mut OpenVault| match passwords {
+            Some([Entry { buffer, length }, _]) => {
                 let new = buffer.expose().get(..*length).ok_or(StoreError::Storage)?;
                 change(vault, name, username, new, MOST_LISTED)
             }
@@ -595,10 +602,10 @@ pub(crate) fn run_with(folder: &Path, jobs: &Receiver<Job>, steps: Steps) {
                 let outcome = vault.reveal(folder, &target, entry);
                 let _ = answer.send((outcome, vault.state));
             }
-            Job::Edit(target, password, entry, answer) => {
-                let outcome = vault.edit(folder, &target, password.as_ref(), entry);
+            Job::Edit(target, passwords, entry, answer) => {
+                let outcome = vault.edit(folder, &target, passwords.as_ref(), entry);
                 // As for a save.
-                drop(password);
+                drop(passwords);
                 let _ = answer.send((outcome, vault.state));
             }
             Job::End => break,
@@ -714,7 +721,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// A buffer as a connection fills it, with this entry of the master password.
+    /// A buffer as a connection fills it, with this entry.
     fn entry(text: &[u8]) -> Entry {
         let mut buffer = SecretBuf::new(LONGEST_MASTER_PASSWORD).unwrap();
         buffer.expose_mut()[..text.len()].copy_from_slice(text);
@@ -1300,7 +1307,7 @@ pub(crate) mod tests {
         name: &str,
         username: Option<&str>,
     ) -> (Changed, VaultState) {
-        let new = (!deletes).then(|| (password(), 7));
+        let new = (!deletes).then(|| [entry(b"made up"), entry(b"made up")]);
         let target = target(name, username);
         let answer = vault.edit(folder, &target, new.as_ref(), entry(MASTER));
         (answer, vault.state)
@@ -1627,7 +1634,7 @@ pub(crate) mod tests {
         assert!(matches!(answer, Err(ListError::KeyNotOpened)));
         assert_eq!(vault.state, VaultState::Locked);
         vault.steps.find = find;
-        for new in [Some((password(), 7)), None] {
+        for new in [Some([entry(b"made up"), entry(b"made up")]), None] {
             let target = target("made up", None);
             let answer = vault.edit(&folder, &target, new.as_ref(), entry(WRONG));
             assert_eq!(answer, Err(ListError::KeyNotOpened));
@@ -1789,6 +1796,40 @@ pub(crate) mod tests {
         assert_eq!(list(&mut vault, &folder).0, Ok(rest.to_vec()));
         let (found, _) = reveal(&mut vault, &folder, "two", Some("me"));
         assert_eq!(found.unwrap().1, b"made-up old");
+    }
+
+    /// Of the store only the look runs. So nothing is opened, and a wrong master password does not show either.
+    #[test]
+    fn two_entries_of_a_new_password_that_differ_open_and_change_nothing() {
+        let home = Home::new("edit-entries");
+        let folder = place(&home);
+        let change = |typed: &[u8], new: [&[u8]; 2]| {
+            let mut vault = Vault::open(&folder);
+            vault.steps = Steps {
+                look: STORE.look,
+                ..NO_STEP
+            };
+            let target = target("made up", None);
+            let answer = vault.edit(&folder, &target, Some(&new.map(entry)), entry(typed));
+            (answer, vault.state)
+        };
+        let none = (Err(ListError::VaultLocked), VaultState::Uninitialized);
+        assert_eq!(change(MASTER, [b"made up", b"made uq"]), none);
+        let mut vault = new_vault(&folder);
+        assert!(save(&mut vault, &folder, "made up", "").0.is_ok());
+        let files = || [KEY_FILE, DATABASE].map(|file| fs::read(folder.join(file)).unwrap());
+        let before = files();
+        let differ = (Ok(Edited::EntriesDiffer), VaultState::Locked);
+        for new in [
+            [&b"made up"[..], b"made uq"],
+            [b"made up", b"Made up"],
+            [b"made up", b"made u"],
+            [b"made u", b"made up"],
+        ] {
+            assert_eq!(change(MASTER, new), differ);
+            assert_eq!(change(WRONG, new), differ);
+        }
+        assert!(files() == before);
     }
 
     /// The same for a save.

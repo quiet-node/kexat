@@ -57,13 +57,17 @@ fn edit(words: &Words, changes: bool) -> Result<(), Problem> {
     } else {
         None
     };
-    let password = match &new {
-        Some((buffer, length)) => Some(filled(buffer, *length)?),
+    // `kexatd` compares the two entries (ADR 0045, amendment "the passwords and the search of `kexat change` and
+    // `kexat delete`", point 2).
+    let passwords = match &new {
+        Some([(first, length), (again, again_length)]) => {
+            Some([filled(first, *length)?, filled(again, *again_length)?])
+        }
         None => None,
     };
     let entry = Entry::ask()?;
     let target = (name, username);
-    let edited = client::edit(stream, FRAME_TIME, target, password, &entry.password()?)?;
+    let edited = client::edit(stream, FRAME_TIME, target, passwords, &entry.password()?)?;
     let done = if changes { "Changed" } else { "Deleted" };
     show(edited, done, target, &mut io::stdout())
 }
@@ -100,6 +104,7 @@ fn show(
             let _ = output.write_all(line.as_bytes());
             Ok(())
         }
+        Edited::EntriesDiffer => Err(Problem::PasswordsDiffer),
         Edited::NoLogin => Err(Problem::NoTarget),
         Edited::NotInFull(usernames) if usernames.is_empty() => Err(Problem::TooManyTargets),
         Edited::NotInFull(usernames) => {
