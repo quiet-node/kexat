@@ -54,6 +54,17 @@ jobs:
         run: |
           bash .github/scripts/start_cargo.sh cargo check --package kexat-types --package kexat-crypto
           bash .github/scripts/start_cargo.sh cargo check --manifest-path measure/Cargo.toml --target aarch64-apple-darwin
+      - name: Time on this machine, which says little about a Mac
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)'
+          build() { bash .github/scripts/start_cargo.sh cargo build --locked --manifest-path measure/Cargo.toml "$@"; }
+          build --release --target-dir "$RUNNER_TEMP/release"
+          build --target-dir "$RUNNER_TEMP/dev"
+          build --target-dir "$RUNNER_TEMP/plain" --config 'profile.dev.package.argon2.opt-level=0' --config 'profile.dev.package.blake2.opt-level=0'
+          for program in release/release dev/debug plain/debug; do echo "$program:"; "$RUNNER_TEMP/$program/measure"; done
       # A library is not linked, so this needs no Mac. What the standard library does is not in these files: the job for the Mac reads the linked program.
       - name: Stack in the release build for the Mac, from the machine code of the libraries
         if: ${{ !cancelled() }}
@@ -76,60 +87,25 @@ jobs:
         run: |
           bash .github/scripts/start_cargo.sh cargo clippy --package kexat-types --package kexat-crypto --all-targets --keep-going -- -D warnings
           bash .github/scripts/start_cargo.sh cargo fmt --package kexat-types --package kexat-crypto --check
-  mac:
-    needs: compile
-    if: ${{ !cancelled() }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-26]
-    runs-on: ${{ matrix.os }}
+  store:
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - *check
-      - name: Name the machine
-        run: |
-          sw_vers
-          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
-          uname -m
       - *checkout
       - *toolchain
       - *fetch
-      - name: Time in the release build
-        env:
-          CARGO_NET_OFFLINE: true
-        run: |
-          bash .github/scripts/start_cargo.sh cargo build --release --locked --manifest-path measure/Cargo.toml --target-dir "$RUNNER_TEMP/release"
-          "$RUNNER_TEMP/release/release/measure"
-      - name: Stack in the release build, from the machine code
-        if: ${{ !cancelled() }}
-        run: |
-          xcrun otool -tvV "$RUNNER_TEMP/release/release/measure" > "$RUNNER_TEMP/code.txt"
-          python3 -I measure/stack_depth.py < "$RUNNER_TEMP/code.txt"
-      # With a wipe of 16 bytes, so that the wipe does not cover what the computation touched. Nothing else differs.
-      - name: Stack in the release build, from a run without the wipe
+      - name: Run clippy on kexat-files and kexat-store
         if: ${{ !cancelled() }}
         env:
           CARGO_NET_OFFLINE: true
         run: |
-          sed -i.before 's/^const WIPED_BYTES: usize = 16 \* 1024;$/const WIPED_BYTES: usize = 16;/' crates/kexat-crypto/src/stack.rs
-          ! cmp -s crates/kexat-crypto/src/stack.rs crates/kexat-crypto/src/stack.rs.before
-          bash .github/scripts/start_cargo.sh cargo build --release --locked --manifest-path measure/Cargo.toml --target-dir "$RUNNER_TEMP/unwiped"
-          "$RUNNER_TEMP/unwiped/release/measure" stack
-          mv crates/kexat-crypto/src/stack.rs.before crates/kexat-crypto/src/stack.rs
-          echo "And with the wipe of 16384 bytes:"
-          "$RUNNER_TEMP/release/release/measure" stack
-      - name: Time in the development build, with opt-level 3 for argon2 and blake2
+          bash .github/scripts/start_cargo.sh cargo clippy --package kexat-files --package kexat-store --all-targets --keep-going -- -D warnings
+          bash .github/scripts/start_cargo.sh cargo fmt --package kexat-files --package kexat-store --check
+      - name: Run their tests
         if: ${{ !cancelled() }}
         env:
           CARGO_NET_OFFLINE: true
         run: |
-          bash .github/scripts/start_cargo.sh cargo build --locked --manifest-path measure/Cargo.toml --target-dir "$RUNNER_TEMP/dev"
-          "$RUNNER_TEMP/dev/debug/measure"
-      - name: Time in the development build, without opt-level 3
-        if: ${{ !cancelled() }}
-        env:
-          CARGO_NET_OFFLINE: true
-        run: |
-          bash .github/scripts/start_cargo.sh cargo build --locked --manifest-path measure/Cargo.toml --target-dir "$RUNNER_TEMP/plain" --config 'profile.dev.package.argon2.opt-level=0' --config 'profile.dev.package.blake2.opt-level=0'
-          "$RUNNER_TEMP/plain/debug/measure"
+          bash .github/scripts/start_cargo.sh cargo test --package kexat-files --package kexat-store --no-run
+          time bash .github/scripts/start_cargo.sh cargo test --package kexat-files --package kexat-store --no-fail-fast

@@ -16,6 +16,9 @@ fn depth_of(computation: fn()) -> usize {
     const GAP: usize = 256;
     const PAINT: u64 = 0xA5C3_96E1_5AB4_7D2F;
     let sp: usize;
+    #[cfg(target_arch = "x86_64")]
+    unsafe { core::arch::asm!("mov {}, rsp", out(reg) sp, options(nomem, nostack, preserves_flags)) };
+    #[cfg(target_arch = "aarch64")]
     unsafe { core::arch::asm!("mov {}, sp", out(reg) sp, options(nomem, nostack, preserves_flags)) };
     let low = sp - AREA;
     for at in (low..sp - GAP).step_by(8) {

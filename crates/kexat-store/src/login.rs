@@ -15,7 +15,7 @@ use rusqlite::{Connection, types::Value};
 use crate::{
     OpenVault, StoreError,
     database::failure,
-    folder::{borrowed, random_id, step},
+    folder::{borrowed, random_bytes, step},
 };
 
 /// What the list shows of a saved login. It has no password.
@@ -62,8 +62,8 @@ impl OpenVault {
             username: Some(username).filter(|text| !text.is_empty()),
         };
         let place = ValuePlace {
-            item_id: ItemId::from_bytes(random_id()?).map_err(|_| StoreError::Storage)?,
-            version_id: VersionId::from_bytes(random_id()?).map_err(|_| StoreError::Storage)?,
+            item_id: ItemId::from_bytes(random_bytes()?).map_err(|_| StoreError::Storage)?,
+            version_id: VersionId::from_bytes(random_bytes()?).map_err(|_| StoreError::Storage)?,
         };
         let mut key_buffer = SecretBuf::new(KEY_LENGTH).map_err(|_| StoreError::Storage)?;
         let key = self.value_key(&mut key_buffer)?;

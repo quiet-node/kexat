@@ -14,8 +14,8 @@ use super::*;
 use crate::{
     database::tests::{alone, limited_child},
     folder::{
-        DATABASE, open,
-        tests::{CHILD_FOLDER, Place, child, ends_after, flipped, holds, set_mode},
+        DATABASE,
+        tests::{CHILD_FOLDER, Place, child, ends_after, flipped, holds, open_known, set_mode},
     },
 };
 
@@ -35,7 +35,7 @@ fn log(place: &Place) -> PathBuf {
 
 /// Opens the vault of the place.
 fn opened(place: &Place) -> OpenVault {
-    open(&place.vault()).unwrap()
+    open_known(&place.vault()).unwrap()
 }
 
 /// Runs SQL that Kexat never runs on an open vault.
@@ -441,8 +441,8 @@ fn the_time_of_a_list_with_many_logins_is_printed() {
     let insert = |db: &rusqlite::Transaction<'_>| -> Result<(), StoreError> {
         for number in 0..1_000 {
             let place = ValuePlace {
-                item_id: ItemId::from_bytes(random_id()?).unwrap(),
-                version_id: VersionId::from_bytes(random_id()?).unwrap(),
+                item_id: ItemId::from_bytes(random_bytes()?).unwrap(),
+                version_id: VersionId::from_bytes(random_bytes()?).unwrap(),
             };
             let name = format!("{NAME}{number:04}");
             let payload = LoginPayload {
@@ -706,7 +706,7 @@ fn child_saves_canaries() {
     let Some(folder) = env::var_os(CHILD_FOLDER) else {
         return;
     };
-    let mut vault = open(Path::new(&folder)).unwrap();
+    let mut vault = open_known(Path::new(&folder)).unwrap();
     run(&vault, "PRAGMA cache_size = 10");
     let (name, username, password) = long_canary();
     vault
@@ -759,7 +759,7 @@ fn child_saves_until_it_is_killed() {
     let Some(folder) = env::var_os(CHILD_FOLDER) else {
         return;
     };
-    let mut vault = open(Path::new(&folder)).unwrap();
+    let mut vault = open_known(Path::new(&folder)).unwrap();
     for number in saved(&vault).len()..10_000 {
         let result = save_numbered(&mut vault, number);
         // One write, so that the other side never reads half a number.

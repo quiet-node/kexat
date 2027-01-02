@@ -13,6 +13,7 @@ use std::{
 
 use kexat_store::StoreError;
 use kexat_sys::{kexat_sqlite_test_allocator as allocator, start_sqlite};
+use kexat_types::MasterPassword;
 
 /// The number of the refused request, only set for a process that a test here has started.
 const REFUSED: &str = "KEXAT_TEST_REFUSED_REQUEST";
@@ -67,12 +68,15 @@ fn case_one_refused() {
         return;
     };
     let vault = folder.join("vault");
-    let first = kexat_store::create(&vault).err();
+    // It is made up.
+    let typed = b"made-up master password";
+    let first = kexat_store::create(&vault, &MasterPassword::new(typed).unwrap()).err();
     let is_mask = allocator::refused_the_shield_mask();
     let ask = || {
+        let password = MasterPassword::new(typed).unwrap();
         [
-            kexat_store::create(&vault).err(),
-            kexat_store::open(&vault).err(),
+            kexat_store::create(&vault, &password).err(),
+            kexat_store::open(&vault, &password).err(),
         ]
     };
     let expected = match first {

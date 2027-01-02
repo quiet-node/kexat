@@ -7,7 +7,7 @@ mod folder;
 mod login;
 mod tables;
 
-pub use folder::{DATABASE, KEY_FILE, OpenVault, create, open};
+pub use folder::{DATABASE, KEY_FILE, OpenVault, create, look, open};
 pub use kexat_types::ItemId;
 pub use login::LoginEntry;
 pub use tables::{Store, VaultRow};
@@ -37,8 +37,12 @@ pub enum StoreError {
     /// be read or is not private, 7 to 11 when its bytes are wrong, and 12 when the two files name
     /// different vaults.
     DataMissing(u32),
-    /// The database does not open with the key of the key file, or it is damaged (state reason 5).
-    /// SQLCipher cannot tell these two apart.
+    /// The encrypted master key in the key file did not open: the password is wrong, or the file is
+    /// damaged. Nobody can tell which (ADR 0008, amendment of 2027-01-01, point 7). Nothing was read
+    /// from the database and nothing was changed, and the next try with the right password works.
+    KeyNotOpened,
+    /// The database does not open with the key that comes from the key file, it is damaged, or a
+    /// rollback journal lies beside it (state reason 5). SQLCipher cannot tell the first two apart.
     Damaged,
     /// The database is intact and has a format that this build does not know (state reason 10).
     UnknownFormat,

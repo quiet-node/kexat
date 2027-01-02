@@ -31,6 +31,45 @@ type Move<'a> = &'a dyn Fn(&Path, &Path);
 /// A way to end a setup after the step with this number. Says whether it has ended there.
 type Way = fn(&Place, usize) -> bool;
 
+/// The password of every vault in the tests. It is made up.
+const PASSWORD: &[u8] = b"made-up master password";
+/// The master key of every vault that [`made_vault`] makes. It is made up.
+const MASTER_KEY: &[u8; KEY_LENGTH] = b"made-up master key for the tests";
+
+fn password() -> MasterPassword<'static> {
+    MasterPassword::new(PASSWORD).unwrap()
+}
+
+fn master_key() -> SecretBuf {
+    let mut master_key = SecretBuf::new(KEY_LENGTH).unwrap();
+    master_key.expose_mut().copy_from_slice(MASTER_KEY);
+    master_key
+}
+
+/// Makes a vault with [`PASSWORD`] and [`MASTER_KEY`], in the two steps that [`create`] has for it, with
+/// one run of Argon2id. Its two files can name different vaults.
+fn made_vault(folder: &Path, in_key_file: VaultId, in_database: VaultId) -> Store {
+    database::start().unwrap();
+    new_folder(folder).unwrap();
+    let key_file = seal_key_file(in_key_file, &master_key(), &password()).unwrap();
+    write_new(&folder.join(KEY_FILE), &key_file).unwrap();
+    let key = derive_key(&master_key(), in_key_file).unwrap();
+    let database = Database::create(&folder.join(DATABASE), &key).unwrap();
+    let row = VaultRow {
+        vault_id: in_database,
+        key_epoch: KeyEpoch::FIRST,
+    };
+    Store::create(database, row).unwrap()
+}
+
+/// [`open()`] for a vault that [`made_vault`] has made, but with its known master key and so without
+/// Argon2id, which would take most of the time of the tests. Everything else is the code of [`open()`].
+pub(crate) fn open_known(folder: &Path) -> Result<OpenVault, StoreError> {
+    let (_, folder) = find(folder)?;
+    let vault_id = read_key_file(&folder.join(KEY_FILE), &mut [0; KEY_FILE_READ])?.vault_id;
+    open_database(&folder, vault_id, master_key())
+}
+
 /// A folder of one test, which goes when the test ends. The vault of the test is `vault` in it.
 pub(crate) struct Place(pub(crate) PathBuf);
 
@@ -46,7 +85,9 @@ impl Place {
 
     pub(crate) fn with_vault(test: &str) -> Self {
         let place = Self::new(test);
-        create(&place.vault()).unwrap();
+        let vault_id = VaultId::from_bytes(random_bytes().unwrap()).unwrap();
+        let store = made_vault(&place.vault(), vault_id, vault_id);
+        store.close().unwrap();
         place
     }
 
@@ -63,33 +104,69 @@ impl Place {
         self.path("vault.new")
     }
 
-    /// What an open says: `None` for a whole vault, which is closed again.
+    /// The vault id and the key of the database, which [`MASTER_KEY`] gives.
+    fn known_keys(&self) -> (VaultId, SecretBuf) {
+        let mut bytes = [0; KEY_FILE_READ];
+        let key_file = read_key_file(&self.vault().join(KEY_FILE), &mut bytes).unwrap();
+        let key = derive_key(&master_key(), key_file.vault_id).unwrap();
+        (key_file.vault_id, key)
+    }
+
+    /// What [`open_known`] says: `None` for a whole vault, which is closed again.
     fn refusal(&self) -> Option<StoreError> {
-        open(&self.vault())
+        open_known(&self.vault())
+            .map(|opened| opened.store.close().unwrap())
+            .err()
+    }
+
+    /// As [`Place::refusal`] for [`open()`] with a password, which runs Argon2id.
+    fn refusal_with(&self, password: &MasterPassword<'_>) -> Option<StoreError> {
+        open(&self.vault(), password)
             .map(|opened| opened.store.close().unwrap())
             .err()
     }
 
     /// What is in the place, in the vault and in the folder of a setup.
-    fn look(&self) -> [Option<BTreeMap<OsString, Vec<u8>>>; 3] {
+    fn files(&self) -> [Option<BTreeMap<OsString, Vec<u8>>>; 3] {
         [self.0.clone(), self.vault(), self.setup()]
             .map(|folder| folder.is_dir().then(|| content(&folder)))
     }
 
-    /// An open is refused with this error and changes nothing.
+    /// A look finds a closed vault, and an open with the right key is refused with this error. Neither
+    /// changes anything.
     #[track_caller]
     pub(crate) fn refuses(&self, error: StoreError, case: &str) {
-        let before = self.look();
+        let before = self.files();
+        assert_eq!(look(&self.vault()), Ok(()), "{case}");
         assert_eq!(self.refusal(), Some(error), "{case}");
-        assert!(self.look() == before, "{case}");
+        assert!(self.files() == before, "{case}");
+    }
+
+    /// A look and an open with the right key are both refused with this error and change nothing.
+    #[track_caller]
+    fn refuses_a_look(&self, error: StoreError, case: &str) {
+        let before = self.files();
+        assert_eq!(look(&self.vault()), Err(error), "{case}");
+        assert_eq!(self.refusal(), Some(error), "{case}");
+        assert!(self.files() == before, "{case}");
+    }
+
+    /// A look finds a closed vault, and its key does not open with the password, which changes nothing.
+    #[track_caller]
+    fn refuses_the_password(&self, password: &MasterPassword<'_>, case: &str) {
+        let before = self.files();
+        assert_eq!(look(&self.vault()), Ok(()), "{case}");
+        let refusal = self.refusal_with(password);
+        assert_eq!(refusal, Some(StoreError::KeyNotOpened), "{case}");
+        assert!(self.files() == before, "{case}");
     }
 
     /// A setup is refused with this error and changes nothing.
     #[track_caller]
     fn refuses_a_setup(&self, error: StoreError, case: &str) {
-        let before = self.look();
-        assert_eq!(create(&self.vault()), Err(error), "{case}");
-        assert!(self.look() == before, "{case}");
+        let before = self.files();
+        assert_eq!(create(&self.vault(), &password()), Err(error), "{case}");
+        assert!(self.files() == before, "{case}");
     }
 }
 
@@ -130,10 +207,11 @@ fn a_setup_with_another_provider_leaves_the_folder_empty() {
         "folder::tests::a_setup_with_another_provider_leaves_the_folder_empty",
         || {
             let place = Place::new("provider");
-            let refused = create_as(&place.vault(), &OTHER_PROVIDER);
+            let refused = create_as(&place.vault(), &password(), &OTHER_PROVIDER);
             assert_eq!(refused, Err(StoreError::Guard));
             assert_eq!(fs::read_dir(&place.0).unwrap().count(), 0);
-            assert_eq!(create_as(&place.vault(), &database::BUILD), Ok(()));
+            let created = create_as(&place.vault(), &password(), &database::BUILD);
+            assert_eq!(created, Ok(()));
         },
     );
 }
@@ -166,34 +244,71 @@ pub(crate) fn holds(bytes: &[u8], part: &[u8]) -> bool {
 }
 
 #[test]
-fn a_new_vault_opens_with_the_id_and_the_key_of_its_key_file() {
+fn two_new_vaults_with_one_password_have_nothing_in_common() {
     let [first, second] = ["first", "second"].map(|test| {
-        let place = Place::with_vault(test);
-        let key_file = fs::read(place.vault().join(KEY_FILE)).unwrap();
-        for _ in 0..2 {
-            let opened = open(&place.vault()).unwrap();
+        let place = Place::new(test);
+        create(&place.vault(), &password()).unwrap();
+        let files = [KEY_FILE, DATABASE].map(|name| fs::read(place.vault().join(name)).unwrap());
+        let key_file = &files[0];
+        let master_keys = [(); 2].map(|()| {
+            let opened = open(&place.vault(), &password()).unwrap();
             let vault = opened.store.vault().unwrap();
             assert_eq!(vault.vault_id.as_bytes()[..], key_file[9..25]);
             assert_eq!(vault.key_epoch, KeyEpoch::FIRST);
-            assert!(opened.master_key.expose() == &key_file[25..]);
             opened.store.close().unwrap();
+            opened.master_key.expose().to_vec()
+        });
+        let [master_key, again] = master_keys;
+        assert!(master_key == again);
+        // Neither file holds the master key or the password in the clear.
+        for file in &files {
+            assert!(!holds(file, &master_key) && !holds(file, PASSWORD));
         }
-        key_file
+        (files, master_key)
     });
-    // Each vault has an id and a key of its own.
-    assert!(first[9..25] != second[9..25]);
-    assert!(first[25..] != second[25..]);
+    let ([first_key_file, first_database], first_master_key) = first;
+    let ([second_key_file, second_database], second_master_key) = second;
+    // The vault id, the salt, the nonce, and the encrypted master key with its tag.
+    for part in [9_usize..25, 25..41, 41..65, 65..97, 97..113] {
+        assert!(
+            first_key_file[part.clone()] != second_key_file[part.clone()],
+            "{part:?}"
+        );
+    }
+    assert!(first_master_key != second_master_key);
+    assert!(first_database != second_database);
+}
+
+/// Nobody can tell a wrong password from a damaged key file, so this is no state of the vault, and
+/// nothing counts the tries (ADR 0008, amendment of 2027-01-01, point 7).
+#[test]
+fn a_wrong_password_changes_nothing_and_the_right_one_opens_afterwards() {
+    let place = Place::new("wrong");
+    create(&place.vault(), &password()).unwrap();
+    let mut opened = open(&place.vault(), &password()).unwrap();
+    opened.add_login("made-up name", "", b"made up").unwrap();
+    // The login is in the log or in the database, and both stay as they are.
+    drop(opened);
+    // One more character, and another case.
+    for wrong in [&b"made-up master password "[..], b"made-up Master password"] {
+        let wrong = MasterPassword::new(wrong).unwrap();
+        place.refuses_the_password(&wrong, "a wrong password");
+    }
+    let mut opened = open(&place.vault(), &password()).unwrap();
+    let again = opened.add_login("made-up name", "", b"made up");
+    assert_eq!(again, Err(StoreError::LoginExists));
 }
 
 #[test]
 fn a_vault_is_a_private_folder_with_two_private_files() {
-    let place = Place::with_vault("private");
+    let place = Place::new("private");
+    create(&place.vault(), &password()).unwrap();
     assert!(content(&place.0).keys().eq(["vault"]));
     let names: Vec<_> = content(&place.vault()).into_keys().collect();
     assert_eq!(names, [DATABASE, KEY_FILE]);
 
     // SQLite keeps its own files beside the database as long as it is open.
-    let opened = open(&place.vault()).unwrap();
+    let opened = open(&place.vault(), &password()).unwrap();
     assert_eq!(mode(&place.vault()), 0o700);
     let modes: Vec<_> = fs::read_dir(place.vault())
         .unwrap()
@@ -220,7 +335,9 @@ fn a_create_refuses_whatever_has_the_name() {
             fs::create_dir(place.path("elsewhere")).unwrap();
             symlink(place.path("elsewhere"), place.vault()).unwrap();
         }),
-        ("a vault", |place| create(&place.vault()).unwrap()),
+        ("a vault", |place| {
+            create(&place.vault(), &password()).unwrap();
+        }),
     ];
     for (case, make) in cases {
         let place = Place::new("taken");
@@ -258,10 +375,10 @@ fn with_leftover(test: &str) -> Place {
 #[test]
 fn a_create_removes_what_a_setup_left() {
     let place = with_leftover("leftover");
-    assert_eq!(place.refusal(), Some(StoreError::NotFound));
-    create(&place.vault()).unwrap();
+    assert_eq!(look(&place.vault()), Err(StoreError::NotFound));
+    create(&place.vault(), &password()).unwrap();
     assert!(!place.setup().exists());
-    assert_eq!(place.refusal(), None);
+    assert_eq!(place.refusal_with(&password()), None);
 }
 
 /// Each case changes one thing in a leftover that would otherwise go.
@@ -317,11 +434,12 @@ fn a_create_works_when_the_cause_of_a_refusal_is_gone() {
     } else {
         chmod(&place.0, &["g+s"]);
     }
-    assert_eq!(create(&place.vault()), Err(StoreError::NotPrivate));
+    let refused = create(&place.vault(), &password());
+    assert_eq!(refused, Err(StoreError::NotPrivate));
     assert!(!place.vault().exists());
     chmod(&place.0, &[if macos { "-N" } else { "g-s" }]);
-    create(&place.vault()).unwrap();
-    assert_eq!(place.refusal(), None);
+    create(&place.vault(), &password()).unwrap();
+    assert_eq!(place.refusal_with(&password()), None);
 }
 
 /// A file that stayed would be a leftover that no later setup removes. The mask of a process of its
@@ -354,17 +472,19 @@ fn a_new_file_that_fails_its_check_is_removed() {
 fn a_create_makes_nothing_in_a_folder_that_it_cannot_read() {
     let place = Place::new("unreadable");
     set_mode(&place.0, 0o300);
-    let created = create(&place.vault());
+    let created = create(&place.vault(), &password());
     set_mode(&place.0, 0o700);
     assert_eq!(created, Err(StoreError::Storage));
     assert!(content(&place.0).is_empty());
 }
 
-/// The key in memory is right, so only the open from the disk can notice it.
+/// The key in memory is right, so only the open from the disk can notice it. Every cause is an error of
+/// the storage: the password is the one of this very setup, so nobody has typed a wrong one (ADR 0008,
+/// amendment of 2027-01-01, points 5 and 7).
 #[test]
 fn a_key_file_that_changed_on_the_disk_ends_the_create() {
-    // A byte of the vault id and one of the master key.
-    for position in [9, 56] {
+    // The version, and a byte of the salt and of the encrypted master key.
+    for position in [8, 25, 70] {
         let place = Place::new(&format!("changed-{position}"));
         let key_file = place.setup().join(KEY_FILE);
         let database = place.setup().join(DATABASE);
@@ -376,11 +496,12 @@ fn a_key_file_that_changed_on_the_disk_ends_the_create() {
                 is_changed = true;
             }
         });
-        // The derived key then differs too, and the database does not open.
-        assert_eq!(created.unwrap(), Err(StoreError::Damaged), "{position}");
-        assert_eq!(place.refusal(), Some(StoreError::NotFound));
-        create(&place.vault()).unwrap();
-        assert_eq!(place.refusal(), None);
+        assert_eq!(created.unwrap(), Err(StoreError::Storage), "{position}");
+        assert!(!place.vault().exists(), "{position}");
+        assert_eq!(look(&place.vault()), Err(StoreError::NotFound));
+        // Nothing of it is in the way of the next setup.
+        assert_eq!(remove_leftover(&place.setup()), Ok(()), "{position}");
+        assert!(!place.setup().exists(), "{position}");
     }
 }
 
@@ -393,8 +514,12 @@ fn a_path_that_names_no_vault_is_refused() {
     paths.extend(["", "/", "/.."].map(PathBuf::from));
     paths.extend(["vault.new", "vault.NeW"].map(|name| place.path(name)));
     for path in paths {
-        assert_eq!(create(&path), Err(StoreError::Storage), "{path:?}");
-        assert_eq!(open(&path).err(), Some(StoreError::Storage), "{path:?}");
+        let refusals = [
+            create(&path, &password()).err(),
+            look(&path).err(),
+            open(&path, &password()).err(),
+        ];
+        assert_eq!(refusals, [Some(StoreError::Storage); 3], "{path:?}");
     }
     assert!(content(&place.0).is_empty());
     assert!(!relative.exists() && !relative.with_extension("new").exists());
@@ -405,14 +530,19 @@ fn a_path_that_names_no_vault_is_refused() {
 fn a_link_above_the_vault_is_followed() {
     let place = Place::new("linked");
     let [real, link] = ["real", "link"].map(|name| place.path(name));
-    assert_eq!(open(&link.join("vault")).err(), Some(StoreError::NotFound));
-    assert_eq!(create(&link.join("vault")), Err(StoreError::Storage));
+    let vault = link.join("vault");
+    assert_eq!(look(&vault), Err(StoreError::NotFound));
+    let refused = open(&vault, &password()).err();
+    assert_eq!(refused, Some(StoreError::NotFound));
+    assert_eq!(create(&vault, &password()), Err(StoreError::Storage));
     fs::create_dir_all(real.join("home")).unwrap();
     symlink(&real, &link).unwrap();
     for parent in ["", "home"] {
-        create(&link.join(parent).join("vault")).unwrap();
+        create(&link.join(parent).join("vault"), &password()).unwrap();
         for above in [&link, &real] {
-            let opened = open(&above.join(parent).join("vault")).unwrap();
+            let vault = above.join(parent).join("vault");
+            assert_eq!(look(&vault), Ok(()));
+            let opened = open(&vault, &password()).unwrap();
             opened.store.close().unwrap();
         }
     }
@@ -423,33 +553,60 @@ fn a_link_above_the_vault_is_followed() {
 fn a_linked_vault_folder_is_refused_with_a_slash_at_its_end_too() {
     let place = Place::new("slash");
     let real = place.path("real");
-    create(&real).unwrap();
+    create(&real, &password()).unwrap();
     symlink(&real, place.vault()).unwrap();
     let before = content(&real);
     for end in ["/", "//", "/."] {
         let mut link = place.vault().into_os_string();
         link.push(end);
         let link = Path::new(&link);
-        let refused = open(link).err();
+        assert_eq!(look(link), Err(StoreError::NotPrivate), "{end:?}");
+        let refused = open(link, &password()).err();
         assert_eq!(refused, Some(StoreError::NotPrivate), "{end:?}");
-        assert_eq!(create(link), Err(StoreError::Exists), "{end:?}");
+        let refused = create(link, &password());
+        assert_eq!(refused, Err(StoreError::Exists), "{end:?}");
     }
     assert!(content(&real) == before);
     assert!(!place.setup().exists());
     // At the end of the path of a real folder it changes nothing.
-    open(&real.join("")).unwrap().store.close().unwrap();
+    let opened = open(&real.join(""), &password()).unwrap();
+    opened.store.close().unwrap();
 }
 
 #[test]
 fn only_a_missing_folder_means_no_vault() {
     let place = Place::new("none");
-    place.refuses(StoreError::NotFound, "nothing");
+    place.refuses_a_look(StoreError::NotFound, "nothing");
     fs::create_dir(place.vault()).unwrap();
     set_mode(&place.vault(), 0o700);
-    place.refuses(StoreError::DataMissing(0), "an empty folder");
+    place.refuses_a_look(StoreError::DataMissing(0), "an empty folder");
 }
 
-/// A key file is refused by the number of its check.
+/// A byte of each field that only the key can check, which a look takes as it is. Then the whole key
+/// file of another vault with the same password, which opens and gives the key of the other database.
+#[test]
+fn a_damaged_field_of_the_key_file_is_a_key_that_does_not_open() {
+    let place = Place::with_vault("fields");
+    let path = place.vault().join(KEY_FILE);
+    let key_file = fs::read(&path).unwrap();
+    // The vault id, the salt, the nonce, the encrypted master key and the tag.
+    for position in [9, 25, 41, 65, 97] {
+        fs::write(&path, flipped(&key_file, position)).unwrap();
+        place.refuses_the_password(&password(), &format!("byte {position}"));
+    }
+
+    let other = Place::with_vault("fields-other");
+    fs::copy(other.vault().join(KEY_FILE), &path).unwrap();
+    let before = place.files();
+    let refusal = place.refusal_with(&password());
+    assert_eq!(refusal, Some(StoreError::Damaged));
+    assert!(place.files() == before);
+
+    fs::write(&path, &key_file).unwrap();
+    assert_eq!(place.refusal_with(&password()), None);
+}
+
+/// A key file is refused by the number of its check, before any work with the password.
 #[test]
 fn a_missing_or_damaged_file_is_refused() {
     use StoreError::{Damaged, DataMissing};
@@ -458,9 +615,12 @@ fn a_missing_or_damaged_file_is_refused() {
     let other = Place::with_vault("damaged-other");
     let read = |place: &Place| [KEY_FILE, DATABASE].map(|name| fs::read(place.vault().join(name)));
     let [key_file, database] = read(&place).map(Result::unwrap);
-    let [other_key_file, other_database] = read(&other).map(Result::unwrap);
+    let [_, other_database] = read(&other).map(Result::unwrap);
     let longer = [&key_file[..], &[0]].concat();
     let without_id = [&key_file[..9], &[0; 16], &key_file[25..]].concat();
+    // Version 1 had the master key in the clear, here a made-up one (ADR 0008, amendment of
+    // 2026-12-22). No code reads it any more.
+    let version_1 = [&key_file[..8], &[1], &[0x11; 16], &[0x22; 32]].concat();
     // `None` stands for no file.
     let mut cases = vec![
         (KEY_FILE, None, DataMissing(0)),
@@ -468,13 +628,10 @@ fn a_missing_or_damaged_file_is_refused() {
         (KEY_FILE, Some(key_file[..8].to_vec()), DataMissing(7)),
         (KEY_FILE, Some(flipped(&key_file, 0)), DataMissing(8)),
         (KEY_FILE, Some(flipped(&key_file, 8)), DataMissing(9)),
-        (KEY_FILE, Some(key_file[..56].to_vec()), DataMissing(10)),
+        (KEY_FILE, Some(version_1), DataMissing(9)),
+        (KEY_FILE, Some(key_file[..112].to_vec()), DataMissing(10)),
         (KEY_FILE, Some(longer), DataMissing(10)),
         (KEY_FILE, Some(without_id), DataMissing(11)),
-        // Another vault id, another key, and both.
-        (KEY_FILE, Some(flipped(&key_file, 9)), Damaged),
-        (KEY_FILE, Some(flipped(&key_file, 56)), Damaged),
-        (KEY_FILE, Some(other_key_file), Damaged),
         (DATABASE, None, DataMissing(0)),
         (DATABASE, Some(other_database), Damaged),
         (DATABASE, Some(vec![0x5a; database.len()]), Damaged),
@@ -495,7 +652,17 @@ fn a_missing_or_damaged_file_is_refused() {
             Some(bytes) => fs::write(&path, bytes).unwrap(),
             None => fs::remove_file(&path).unwrap(),
         }
-        place.refuses(error, &format!("case {number}, {name}"));
+        let case = format!("case {number}, {name}");
+        // A look sees no damage inside the database.
+        if error == Damaged {
+            place.refuses(error, &case);
+        } else {
+            place.refuses_a_look(error, &case);
+            if name == KEY_FILE {
+                // It needs no password either.
+                assert_eq!(place.refusal_with(&password()), Some(error), "{case}");
+            }
+        }
         let good = if name == KEY_FILE {
             &key_file
         } else {
@@ -504,7 +671,7 @@ fn a_missing_or_damaged_file_is_refused() {
         fs::write(&path, good).unwrap();
         set_mode(&path, 0o600);
     }
-    assert_eq!(place.refusal(), None);
+    assert_eq!(place.refusal_with(&password()), None);
 }
 
 /// It has the tables, the vault id, the row and the journal mode of the vault, so only the page
@@ -512,9 +679,8 @@ fn a_missing_or_damaged_file_is_refused() {
 #[test]
 fn a_database_without_encryption_is_refused() {
     let place = Place::with_vault("plain");
-    let [key_file, database] = [KEY_FILE, DATABASE].map(|name| place.vault().join(name));
-    let (vault_id, master_key) = read_key_file(&key_file).unwrap();
-    let database_key = derive_key(&master_key, vault_id).unwrap();
+    let database = place.vault().join(DATABASE);
+    let (vault_id, database_key) = place.known_keys();
     let encrypted = Database::open(&database, &database_key).unwrap();
     let both = "SELECT group_concat(sql, ';') FROM sqlite_schema";
     let tables: String = encrypted
@@ -545,7 +711,7 @@ fn a_log_of_another_vault_is_refused_and_stays() {
     let place = Place::with_vault("log-here");
     let other = Place::with_vault("log-other");
     // The other vault is open while its files are read, because a close would empty its log.
-    let opened = open(&other.vault()).unwrap();
+    let opened = open_known(&other.vault()).unwrap();
     save_in_log(&opened.store, 2);
     let [log, index] = [LOG, INDEX].map(|name| fs::read(other.vault().join(name)).unwrap());
     drop(opened);
@@ -572,9 +738,8 @@ fn a_log_of_another_vault_is_refused_and_stays() {
 #[test]
 fn a_missing_or_short_database_is_refused_and_keeps_its_log() {
     let place = Place::with_vault("short");
-    let [key_file, database, log] = [KEY_FILE, DATABASE, LOG].map(|name| place.vault().join(name));
-    let (vault_id, master_key) = read_key_file(&key_file).unwrap();
-    let database_key = derive_key(&master_key, vault_id).unwrap();
+    let [database, log] = [DATABASE, LOG].map(|name| place.vault().join(name));
+    let (_, database_key) = place.known_keys();
     let opened = Database::open(&database, &database_key).unwrap();
     // Each statement writes the first page, and together they leave the table of a vault alone.
     let changes = "CREATE TABLE made_up (value TEXT) STRICT; DROP TABLE made_up";
@@ -597,7 +762,7 @@ fn a_missing_or_short_database_is_refused_and_keeps_its_log() {
         place.refuses(StoreError::Damaged, &format!("{length} bytes"));
     }
     fs::remove_file(&database).unwrap();
-    place.refuses(StoreError::DataMissing(0), "no database");
+    place.refuses_a_look(StoreError::DataMissing(0), "no database");
     assert!(fs::read(&log).unwrap() == pages);
 
     fs::write(&database, &good).unwrap();
@@ -610,9 +775,8 @@ fn a_missing_or_short_database_is_refused_and_keeps_its_log() {
 #[test]
 fn a_database_with_two_swapped_pages_is_refused() {
     let place = Place::with_vault("swapped");
-    let [key_file, database] = [KEY_FILE, DATABASE].map(|name| place.vault().join(name));
-    let (vault_id, master_key) = read_key_file(&key_file).unwrap();
-    let database_key = derive_key(&master_key, vault_id).unwrap();
+    let database = place.vault().join(DATABASE);
+    let (_, database_key) = place.known_keys();
     let change = |sql: &str| {
         let opened = Database::open(&database, &database_key).unwrap();
         opened.read(|db| db.execute_batch(sql)).unwrap();
@@ -656,7 +820,7 @@ fn a_database_with_two_swapped_pages_is_refused() {
 #[test]
 fn a_database_in_another_journal_mode_is_refused_and_stays() {
     let place = Place::with_vault("journal-mode");
-    let opened = open(&place.vault()).unwrap();
+    let opened = open_known(&place.vault()).unwrap();
     let database = &opened.store.database;
     database
         .read(|db| db.execute_batch("PRAGMA journal_mode = DELETE"))
@@ -680,7 +844,7 @@ fn a_vault_with_a_journal_is_refused() {
     let journal = place.vault().join(JOURNAL);
     fs::write(&journal, "made-up content").unwrap();
     set_mode(&journal, 0o600);
-    place.refuses(StoreError::Damaged, "a journal");
+    place.refuses_a_look(StoreError::Damaged, "a journal");
 }
 
 /// The key of the key file opens this database, so only the comparison of the two ids notices it.
@@ -691,48 +855,39 @@ fn a_database_that_names_another_vault_is_refused_and_keeps_its_log() {
     let folder = place.vault();
     let [in_key_file, in_database] =
         [[0x11; 16], [0x22; 16]].map(|id| VaultId::from_bytes(id).unwrap());
-    let mut master_key = SecretBuf::new(KEY_LENGTH).unwrap();
-    master_key
-        .expose_mut()
-        .copy_from_slice(b"made-up master key for the tests");
-    new_folder(&folder).unwrap();
-    let key_file = encode_key_file(in_key_file, &master_key).unwrap();
-    write_new(&folder.join(KEY_FILE), key_file.expose()).unwrap();
-    let key = derive_key(&master_key, in_key_file).unwrap();
-    let row = VaultRow {
-        vault_id: in_database,
-        key_epoch: KeyEpoch::FIRST,
-    };
-    let database = Database::create(&folder.join(DATABASE), &key).unwrap();
-    let store = Store::create(database, row).unwrap();
+    let store = made_vault(&folder, in_key_file, in_database);
     save_in_log(&store, 2);
     drop(store);
 
     assert!(!fs::read(folder.join(LOG)).unwrap().is_empty());
     place.refuses(StoreError::DataMissing(12), "another id");
+    let refusal = place.refusal_with(&password());
+    assert_eq!(refusal, Some(StoreError::DataMissing(12)));
     assert!(!fs::read(folder.join(LOG)).unwrap().is_empty());
 }
 
 #[test]
 fn an_accepted_vault_keeps_its_log_and_its_database() {
     let place = Place::with_vault("log");
-    let opened = open(&place.vault()).unwrap();
+    let opened = open_known(&place.vault()).unwrap();
     save_in_log(&opened.store, 2);
     drop(opened);
     assert!(!fs::read(place.vault().join(LOG)).unwrap().is_empty());
 
-    let before = place.look();
-    let opened = open(&place.vault()).unwrap();
+    let before = place.files();
+    assert_eq!(look(&place.vault()), Ok(()));
+    assert!(place.files() == before);
+    let opened = open(&place.vault(), &password()).unwrap();
     assert_eq!(opened.store.vault().unwrap().key_epoch.get(), 2);
     drop(opened);
-    assert!(place.look() == before);
+    assert!(place.files() == before);
 }
 
 /// The check of the pages reads the log and does not empty it, so nobody else has to be done with it.
 #[test]
 fn an_open_beside_a_reader_of_the_log_is_accepted() {
     let place = Place::with_vault("log-in-use");
-    let reader = open(&place.vault()).unwrap();
+    let reader = open_known(&place.vault()).unwrap();
     save_in_log(&reader.store, 2);
     // A read that has not ended keeps its place in the log.
     let begin = "BEGIN; SELECT key_epoch FROM vault";
@@ -742,7 +897,7 @@ fn an_open_beside_a_reader_of_the_log_is_accepted() {
     assert!(!fs::read(place.vault().join(LOG)).unwrap().is_empty());
     drop(reader);
 
-    let opened = open(&place.vault()).unwrap();
+    let opened = open_known(&place.vault()).unwrap();
     assert_eq!(opened.store.vault().unwrap().key_epoch.get(), 2);
 }
 
@@ -751,7 +906,7 @@ fn an_open_beside_a_reader_of_the_log_is_accepted() {
 #[test]
 fn every_entry_that_is_not_private_is_refused() {
     let place = Place::with_vault("not-private");
-    let opened = open(&place.vault()).unwrap();
+    let opened = open_known(&place.vault()).unwrap();
     save_in_log(&opened.store, 2);
     drop(opened);
 
@@ -804,7 +959,7 @@ fn every_entry_that_is_not_private_is_refused() {
             } else {
                 StoreError::NotPrivate
             };
-            place.refuses(error, &format!("{path:?} is {case}"));
+            place.refuses_a_look(error, &format!("{path:?} is {case}"));
             if free.exists() {
                 if path.is_dir() && !path.is_symlink() {
                     fs::remove_dir(path).unwrap();
@@ -826,8 +981,7 @@ fn every_entry_that_is_not_private_is_refused() {
 fn the_database_and_its_log_show_neither_the_table_nor_the_id_nor_a_key() {
     let place = Place::with_vault("clear");
     let [key_file, database] = [KEY_FILE, DATABASE].map(|name| place.vault().join(name));
-    let (vault_id, master_key) = read_key_file(&key_file).unwrap();
-    let database_key = derive_key(&master_key, vault_id).unwrap();
+    let (vault_id, database_key) = place.known_keys();
     // The first statement brings the page with the vault id into the log, and the second one the
     // page that names the tables.
     let changes = "UPDATE vault SET key_epoch = 2; CREATE TABLE made_up (value TEXT) STRICT";
@@ -848,17 +1002,20 @@ fn the_database_and_its_log_show_neither_the_table_nor_the_id_nor_a_key() {
                 (&b"SQLite format 3"[..], "the start of a plain database"),
                 (&b"vault"[..], "the name of the table"),
                 (&vault_id.as_bytes()[..], "the vault id"),
-                (master_key.expose(), "the master key"),
+                (&MASTER_KEY[..], "the master key"),
+                (PASSWORD, "the password"),
                 (database_key.expose(), "the key of the database"),
             ] {
                 assert!(!holds(&bytes, part), "{what} is in {name:?}");
             }
         }
     }
-    // The search finds what is there.
+    // The search finds what is there. The key file names the vault, and it holds none of the secrets.
     let bytes = fs::read(&key_file).unwrap();
-    assert!(holds(&bytes, vault_id.as_bytes()) && holds(&bytes, master_key.expose()));
-    assert!(!holds(&bytes, database_key.expose()));
+    assert!(holds(&bytes, vault_id.as_bytes()));
+    for secret in [&MASTER_KEY[..], database_key.expose(), PASSWORD] {
+        assert!(!holds(&bytes, secret));
+    }
 }
 
 thread_local! {
@@ -873,7 +1030,7 @@ fn create_with(
     action: impl FnMut() + 'static,
 ) -> thread::Result<Result<(), StoreError>> {
     AFTER_STEP.set(Some(Box::new(action)));
-    let created = panic::catch_unwind(|| create(&place.vault()));
+    let created = panic::catch_unwind(|| create(&place.vault(), &password()));
     AFTER_STEP.set(None);
     created
 }
@@ -904,7 +1061,7 @@ pub(super) fn step() {
 #[test]
 fn child_creates_a_vault() {
     if let Some(folder) = env::var_os(CHILD_FOLDER) {
-        create(Path::new(&folder)).unwrap();
+        create(Path::new(&folder), &password()).unwrap();
     }
 }
 
@@ -954,15 +1111,22 @@ fn an_end_after_any_step_leaves_no_vault_or_a_whole_one() {
         for last in 1_usize.. {
             let place = Place::new(&format!("{way}-{last}"));
             let is_last = !has_ended(&place, last);
-            refusals.push(place.refusal());
+            // Without a vault this costs no Argon2id.
+            refusals.push(place.refusal_with(&password()));
             if is_last {
                 break;
             }
-            // Without a vault the next setup works at once.
+            // Without a vault the next setup can remove what is left. Only the one after the last such
+            // step, which has every file to remove, is a whole one, because Argon2id takes long.
             if !place.vault().exists() {
-                create(&place.vault()).unwrap();
+                assert_eq!(look(&place.vault()), Err(StoreError::NotFound));
+                if last == 11 {
+                    create(&place.vault(), &password()).unwrap();
+                    assert_eq!(place.refusal_with(&password()), None, "{way} {last}");
+                } else {
+                    assert_eq!(remove_leftover(&place.setup()), Ok(()), "{way} {last}");
+                }
                 assert!(!place.setup().exists(), "{way} {last}");
-                assert_eq!(place.refusal(), None, "{way} {last}");
             }
         }
         // Eleven steps come before the rename and one after it. The last round is a whole `create`.
