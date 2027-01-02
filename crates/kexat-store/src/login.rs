@@ -163,10 +163,9 @@ impl OpenVault {
     /// `most` or none at all, in the order of their ids.
     ///
     /// It opens one login after the other. With a username it ends at the login that fits, because no
-    /// second one can. Without one it ends when more than `most` fit. In both cases a damaged login behind
-    /// that place is not met (ADR 0060, amendment "`reveal` in 0.0.1", points 3 and 5). It keeps a copy of
-    /// one password at most, beside the login that it is reading, and wipes the copy when a second login
-    /// fits.
+    /// second one can. Without one it gives up at the first match over `most`. Rows that it has not reached
+    /// by then are not checked for damage (ADR 0060, amendment "`reveal` in 0.0.1", points 3 and 5). At most
+    /// one password is copied out of its row, and a second match wipes that copy.
     ///
     /// # Errors
     ///
@@ -416,8 +415,8 @@ fn fits(login: &LoginPayload<'_>, name: &[u8], username: Option<&[u8]>) -> bool 
     equal_bytes(login.name.as_bytes(), name) & username.is_none_or(|text| equal_bytes(saved, text))
 }
 
-/// What the search has found with one more login that fits. A second one wipes the copy of the password of
-/// the first. Until then the copy and the login that is being read are in memory at the same time.
+/// What the search has found with one more login that fits. A second one wipes the copied password of the
+/// first, but its own row has to be opened before that, so the two overlap briefly.
 ///
 /// # Errors
 ///
