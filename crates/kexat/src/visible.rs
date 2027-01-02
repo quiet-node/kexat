@@ -1,7 +1,5 @@
 //! Text from a vault as a terminal may show it.
 
-use std::iter;
-
 use crate::hidden::{QUESTION, QUESTION_AGAIN};
 
 /// The text with every sign that nobody sees written as `\u{202e}`, its number in base 16. Nothing is left
@@ -16,10 +14,23 @@ use crate::hidden::{QUESTION, QUESTION_AGAIN};
 ///
 /// The colon of a question for the master password is written as its number, so that no program takes a saved
 /// text for the question (ADR 0060, amendment "the master password in the messages of 0.0.1", point 9). The
-/// rest of a question can be in the text in front of this one: [`ends_a_question`].
+/// rest of a question can be in the text in front of this one: [`ends_a_question`]. This holds for the text as
+/// it is written; a terminal that reorders a line with letters from right to left can show another one.
 pub(crate) fn visible(text: &str) -> String {
     let mut shown = String::new();
-    for (sign, by_number) in signs(text, false) {
+    let mut rest = text.char_indices();
+    while let Some((place, sign)) = rest.next() {
+        let before = text.get(..place).unwrap_or_default();
+        let next = rest.as_str();
+        let by_number = match sign {
+            ' ' => before.is_empty() || next.is_empty() || next.starts_with(' '),
+            ':' => ends_a_question(before),
+            '\\' => next.starts_with("u{"),
+            // Khmer and Burmese join two letters with these. Without a letter after it nobody may see the sign.
+            '\u{17d2}' => !next.starts_with(|next| matches!(next, '\u{1780}'..='\u{17b3}')),
+            '\u{1039}' => !next.starts_with(|next| matches!(next, '\u{1000}'..='\u{102a}')),
+            _ => is_hidden(sign),
+        };
         if by_number {
             shown.extend(sign.escape_unicode());
         } else {
@@ -29,57 +40,18 @@ pub(crate) fn visible(text: &str) -> String {
     shown
 }
 
-/// Whether a terminal shows the password as it is: [`visible`] changes nothing in it, and it has no sign that a
-/// terminal may put in another place. Only a part of a question at its start does not count, because its
-/// label is always in front of it. It makes no copy (ADR 0059, amendment "what `kexat get` shows", point 3).
-pub(crate) fn is_shown_as_it_is(password: &str) -> bool {
-    signs(password, true).all(|(sign, by_number)| !by_number && !is_right_to_left(sign))
-}
-
-/// The signs of the text, each with whether it is written as its number. `has_label` says that this program
-/// writes a text of its own in front.
-fn signs(text: &str, has_label: bool) -> impl Iterator<Item = (char, bool)> {
-    let mut rest = text.char_indices();
-    iter::from_fn(move || {
-        let (place, sign) = rest.next()?;
-        let before = text.get(..place).unwrap_or_default();
-        let next = rest.as_str();
-        let by_number = match sign {
-            ' ' => before.is_empty() || next.is_empty() || next.starts_with(' '),
-            ':' => ends_a_question(before, has_label),
-            '\\' => next.starts_with("u{"),
-            // Khmer and Burmese join two letters with these. Without a letter after it nobody may see the sign.
-            '\u{17d2}' => !next.starts_with(|next| matches!(next, '\u{1780}'..='\u{17b3}')),
-            '\u{1039}' => !next.starts_with(|next| matches!(next, '\u{1000}'..='\u{102a}')),
-            _ => is_hidden(sign),
-        };
-        Some((sign, by_number))
-    })
-}
-
 /// Whether a colon behind `before` can finish a question for the master password. Each question finishes with
-/// one word and its colon, and `before` has that word in front of the colon. Without a label in front of the
-/// text, a part of the word is enough, and so is no letter at all: the name in front of a username can hold
-/// the rest, because a terminal can show the tab between the two as spaces or, at the edge of the window, not
-/// at all.
-fn ends_a_question(before: &str, has_label: bool) -> bool {
+/// one word and its colon. A part of that word is enough, and so is no letter at all: the name in front of a
+/// username can hold the rest, because a terminal can show the tab between the two as spaces or, at the edge
+/// of the window, not at all.
+fn ends_a_question(before: &str) -> bool {
     let before = before.as_bytes();
     [QUESTION, QUESTION_AGAIN].iter().any(|question| {
         let question = question.to_bytes().trim_ascii_end();
         let last_word = question.rsplit(|byte| *byte == b' ').next();
         let last_word = last_word.and_then(|word| word.strip_suffix(b":"));
-        last_word
-            .is_some_and(|word| before.ends_with(word) || (!has_label && word.ends_with(before)))
+        last_word.is_some_and(|word| before.ends_with(word) || word.ends_with(before))
     })
-}
-
-/// Whether the sign is in a block of plane 0 for scripts that are written from right to left, such as Hebrew
-/// and Arabic. The blocks of the other planes are left out, because [`is_hidden`] has every sign of them.
-const fn is_right_to_left(sign: char) -> bool {
-    matches!(
-        sign,
-        '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}'
-    )
 }
 
 /// Whether a terminal obeys this sign, shows nothing for it, or shows it as an empty place. The plain space is
@@ -219,48 +191,6 @@ mod tests {
             ("https://example.com", "https://example.com"),
         ] {
             assert_eq!(visible(text), shown);
-        }
-    }
-
-    /// What is shown as it is changes in nothing, but for a colon near the start, and has no sign of a script
-    /// that runs from right to left.
-    #[test]
-    fn a_password_is_shown_as_it_is_only_without_such_signs() {
-        for text in [
-            "",
-            "two words",
-            "\\x1b 100%",
-            "Zürich 東京 🔑",
-            "e\u{301}",
-            "\u{58f}\u{900}",
-            ":abc",
-            "n):",
-        ] {
-            assert!(is_shown_as_it_is(text), "{text}");
-        }
-        for text in [
-            " a",
-            "a ",
-            "a  b",
-            "a\tb",
-            "a\u{200b}",
-            "\\u{20}",
-            "shown):",
-            "a shown): b",
-            "\u{590}",
-            "a\u{5d0}",
-            "\u{661}",
-            "\u{8ff}",
-            "\u{fb1d}",
-            "\u{fdcf}",
-            "\u{fdf0}",
-            "\u{fdff}",
-            "\u{fe70}",
-            "\u{fefc}",
-            "\u{10840}",
-            "\u{1e900}",
-        ] {
-            assert!(!is_shown_as_it_is(text), "{text}");
         }
     }
 
