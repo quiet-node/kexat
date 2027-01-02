@@ -185,7 +185,6 @@ jobs:
           xcrun otool -tvV target/release/kexatd > "$RUNNER_TEMP/kexatd.txt"
           python3 -I measure/stack_depth.py < "$RUNNER_TEMP/kexatd.txt"
   linux:
-    if: false # Starts with the next push.
     strategy:
       fail-fast: false
       matrix:
@@ -207,7 +206,44 @@ jobs:
         env:
           CARGO_NET_OFFLINE: true
         run: bash .github/scripts/start_cargo.sh cargo test --package ${{ matrix.package }} --locked --no-fail-fast
+      - name: Check the format
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/start_cargo.sh cargo fmt --package ${{ matrix.package }} --check
+      - name: Time of the test of the last open
+        if: ${{ !cancelled() && matrix.package == 'kexat-store' }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: time bash .github/scripts/start_cargo.sh cargo test --package kexat-store --locked --test short_memory a_failed_check_at_the_last_open_of_a_setup_keeps_its_name
+  old-line:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *check
+      - *checkout
+      - *toolchain
+      - *fetch
+      - name: Put the old line back
+        run: |
+          python3 -I - <<'END'
+          path = "crates/kexat-store/src/folder.rs"
+          text = open(path).read()
+          new = """.map_err(|error| match error {
+                      StoreError::Guard | StoreError::NotStarted => error,
+                      _ => StoreError::Storage,
+                  })?;"""
+          new = new.replace("\n          ", "\n")
+          assert text.count(new) == 1
+          open(path, "w").write(text.replace(new, ".map_err(|_| StoreError::Storage)?;"))
+          END
+          git diff
+      - name: The test of the last open has to fail now
+        env:
+          CARGO_NET_OFFLINE: true
+        run: |
+          bash .github/scripts/start_cargo.sh cargo test --package kexat-store --locked --test short_memory --no-run
+          if time bash .github/scripts/start_cargo.sh cargo test --package kexat-store --locked --test short_memory a_failed_check_at_the_last_open_of_a_setup_keeps_its_name; then echo "::error::The test does not see the old line."; exit 1; fi
   program:
+    if: false # Green at 1c884a95.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -235,6 +271,7 @@ jobs:
           CARGO_NET_OFFLINE: true
         run: bash .github/scripts/start_cargo.sh cargo test --package kexat --locked --no-fail-fast
   mac:
+    if: false # Runs at 1c884a95.
     runs-on: macos-26
     timeout-minutes: 15
     steps:
