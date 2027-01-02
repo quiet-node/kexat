@@ -22,10 +22,13 @@ def crates(package, kinds):
 
 
 def one_owner(packages, outside):
-    """Stops when a crate of the workspace shares its name with a crate of another package: the reader tells crates apart by name alone."""
+    """Stops when two packages have a crate of one name, or an outside one has the name of a crate of Rust: the reader tells crates apart by name alone, and it passes over those of Rust."""
     taken = {name: "Rust" for name in RUST}
     for package in outside:
-        taken.update(dict.fromkeys(crates(package, LIBRARIES), package["name"]))
+        for name in sorted(crates(package, LIBRARIES)):
+            # Two versions of one package share their name.
+            if taken.setdefault(name, package["name"]) != package["name"] or name in RUST:
+                sys.exit(f"::error::The outside package {package['name']} has a library of the name {name}, and so has {taken[name] if name not in RUST else 'Rust'}.")
     for package in packages:
         for name in sorted(crates(package, LIBRARIES | {"bin"})):
             if name in taken:

@@ -75,6 +75,35 @@ class CheckItemsTest(unittest.TestCase):
                 self.assertEqual(self.one(record), code)
         self.assertEqual(self.one("kexat_a::f\tcall\tp::g\tp", "kexat_c.lib"), 1)
 
+    def test_a_linker_name_is_compared_as_it_is(self):
+        signature = 'unsafe extern "C" fn(*const i8) -> i32'
+        text = LIST.replace("call p::other", f"extern c_name: {signature}").replace('"extern', "'extern").replace('i32"]', "i32']")
+        self.assertIn(f"['extern c_name: {signature}']", text)
+        for name, code in {"c_name": 0, "c_name'other": 1, "for<'x> c_name": 1, "'c c_name": 1, "{closure@a}c_name": 1}.items():
+            with self.subTest(name):
+                self.assertEqual(self.run_check({"kexat_a.lib": f"kexat_a::h\textern\t{name}: {signature}\t\nend\n"}, text)[0], code)
+        with_lifetime = signature.replace("(", "(&'a ")
+        self.assertEqual(self.run_check({"kexat_a.lib": f"kexat_a::h\textern\tc_name: {with_lifetime}\t\nend\n"}, text.replace("fn(", "fn(&"))[0], 0)
+        self.assertEqual(check_items.name_apart("link", "c_name'other"), "c_name'other")
+
+    def test_a_text_in_the_place_of_a_list_stops_the_check(self):
+        good = "kexat_a::h\tcall\tp::other\tp\nend\n"
+        self.assertEqual(self.run_check({"kexat_a.lib": good})[0], 0)
+        for old, new in {
+            'functions = ["kexat_a::h"]': 'functions = "kexat_a::h"',
+            'items = ["call p::other"]': 'items = "call p::other"',
+            'name = "two"': 'name = ["two"]',
+            'crate = "kexat_a.lib"\nfunctions = ["kexat_a::h"]': 'crate = ["kexat_a.lib"]\nfunctions = ["kexat_a::h"]',
+            'package = "q"': 'package = ["q"]',
+            'crates = ["kexat_b.lib"]': 'crates = "kexat_b.lib"',
+            "refused = ['\\bbad\\b']": "refused = '\\bbad\\b'",
+            'hands_out = ["r::Code"]': 'hands_out = "r::Code"',
+        }.items():
+            with self.subTest(new):
+                self.assertEqual(LIST.count(old), 1)
+                self.assertEqual(self.run_check({"kexat_a.lib": good}, LIST.replace(old, new))[0], 2)
+        self.assertEqual(self.run_check({"kexat_a.lib": good}, LIST.replace('functions = ["kexat_a::h"]', 'functions = ["kexat_a::h", 1]'))[0], 2)
+
     def test_a_row_for_a_library_is_none_for_a_program_of_the_same_name(self):
         for record in ("kexat_a::f\tcall\tp::g\tp", "kexat_a::{use#0}\tname\tp::g\tp"):
             with self.subTest(record):
@@ -190,6 +219,20 @@ class TargetsTest(unittest.TestCase):
             with self.subTest(name), self.assertRaises(SystemExit) as stopped:
                 targets.one_owner(packages, outside)
             self.assertIn(f"a crate of the name {name},", str(stopped.exception))
+
+    def test_an_outside_package_cannot_hide_behind_another_name(self):
+        named = lambda name, *kinds: dict(self.package(*kinds), name=name)  # noqa: E731
+        reader = re.search(r"^const TOOLCHAIN: .*= \[(.*)\];$", (FOLDER / "driver.rs").read_text(encoding="utf-8"), re.MULTILINE)
+        passed_over = set(re.findall(r'"(\w+)"', reader[1]))
+        self.assertTrue(passed_over)
+        self.assertLessEqual(passed_over, targets.RUST)
+        for name in sorted(targets.RUST):
+            for package in ("Rust", "other"):
+                with self.subTest(name, package=package), self.assertRaises(SystemExit) as stopped:
+                    targets.one_owner([], [named(package, (name.replace("_", "-"), ["lib"]))])
+                self.assertIn(f"a library of the name {name},", str(stopped.exception))
+        with self.assertRaises(SystemExit):
+            targets.one_owner([], [named("sha2", ("sha2", ["lib"])), named("other", ("sha2", ["rlib"]))])
 
     def test_a_library_with_features_is_read(self):
         with contextlib.redirect_stdout(io.StringIO()) as output:

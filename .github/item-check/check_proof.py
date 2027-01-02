@@ -15,6 +15,7 @@ import check_items
 
 CRATE = "item_check_proof"
 MACRO_OF_F = "macro of f"
+MARKED = (" (inside other code)", " (a second one of this path)")  # As driver.rs writes them.
 MODULE = re.compile(r"^// ([^|\n]+) \| ([^\n]+)\nmod (\w+) \{", re.MULTILINE)
 
 
@@ -23,8 +24,8 @@ def judge(uses, row, target, rows, open_packages):
     place = next((r["functions"][0] for r in rows if r["name"] == row and r["functions"]), "nowhere")
     found = []
     for old, kind, item, packages in uses:
-        # An import keeps its own kind of place, and so does the hidden type that a trait method hands out.
-        where = old if check_items.IMPORT.search(old) or "{anon_assoc#" in old else place
+        # An import keeps its own kind of place, and so does the hidden type that a trait method hands out. A place that the reader marked stays marked.
+        where = old if old.endswith(MARKED) or check_items.IMPORT.search(old) or "{anon_assoc#" in old else place
         if not check_items.allowed(target, where, kind, item, packages, rows, open_packages):
             found.append(f"{kind} {item}")
     return found

@@ -1,5 +1,5 @@
 //! Records every use of an outside package in one crate, from the compiler's own data after it has worked out all types.
-//! Trial for the item check of ADR 0045. It builds nothing that ships.
+//! The reader of the item check of ADR 0045. It builds nothing that ships.
 #![feature(rustc_private)]
 extern crate rustc_driver;
 extern crate rustc_hir;
@@ -8,7 +8,7 @@ extern crate rustc_middle;
 extern crate rustc_structures;
 extern crate rustc_span;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::process::ExitCode;
 
 use rustc_driver::{Callbacks, Compilation};
@@ -36,7 +36,7 @@ impl Callbacks for Record {
     }
 
     fn after_analysis<'tcx>(&mut self, _: &Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
-        let mut uses = Uses { tcx, own: own_crates(), found: BTreeSet::new() };
+        let mut uses = Uses { tcx, own: own_crates(), found: BTreeSet::new(), places: BTreeMap::new() };
         uses.macros();
         tcx.hir_walk_toplevel_module(&mut Names { uses: &mut uses });
         uses.signatures();
@@ -68,6 +68,8 @@ struct Uses<'tcx> {
     own: Vec<String>,
     /// Where, what kind of use, what, and the outside packages that it reaches.
     found: BTreeSet<(String, &'static str, String, String)>,
+    /// The first definition with code of each path.
+    places: BTreeMap<String, DefId>,
 }
 
 impl<'tcx> Uses<'tcx> {
@@ -76,9 +78,19 @@ impl<'tcx> Uses<'tcx> {
         !id.is_local() && !TOOLCHAIN.contains(&name.as_str()) && !self.own.iter().any(|own| own == name.as_str())
     }
 
-    /// The function or item that holds a definition. A closure counts as part of its function.
-    fn place(&self, id: LocalDefId) -> String {
-        self.path(self.tcx.typeck_root_def_id(id.to_def_id()))
+    /// The function or item that holds a definition. A closure counts as part of its function, and an `extern` block as part of what it stands in.
+    /// The compiler writes `f::g` for a function in the module `f` and also for one inside the function `f`. So a place is marked, and fits no row, when it stands in anything but modules, types, traits and implementations, or when another definition with code has the same path. An import keeps its place: no row names one.
+    fn place(&mut self, id: LocalDefId) -> String {
+        let tcx = self.tcx;
+        let mut id = tcx.typeck_root_def_id(id.to_def_id());
+        if tcx.def_kind(id) == DefKind::ForeignMod { id = tcx.parent(id); }
+        let path = self.path(id);
+        if tcx.def_kind(id) == DefKind::Use { return path; }
+        let plain = |id| matches!(tcx.def_kind(id), DefKind::Mod | DefKind::Struct | DefKind::Enum | DefKind::Union | DefKind::Trait | DefKind::Impl { .. });
+        if !std::iter::successors(tcx.opt_parent(id), |id| tcx.opt_parent(*id)).all(plain) { return format!("{path} (inside other code)"); }
+        let has_code = id.as_local().is_some_and(|id| tcx.hir_maybe_body_owned_by(id).is_some());
+        if has_code && *self.places.entry(path.clone()).or_insert(id) != id { return format!("{path} (a second one of this path)"); }
+        path
     }
 
     /// The path of a definition where it is defined, with its crate, whatever name an import gives it.
@@ -93,6 +105,8 @@ impl<'tcx> Uses<'tcx> {
     fn add(&mut self, at: LocalDefId, kind: &'static str, item: String, packages: &BTreeSet<String>) {
         let place = self.place(at);
         let packages = packages.iter().map(String::as_str).collect::<Vec<_>>().join(" ");
+        // Such a character would end the record early. The name of a library is free text.
+        let (kind, item) = if item.contains(char::is_control) { ("unreadable", item.escape_debug().to_string()) } else { (kind, item) };
         self.found.insert((place, kind, item, packages));
     }
 
@@ -280,6 +294,12 @@ impl<'tcx> Uses<'tcx> {
     fn foreign(&mut self, at: LocalDefId, id: DefId) {
         if self.outside(id) || !self.tcx.is_foreign_item(id) { return; }
         let symbol = || self.tcx.symbol_name(ty::Instance::mono(self.tcx, id)).name;
+        // The source gives this name as free text, so it could look like a signature too.
+        let readable = |name: &str| name.chars().all(|c| c.is_ascii_alphanumeric() || "_$.".contains(c));
+        if matches!(self.tcx.def_kind(id), DefKind::Fn | DefKind::Static { .. }) && !readable(symbol()) {
+            self.add(at, "unreadable", format!("the linker name {:?}", symbol()), &BTreeSet::new());
+            return;
+        }
         let item = match self.tcx.def_kind(id) {
             DefKind::Fn => {
                 let signature = self.tcx.fn_sig(id).instantiate_identity().skip_norm_wip();

@@ -2,45 +2,99 @@ name: Release checks trial
 on:
   push:
     branches: [chore/682-release-checks-trial]
-permissions:
-  contents: read
-  actions: read
+permissions: {}
+cache-mode: none
+defaults:
+  run:
+    shell: bash
 jobs:
   trial:
     runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      CARGO_NET_OFFLINE: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install --profile minimal --no-self-update
+      - name: Scripts
+        run: |
+          mkdir "$RUNNER_TEMP/scripts"
+          cp .github/scripts/*.py .github/scripts/start_cargo.sh "$RUNNER_TEMP/scripts"
+          git archive HEAD .github/item-check | tar -x -C "$RUNNER_TEMP/scripts" --strip-components 1
+      - name: Fetch the packages, before anything compiles
+        run: |
+          mkdir "$RUNNER_TEMP/cargo-home" # Cargo does not check again what is already there.
+          for manifest in Cargo.toml fuzz/Cargo.toml; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$manifest"
+          done
+      - name: Fetch and check the packages of the test programs of the item check
+        if: runner.os == 'macOS'
+        run: |
+          bash "$RUNNER_TEMP/scripts/item-check/run.sh" unpack "$RUNNER_TEMP/proof"
+          CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$RUNNER_TEMP/proof/Cargo.toml"
+          (cd "$RUNNER_TEMP/proof" && python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*)
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$RUNNER_TEMP/proof/Cargo.toml" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
+      - name: Refuse a use that is not recorded
+        run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash "$RUNNER_TEMP/scripts/item-check/run.sh" workspace "$RUNNER_TEMP/item-check"
+      - name: Show that the item check refuses what it has to refuse
+        if: always()
+        run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash .github/item-check/run.sh proof "$RUNNER_TEMP/proof-records" "$RUNNER_TEMP/proof"
+  packages:
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Take the archive of Kexat 0.0.1 from the run on main that built it
+      - run: |
+          mkdir "$RUNNER_TEMP/scripts"
+          cp .github/scripts/*.py .github/scripts/start_cargo.sh .github/item-check/run.sh "$RUNNER_TEMP/scripts/"
+      - name: Refuse a package that is not from crates.io
+        run: |
+          for lock in Cargo.lock fuzz/Cargo.lock .github/item-check/proof/lock.toml; do
+            if [ ! -e "$lock" ]; then continue; fi
+            python3 -I -c 'import sys, tomllib; lock = tomllib.load(sys.stdin.buffer); other = (lock.keys() - {"version", "package"}) | ({package.get("source") for package in lock.get("package", [])} - {None, "registry+https://github.com/rust-lang/crates.io-index"}); sys.exit(str(other) if other else 0)' < "$lock"
+          done
+      - name: Install the pinned toolchain
+        run: rustup toolchain install --profile minimal --no-self-update
+      - name: Install cargo-deny and cargo-vet
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL --proto '=https' -o deny.tar.gz https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+          curl -sSfL --proto '=https' -o vet.tar.xz https://github.com/mozilla/cargo-vet/releases/download/v0.10.5/cargo-vet-x86_64-unknown-linux-gnu.tar.xz
+          sha256sum -c - <<< 'f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c  deny.tar.gz
+          b4f365ae6acf5f4600e3d4f39102e1ea01228e8b91690ca928324a0aadc267ae  vet.tar.xz'
+          mkdir tools
+          tar -xzf deny.tar.gz -C tools --strip-components=1
+          tar -xJf vet.tar.xz -C tools --strip-components=1
+      - name: Check every package
+        run: |
+          root=$PWD
+          start() { bash "$RUNNER_TEMP/scripts/start_cargo.sh" "$@"; }
+          mkdir "$RUNNER_TEMP/empty"
+          cd "$RUNNER_TEMP/empty"
+          for manifest in "$root/Cargo.toml" "$root/fuzz/Cargo.toml"; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            start "$RUNNER_TEMP/tools/cargo-deny" --workspace --manifest-path "$manifest" --config "$root/deny.toml" --locked check -D index-failure
+            start "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
+          done
+      # The job `programs` builds them, and it waits for this one. The same two tools read their lock file, and the list of packages is compared with what a Mac builds from it. Nothing is compiled here.
+      - name: Check every package of the test programs of the item check
         env:
-          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.sha }}
+          HEAD: ${{ github.sha }}
         run: |
-          gh run download 53255562670 --repo "$GITHUB_REPOSITORY" --name programs --dir "$RUNNER_TEMP/archive"
-          cd "$RUNNER_TEMP/archive"
-          echo "026d1d8c3e109f38cf7ecd366923f3b7684c05ee12b8f033d5dd5463bbd92ebf  kexat-v0.0.1-aarch64-apple-darwin.tar.gz" | shasum -a 256 -c -
-          mkdir -p ~/.local/bin
-          tar -xzf kexat-v0.0.1-aarch64-apple-darwin.tar.gz -C ~/.local/bin
-          find ~/.local/bin
-          echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
-      - name: Make a vault with one login
-        run: |
-          python3 -I -B .github/scripts/setup_vault.py zsh -ic 'kexat setup'
-          python3 -I -B - <<'P'
-          import sys
-          sys.path.append(".github/scripts")
-          import use_vault as u
-          u.use("add", "kexat add", [(b"Name: ", u.NAME), (b"Username (may be empty): ", u.USERNAME), (b"Password (not shown): ", u.OLD), (b"The same password again: ", u.OLD), u.MASTER],
-              b"Name: " + u.NAME + b"\r\nUsername (may be empty): " + u.USERNAME + b"\r\nPassword (not shown): \r\nThe same password again: \r\n" + u.ASKED + b"The login is saved.\r\n")
-          u.end_kexatd("end")
-          P
-          cd ~/"Library/Application Support/kexat"
-          find . -ls
-          for f in $(find . -type f); do shasum -a 256 "$f"; done
-          tar -cf "$RUNNER_TEMP/vault.tar" --no-xattrs .
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: vault
-          path: ${{ runner.temp }}/vault.tar
-          retention-days: 1
+          from=$BASE
+          git cat-file -e "$BASE:.github/item-check/run.sh" 2>/dev/null || from=$HEAD # First introduction.
+          git cat-file blob "$from:.github/item-check/run.sh" > "$RUNNER_TEMP/scripts/run.sh"
+          root=$PWD
+          start() { bash "$RUNNER_TEMP/scripts/start_cargo.sh" "$@"; }
+          bash "$RUNNER_TEMP/scripts/run.sh" unpack "$RUNNER_TEMP/proof"
+          cd "$RUNNER_TEMP/proof"
+          start "$RUNNER_TEMP/tools/cargo-deny" --workspace --manifest-path Cargo.toml --config "$root/deny.toml" --locked check -D index-failure
+          start "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path Cargo.toml --locked --store-path "$root/supply-chain"
+          start cargo tree --workspace --locked --prefix none --target aarch64-apple-darwin --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build
+

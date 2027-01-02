@@ -242,7 +242,7 @@ PACKAGES_JOB = """\
       # cargo-vet reads a second spelling of this address as another registry and asks for no review of its packages. Cargo also reads packages from the table `root` of older lock files and writes `patch.unused`; no check looks at the sources there, so a lock file passes only with `version` and `package`.
       - name: Refuse a package that is not from crates.io
         run: |
-          for lock in Cargo.lock fuzz/Cargo.lock; do
+          for lock in Cargo.lock fuzz/Cargo.lock .github/item-check/proof/lock.toml; do
             if [ ! -e "$lock" ]; then continue; fi
             python3 -I -c 'import sys, tomllib; lock = tomllib.load(sys.stdin.buffer); other = (lock.keys() - {"version", "package"}) | ({package.get("source") for package in lock.get("package", [])} - {None, "registry+https://github.com/rust-lang/crates.io-index"}); sys.exit(str(other) if other else 0)' < "$lock"
           done
@@ -268,7 +268,23 @@ PACKAGES_JOB = """\
             if [ ! -e "$manifest" ]; then continue; fi
             start "$RUNNER_TEMP/tools/cargo-deny" --workspace --manifest-path "$manifest" --config "$root/deny.toml" --locked check -D index-failure
             start "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
-          done"""
+          done
+      # The job `programs` builds them, and it waits for this one. The same two tools read their lock file, and the list of packages is compared with what a Mac builds from it. Nothing is compiled here.
+      - name: Check every package of the test programs of the item check
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+        run: |
+          from=$BASE
+          git cat-file -e "$BASE:.github/item-check/run.sh" 2>/dev/null || from=$HEAD # First introduction.
+          git cat-file blob "$from:.github/item-check/run.sh" > "$RUNNER_TEMP/scripts/run.sh"
+          root=$PWD
+          start() { bash "$RUNNER_TEMP/scripts/start_cargo.sh" "$@"; }
+          bash "$RUNNER_TEMP/scripts/run.sh" unpack "$RUNNER_TEMP/proof"
+          cd "$RUNNER_TEMP/proof"
+          start "$RUNNER_TEMP/tools/cargo-deny" --workspace --manifest-path Cargo.toml --config "$root/deny.toml" --locked check -D index-failure
+          start "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path Cargo.toml --locked --store-path "$root/supply-chain"
+          start cargo tree --workspace --locked --prefix none --target aarch64-apple-darwin --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build"""
 RUST_JOB = """\
     needs: [range, packages]
     strategy:
@@ -526,7 +542,10 @@ PROGRAMS_JOB = (
         run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash .github/item-check/run.sh proof "$RUNNER_TEMP/proof-records" "$RUNNER_TEMP/proof"
       - name: Pass the known answers in the release profile
         if: runner.os == 'macOS'
-        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --package kexat-crypto --package kexat-files --package kexat-store --package kexat-wire --lib --test known_answers --release --locked --target-dir "$RUNNER_TEMP/vectors"
+        run: |
+          # A build that lost its tests would pass too, so their number has a floor.
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --package kexat-crypto --package kexat-files --package kexat-store --package kexat-wire --lib --test known_answers --release --locked --target-dir "$RUNNER_TEMP/vectors" | tee "$RUNNER_TEMP/answers.txt"
+          awk '/^test result: ok/ { passed += $4 } END { print passed + 0, "tests passed."; exit passed < 150 }' "$RUNNER_TEMP/answers.txt"
       # `kexatd` reads the compile options of its SQLCipher whenever it opens the vault, and refuses one that is missing or forbidden (ADR 0013, amendment of 2026-12-24, item 5). The vault is empty, and the last line fails when no `kexatd` runs. Every Mac has the folder `Application Support`, so Kexat does not make it.
       - name: Make a vault with the two release programs
         if: runner.os == 'macOS'
@@ -662,7 +681,7 @@ INSTALL_JOB = """\
 
 # The whole release workflow.
 RELEASE = """\
-# Publishes Kexat 0.0.2 as a pre-release when its tag is pushed. A later version needs its own tag here first (ADR 0059, amendments of 2027-01-01 and 2027-01-02; ADR 0054, amendment of 2027-01-01, the programs for the release).
+# Publishes Kexat 0.0.2 as a pre-release when its tag is pushed. The tag goes on the commit on `main` that brings the version number, never on an earlier one (ADR 0045, amendment of 2027-01-02 on the compiler commands, item 7). A later version needs its own tag here first (ADR 0059, amendments of 2027-01-01 and 2027-01-02; ADR 0054, amendment of 2027-01-01, the programs for the release).
 name: Release
 
 on:

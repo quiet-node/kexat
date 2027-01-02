@@ -2,7 +2,6 @@
 
 import contextlib
 import io
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -151,6 +150,11 @@ class CompilerCommands(unittest.TestCase):
             self.assertEqual(self.replaced(name, f"--crate-name {name} ", "--crate-name build_script_x ")[0], 1 if name != "vectors" else 0)
         code, output = self.replaced("vectors", "--test ", "--crate-type lib ")
         self.assertEqual(code, 1, output)
+
+    def test_a_program_without_a_name_is_refused(self):
+        code, output = self.replaced("kexat", "--crate-name kexat ", "")
+        self.assertEqual(code, 1, output)
+        self.assertIn("kexat: the output of Cargo does not hold the command of the program", output)
 
     def test_an_output_that_is_not_complete_or_starts_another_program_stops_the_check(self):
         for old, new in (

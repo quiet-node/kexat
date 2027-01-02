@@ -2403,7 +2403,7 @@ Accepted by the maintainers (PRD PD-187). It takes effect when the pull request 
 3. **What stays out**, as for 0.0.1: the second build with its comparison, the attestation and the list of components (ADR 0027).
 4. **What was planned for 0.0.2** comes with the next version after it: earlier versions of a login, bringing one back and the list of deleted logins (PRD PD-186 and PD-189), and how a newer `kexat` deals with a `kexatd` of an older build that still runs (the note on the trial folder, and item 3 of the amendment "a short line installs Kexat 0.0.1"). Until then the same gap as for 0.0.1 holds: whoever installed 0.0.1 ends `kexatd` or restarts the Mac after the update.
 
-**Security implications.** No claim of SEC section 11 changes, and none is made for 0.0.2. The three checks found nothing in the code of 0.0.1 that had to be corrected.
+**Security implications.** No claim of SEC section 11 changes, and none is made for 0.0.2. The item check at first refused uses in the code of 0.0.1 that no row of the list named. The list was completed (ADR 0045, amendment of 2027-01-02 on the uses that the item check found), and the code stayed as it was. The other two checks found nothing that had to be corrected.
 
 **Options considered.** To leave 0.0.1 in place and bring the checks with the next version: not chosen, because a build that the rules do not allow would have stayed public.
 

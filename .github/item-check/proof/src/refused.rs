@@ -789,3 +789,24 @@ mod wall_clock {
 mod own_declaration_with_another_signature {
     unsafe extern "C" { fn getentropy(b: *mut u8, n: u32) -> i32; }
 }
+
+// The next two hold what the list allows. Only the place of the use is wrong.
+// read a password at the terminal | constant libc.*ENOTTY
+mod function_inside_one_with_the_name_of_a_module {
+    pub mod f {}
+    pub fn f() -> i32 {
+        fn g() -> i32 { libc::ENOTTY }
+        g()
+    }
+}
+
+// read a password at the terminal | constant libc.*ENOTTY
+mod two_pieces_of_code_with_one_path {
+    const _: i32 = libc::ENOTTY;
+    const _: i32 = libc::ENOTTY;
+}
+
+// none | unreadable the linker name
+mod linker_name_that_looks_like_another {
+    unsafe extern "C" { #[link_name = "readpassphrase'other"] fn f(); }
+}

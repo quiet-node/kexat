@@ -42,6 +42,22 @@ def short(item):
     return UPDATE.sub("[u8]", item)
 
 
+def name_apart(kind, item):
+    """Shortens an item, but not the name that the linker looks for: it is free text, and two names could become one."""
+    if kind not in {"extern", "link"}:
+        return short(item)
+    name, colon, signature = item.partition(": ")
+    return name + colon + short(signature)
+
+
+def has_form(entry, lists):
+    """Says whether these keys of a row hold lists of text and the others hold text. Python finds a part of a text with `in` too, so a text in the place of a list would allow more than it says."""
+    return all(
+        isinstance(value, list) and all(isinstance(part, str) for part in value) if key in lists else isinstance(value, str)
+        for key, value in entry.items()
+    )
+
+
 def names(row):
     """Returns what the items of a row name. To write a path runs nothing: the use of what it names has a record of its own."""
     found = {name for item in row["items"] for name in PATH.findall(item)}
@@ -57,6 +73,8 @@ def read_list(path):
     for row in rows:
         if set(row) != {"name", "crate", "functions", "items"}:
             raise Unusable(f"a row has other keys than name, crate, functions and items: {row}")
+        if not has_form(row, {"functions", "items"}):
+            raise Unusable(f"functions and items have to be lists of text, and the other keys text: {row}")
         if not TARGET.fullmatch(row["crate"]):
             raise Unusable(f"a row does not say whether its crate is a library or a program: {row['crate']}")
         for item in row["items"]:
@@ -65,6 +83,8 @@ def read_list(path):
     for entry in open_packages:
         if set(entry) != {"package", "crates", "refused", "hands_out"}:
             raise Unusable(f"an open package has other keys than package, crates, refused and hands_out: {entry}")
+        if not has_form(entry, {"crates", "refused", "hands_out"}):
+            raise Unusable(f"crates, refused and hands_out have to be lists of text, and package text: {entry}")
         if not all(TARGET.fullmatch(crate) for crate in entry["crates"]):
             raise Unusable(f"an open package does not say whether its crates are libraries or programs: {entry['crates']}")
     return rows, open_packages
@@ -84,7 +104,7 @@ def read_records(folder, target):
             fields = line.split("\t")
             if len(fields) != 4 or fields[1] not in KINDS:
                 raise Unusable(f"{path.name}: a record that this check does not know: {line!r}")
-            yield short(fields[0]), fields[1], short(fields[2]), set(fields[3].split())
+            yield short(fields[0]), fields[1], name_apart(fields[1], fields[2]), set(fields[3].split())
 
 
 def allowed(target, place, kind, item, packages, rows, open_packages):
