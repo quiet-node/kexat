@@ -7,7 +7,7 @@
 //! - give [`place::socket_path`] the home folder as an absolute path,
 //! - call `check_peer` of `kexat-sys` on each side before its first byte,
 //! - start [`stream::HELLO_TIME`] when the connection is accepted,
-//! - lend [`message::read_request`] two pieces of locked memory for the secrets, and
+//! - lend [`message::read_request`] three pieces of locked memory for the secrets, and
 //!   [`message::read_reveal_reply`] one, which are wiped when they are dropped,
 //! - close the connection after an error in a frame or of the stream, after the refusal frame if
 //!   there is one.

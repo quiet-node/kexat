@@ -134,7 +134,8 @@ impl Problem {
 
     /// The exit code: 2 for a wrong use of the command, 3 for a login that was there before, 4 when it is
     /// not known whether the login was saved, changed or deleted, and 1 for everything else. After 1, 2 and
-    /// 3, the command has changed nothing.
+    /// 3, the command has saved, changed and deleted no login. A setup that ends with 1 can have made a vault,
+    /// as with [`Self::AnswerLost`].
     pub(crate) const fn exit_code(self) -> u8 {
         match self {
             Self::Usage | Self::NoTerminal | Self::ShownInput | Self::HiddenOutput => 2,
@@ -233,7 +234,7 @@ impl Problem {
                 "The answer to this setup was lost, so it is not known whether there is a vault: run kexat setup again to find out."
             }
             Self::Names => {
-                "Nothing was saved: a name has 1 to 256 bytes, a username at most 256, and neither has control characters such as a tab."
+                "Nothing was saved: a name has 1 to 256 bytes, a username at most 256, and neither has control characters such as a tab. Kexat does not take \"\" as a username, because that is how it names a login that has none. If yours has none, run the command without --username, and press Return if you are asked for it."
             }
             Self::EmptyPassword => "The password is empty, so nothing was saved.",
             Self::LongPassword => "The password is longer than 1,024 bytes, so nothing was saved.",

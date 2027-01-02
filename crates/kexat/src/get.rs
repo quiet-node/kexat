@@ -18,7 +18,7 @@ use crate::visible::visible;
 use crate::{client, ready_vault};
 
 /// How a line names the login without a username. The same is typed to ask for it.
-const NO_USERNAME: &str = "\"\"";
+pub(crate) const NO_USERNAME: &str = "\"\"";
 
 /// The words after `kexat get`, `kexat change` or `kexat delete`, as they were typed.
 #[derive(Debug, Eq, PartialEq)]
@@ -135,14 +135,12 @@ pub(crate) fn write_usernames(
     written.map_err(|_| Problem::NotShown)
 }
 
-/// The line for one of several usernames. A saved username that is itself [`NO_USERNAME`] has its first quote
-/// written as its number, because a person who takes one login for the other deletes the wrong one (ADR 0059,
-/// amendment "`kexat change` and `kexat delete`", point 4).
+/// The line for one of several usernames.
 fn line(username: &str) -> String {
-    match username {
-        "" => format!("{NO_USERNAME}\n"),
-        NO_USERNAME => format!("{}\"\n", '"'.escape_unicode()),
-        _ => format!("{}\n", visible(username)),
+    if username.is_empty() {
+        format!("{NO_USERNAME}\n")
+    } else {
+        format!("{}\n", visible(username))
     }
 }
 
@@ -269,12 +267,6 @@ mod tests {
     fn several_logins_show_their_usernames_in_the_order_of_the_list() {
         let output = several(&["zoe", "Anna", "", "anna", "a\nb"]);
         assert_eq!(output, "\"\"\na\\u{a}b\nAnna\nanna\nzoe\n");
-    }
-
-    #[test]
-    fn a_saved_username_of_two_quotes_does_not_read_as_no_username() {
-        let lines = ["", "\"\"", "\\u{22}\""].map(line);
-        assert_eq!(lines, ["\"\"\n", "\\u{22}\"\n", "\\u{5c}u{22}\"\n"]);
     }
 
     #[test]

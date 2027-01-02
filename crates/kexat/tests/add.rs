@@ -42,6 +42,7 @@ const NO_LOGIN: &str = "No saved login has this name, or none has it with this u
 const SEVERAL_LOGINS: &str = "Several logins have this name, so no password is shown: run kexat get again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for.";
 const NOT_ARRIVED: &str = "The login did not arrive whole, so nothing of it is shown: run the command again, and if this comes back, free some space on the disk and restart your Mac.";
 const LOGIN_EXISTS: &str = "A login with this name and this username is there already, so nothing was changed: its password may not be the one that you gave now.";
+const NAMES: &str = "Nothing was saved: a name has 1 to 256 bytes, a username at most 256, and neither has control characters such as a tab. Kexat does not take \"\" as a username, because that is how it names a login that has none. If yours has none, run the command without --username, and press Return if you are asked for it.";
 const EMPTY_PASSWORD: &str = "The password is empty, so nothing was saved.";
 const LONG_TYPED: &str = "A password typed in the terminal has at most 1,000 bytes, so nothing was saved: hand over a longer one with --password-stdin.";
 const PASSWORDS_DIFFER: &str =
@@ -208,6 +209,9 @@ impl Home {
         for (question, typed) in answers {
             asked.answer(question, &format!("{typed}\n"));
         }
+        // Only `kexat change` sends the person to the website first.
+        let is_change = answers.iter().any(|(question, _)| *question == CHANGE);
+        assert_eq!(asked.seen.contains("website"), is_change, "{}", asked.seen);
         let (_, code) = code_of(&asked.end());
         let text = |name| fs::read_to_string(self.path.join(name)).unwrap();
         (code, text("output"), text("error"))
@@ -296,6 +300,20 @@ fn a_name_and_a_username_are_saved_together_once() {
     let refused = home.add("site", "second", &line);
     assert_eq!(refused, problem(3, LOGIN_EXISTS));
     assert_eq!(home.add("site", "", &line), done(SAVED));
+
+    // A username that would look like none is refused before the password, in both forms of the command.
+    let words = [
+        "add",
+        "--name",
+        "site",
+        "--username",
+        "\"\"",
+        "--password-stdin",
+    ];
+    assert_eq!(home.run(&words, &line, &[]), problem(1, NAMES));
+    let typed = [(NAME, "site"), (USERNAME, "\"\"")];
+    assert_eq!(home.run(&["add"], "", &typed), problem(1, NAMES));
+    assert_eq!(list(&home), done("site\t\nsite\tfirst\nsite\tsecond"));
 }
 
 /// Runs `kexat list`.
@@ -511,14 +529,6 @@ fn a_login_is_changed_and_then_deleted() {
     // A name alone does not name the one that is left, because it has a username.
     assert_eq!(delete(&["site"]), one_of("me\n"));
     shows(&["site"], "me", PASSWORD);
-
-    // Two quotes as a saved username have a line of their own, and only the login that has them is deleted.
-    for username in ["", "\"\""] {
-        assert_eq!(home.add("quotes", username, "made-up old"), done(SAVED));
-    }
-    assert_eq!(delete(&["quotes"]), one_of("\"\"\n\\u{22}\"\n"));
-    assert_eq!(delete(&["quotes", "\"\""]), done("Deleted: quotes, \"\""));
-    shows(&["quotes"], "", "made-up old");
     assert!(!holds_password(&home.folder()));
 }
 
