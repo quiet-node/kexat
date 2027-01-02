@@ -357,8 +357,9 @@ fn a_login_is_shown_in_the_terminal_with_its_password() {
     assert_eq!(home.get(&["site", ""], typed), other);
     let bank = login("anna\\u{202e}", &format!("Password: {PASSWORD}"));
     assert_eq!(home.get(&["bank"], typed), bank);
-    let bytes = "Password, not as typed but as hexadecimal bytes: 61 62 1b 5b 32 4a 20";
-    assert_eq!(home.get(&["--help"], typed), login("me", bytes));
+    // The terminal gets a password as it was saved, controls and the space at its end included.
+    let odd = login("me", "Password: ab\u{1b}[2J ");
+    assert_eq!(home.get(&["--help"], typed), odd);
 
     let several = format!("{SEVERAL_LOGINS}\n");
     let several = (Some(1), "\"\"\nme\n".to_owned(), several);

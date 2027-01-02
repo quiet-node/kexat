@@ -14,18 +14,11 @@ use crate::add::fits;
 use crate::hidden::{self, Entry};
 use crate::list::sort_key;
 use crate::problem::Problem;
-use crate::visible::{is_shown_as_it_is, visible};
+use crate::visible::visible;
 use crate::{client, ready_vault};
-
-/// What is in front of a password that is shown as it is, and of the bytes of any other one.
-const PASSWORD: &str = "Password: ";
-const PASSWORD_BYTES: &str = "Password, not as typed but as hexadecimal bytes: ";
 
 /// How a line names the login without a username. The same is typed to ask for it.
 const NO_USERNAME: &str = "\"\"";
-
-/// The characters of a byte in the hexadecimal form, with the space behind it.
-const BYTE_ROOM: usize = 3;
 
 /// The words after `kexat get`, as they were typed.
 #[derive(Debug, Eq, PartialEq)]
@@ -87,8 +80,7 @@ pub(crate) fn get(words: &Words) -> Result<(), Problem> {
     hidden::terminal()?;
     let (name, username) = words.texts()?;
     let stream = ready_vault()?;
-    let mut password = buffer(LONGEST_PASSWORD)?;
-    let mut bytes = buffer(LONGEST_PASSWORD.saturating_mul(BYTE_ROOM))?;
+    let mut password = SecretBuf::new(LONGEST_PASSWORD).map_err(|_| Problem::SystemRefused)?;
     let entry = Entry::ask()?;
     let master_password = entry.password()?;
     let found = client::reveal(
@@ -100,31 +92,16 @@ pub(crate) fn get(words: &Words) -> Result<(), Problem> {
     )?;
     // This wipes the master password before anything is shown.
     drop(entry);
-    show(found, &password, &mut bytes, &mut output)
+    show(found, &password, &mut output)
 }
 
-/// A locked buffer of this length.
-///
-/// # Errors
-///
-/// [`Problem::SystemRefused`] if the system gives none.
-fn buffer(length: usize) -> Result<SecretBuf, Problem> {
-    SecretBuf::new(length).map_err(|_| Problem::SystemRefused)
-}
-
-/// Writes the login with the password at the start of `password`, or the usernames of several logins. `bytes`
-/// has room for the hexadecimal form.
+/// Writes the login with the password at the start of `password`, or the usernames of several logins.
 ///
 /// # Errors
 ///
 /// [`Problem::NotShown`] if `output` does not take everything. When there is not one login to show, the
 /// problem that says why.
-fn show(
-    found: Revealed,
-    password: &SecretBuf,
-    bytes: &mut SecretBuf,
-    output: &mut impl Write,
-) -> Result<(), Problem> {
+fn show(found: Revealed, password: &SecretBuf, output: &mut impl Write) -> Result<(), Problem> {
     match found {
         Revealed::None => Err(Problem::NoLogin),
         Revealed::One {
@@ -133,7 +110,7 @@ fn show(
         } => {
             let password = password.expose().get(..password_length);
             let password = password.ok_or(Problem::NotArrived)?;
-            write_login(&username, password, bytes, output).map_err(|_| Problem::NotShown)
+            write_login(&username, password, output).map_err(|_| Problem::NotShown)
         }
         Revealed::Several(usernames) if usernames.is_empty() => Err(Problem::TooManyLogins),
         Revealed::Several(mut usernames) => {
@@ -155,47 +132,16 @@ fn line(username: &str) -> String {
     }
 }
 
-/// Writes the two lines of a login. The password goes to `output` straight from its buffer, or from `bytes`
-/// if a terminal would not show it as it is.
+/// Writes the two lines of a login. The password goes to `output` straight from its buffer, each byte as it was
+/// saved (ADR 0059, amendment "what `kexat get` shows", point 3).
 ///
 /// # Errors
 ///
 /// The error of `output`.
-fn write_login(
-    username: &str,
-    password: &[u8],
-    bytes: &mut SecretBuf,
-    output: &mut impl Write,
-) -> io::Result<()> {
-    let (label, shown) = if str::from_utf8(password).is_ok_and(is_shown_as_it_is) {
-        (PASSWORD, password)
-    } else {
-        (PASSWORD_BYTES, hexadecimal(password, bytes))
-    };
-    write!(output, "Username: {}\n{label}", visible(username))?;
-    output.write_all(shown)?;
+fn write_login(username: &str, password: &[u8], output: &mut impl Write) -> io::Result<()> {
+    write!(output, "Username: {}\nPassword: ", visible(username))?;
+    output.write_all(password)?;
     output.write_all(b"\n")
-}
-
-/// Writes each byte as two digits into `room`, with a space between two bytes, and lends that text. `room`
-/// has [`BYTE_ROOM`] bytes for each.
-fn hexadecimal<'a>(password: &[u8], room: &'a mut SecretBuf) -> &'a [u8] {
-    let (places, _) = room.expose_mut().as_chunks_mut::<BYTE_ROOM>();
-    for (place, byte) in places.iter_mut().zip(password) {
-        *place = [digit(byte >> 4), digit(byte & 0xf), b' '];
-    }
-    // Without the space behind the last byte.
-    let length = password.len().saturating_mul(BYTE_ROOM).saturating_sub(1);
-    room.expose().get(..length).unwrap_or_default()
-}
-
-/// The hexadecimal digit of a number below 16. It is made without formatting, which would leave a part of a
-/// secret in memory that is not wiped.
-const fn digit(number: u8) -> u8 {
-    match number {
-        0..=9 => number.wrapping_add(b'0'),
-        _ => number.wrapping_add(b'a' - 10),
-    }
 }
 
 #[cfg(test)]
@@ -207,17 +153,16 @@ mod tests {
     use crate::hidden::{QUESTION, QUESTION_AGAIN};
 
     /// What [`show`] makes of this answer, with its output.
-    fn shown(found: Revealed, password: &[u8]) -> (Result<(), Problem>, String) {
+    fn shown(found: Revealed, password: &[u8]) -> (Result<(), Problem>, Vec<u8>) {
         let mut buffer = SecretBuf::new(LONGEST_PASSWORD).unwrap();
         buffer.expose_mut()[..password.len()].copy_from_slice(password);
-        let mut bytes = SecretBuf::new(LONGEST_PASSWORD * BYTE_ROOM).unwrap();
         let mut output = Vec::new();
-        let result = show(found, &buffer, &mut bytes, &mut output);
-        (result, String::from_utf8(output).unwrap())
+        let result = show(found, &buffer, &mut output);
+        (result, output)
     }
 
     /// The output for a login that is shown.
-    fn login(username: &str, password: &[u8]) -> String {
+    fn login(username: &str, password: &[u8]) -> Vec<u8> {
         let one = Revealed::One {
             username: username.to_owned(),
             password_length: password.len(),
@@ -232,7 +177,7 @@ mod tests {
         let usernames = usernames.iter().map(|username| (*username).to_owned());
         let (result, output) = shown(Revealed::Several(usernames.collect()), &[]);
         assert_eq!(result, Err(Problem::SeveralLogins));
-        output
+        String::from_utf8(output).unwrap()
     }
 
     /// The words after `kexat get`.
@@ -271,47 +216,39 @@ mod tests {
 
     #[test]
     fn a_login_is_two_lines() {
-        let output = login("me", b"made-up password 1!");
-        assert_eq!(output, "Username: me\nPassword: made-up password 1!\n");
-        assert_eq!(login("", b"made up"), "Username: \nPassword: made up\n");
-        // A username with hidden signs is written as in the list.
-        let output = login("a\u{1b}[2J\u{202e}b", b"made up");
-        let expected = "Username: a\\u{1b}[2J\\u{202e}b\nPassword: made up\n";
-        assert_eq!(output, expected);
+        for (username, expected) in [
+            ("me", "Username: me\nPassword: made-up password 1!\n"),
+            ("", "Username: \nPassword: made-up password 1!\n"),
+            // A username with hidden signs is written as in the list.
+            (
+                "a\u{1b}[2J\u{202e}b",
+                "Username: a\\u{1b}[2J\\u{202e}b\nPassword: made-up password 1!\n",
+            ),
+        ] {
+            let output = login(username, b"made-up password 1!");
+            assert_eq!(output, expected.as_bytes());
+        }
     }
 
     #[test]
-    fn a_password_is_shown_raw_only_if_a_terminal_shows_it_as_it_is() {
+    fn a_password_is_written_as_it_was_saved() {
         for password in [
-            "x",
-            "two words",
-            "Zürich \\ 東京 🔑",
-            "100% \"quoted\" \\x1b",
-            ":abc",
-            &"x".repeat(LONGEST_PASSWORD),
+            &b"x"[..],
+            b"a  b",
+            b" a",
+            b"a ",
+            b"\\u{20}",
+            b"a\x1b[2J\x00\nb",
+            b"a\xff",
+            "Z\u{fc}rich \u{5d0}\u{200b}".as_bytes(),
+            QUESTION.to_bytes(),
+            QUESTION_AGAIN.to_bytes(),
+            &[b'x'; LONGEST_PASSWORD],
+            &[0xff; LONGEST_PASSWORD],
         ] {
-            let expected = format!("Username: me\nPassword: {password}\n");
-            assert_eq!(login("me", password.as_bytes()), expected);
-        }
-        for (password, bytes) in [
-            (&b"abc "[..], "61 62 63 20"),
-            (b" a", "20 61"),
-            (b"a  b", "61 20 20 62"),
-            (b"a\nb", "61 0a 62"),
-            (b"\x1b[2J", "1b 5b 32 4a"),
-            (b"\x00", "00"),
-            (b"a\xff", "61 ff"),
-            ("a\u{200b}".as_bytes(), "61 e2 80 8b"),
-            ("\u{5d0}1".as_bytes(), "d7 90 31"),
-            (b"\\u{20}", "5c 75 7b 32 30 7d"),
-            (b"shown):", "73 68 6f 77 6e 29 3a"),
-        ] {
-            let expected =
-                format!("Username: me\nPassword, not as typed but as hexadecimal bytes: {bytes}\n");
+            let expected = [b"Username: me\nPassword: ", password, b"\n"].concat();
             assert_eq!(login("me", password), expected);
         }
-        let output = login("me", &[0xff; LONGEST_PASSWORD]);
-        assert!(output.ends_with(&format!(": {}ff\n", "ff ".repeat(LONGEST_PASSWORD - 1))));
     }
 
     #[test]
@@ -326,13 +263,13 @@ mod tests {
             (Revealed::None, Problem::NoLogin),
             (Revealed::Several(vec![]), Problem::TooManyLogins),
         ] {
-            assert_eq!(shown(found, &[]), (Err(problem), String::new()));
+            assert_eq!(shown(found, &[]), (Err(problem), vec![]));
         }
     }
 
     /// Each question is cut at every place, so that what this program writes itself could be one of its parts.
     #[test]
-    fn no_output_holds_a_question_for_the_master_password() {
+    fn no_username_shows_a_question_for_the_master_password() {
         for question in [QUESTION, QUESTION_AGAIN] {
             let question = question.to_str().unwrap().trim_end();
             for (cut, _) in question.char_indices() {
@@ -342,12 +279,8 @@ mod tests {
                     format!("{start} {end}"),
                     format!("x{question}y"),
                 ] {
-                    let outputs = [
-                        login(&text, text.as_bytes()),
-                        login(start, text.as_bytes()),
-                        several(&[start, &text]),
-                    ];
-                    for output in outputs {
+                    let one = String::from_utf8(login(&text, b"made up")).unwrap();
+                    for output in [one, several(&[start, &text])] {
                         for output in [output.replace('\n', ""), output] {
                             let words: Vec<_> = output.split_whitespace().collect();
                             assert!(!words.join(" ").contains(question), "{output}");
@@ -359,29 +292,8 @@ mod tests {
     }
 
     #[test]
-    fn a_password_with_a_question_in_it_is_shown_in_hexadecimal() {
-        for question in [QUESTION, QUESTION_AGAIN] {
-            let question = question.to_str().unwrap();
-            let end = question.trim_end();
-            for password in [
-                question.to_owned(),
-                end.to_owned(),
-                format!("x{question}y"),
-                end.replace(' ', "\t"),
-                end.replacen(' ', "\t", 1),
-            ] {
-                let bytes: Vec<_> = password.bytes().map(|byte| format!("{byte:02x}")).collect();
-                let line = format!("{PASSWORD_BYTES}{}\n", bytes.join(" "));
-                let output = login("me", password.as_bytes());
-                assert_eq!(output, format!("Username: me\n{line}"));
-            }
-        }
-    }
-
-    #[test]
     fn an_output_that_does_not_take_everything_is_a_problem() {
         let password = SecretBuf::new(LONGEST_PASSWORD).unwrap();
-        let mut bytes = SecretBuf::new(LONGEST_PASSWORD * BYTE_ROOM).unwrap();
         let one = Revealed::One {
             username: "me".to_owned(),
             password_length: 7,
@@ -389,7 +301,7 @@ mod tests {
         let several = Revealed::Several(vec!["made up".to_owned(), "me".to_owned()]);
         for found in [one, several] {
             let mut room = [0; 5];
-            let result = show(found, &password, &mut bytes, &mut room.as_mut_slice());
+            let result = show(found, &password, &mut room.as_mut_slice());
             assert_eq!(result, Err(Problem::NotShown));
         }
     }

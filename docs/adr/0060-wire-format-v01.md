@@ -649,7 +649,7 @@ A login that was answered with code 0 can also be lost without the vault. Three 
 
 ## Amendment (2027-01-02): `reveal` in 0.0.1
 
-**Status of this amendment: Proposed** until the CTO session accepts it under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. It holds for 0.0.1 and the builds that correct it, and takes effect with the merge of the command `kexat get`. What the command shows is in ADR 0059, "what `kexat get` shows".
+**Status of this amendment: Proposed** until the CTO session accepts it under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. Its point 7 follows from what the maintainers decided on 2027-01-02 on ticket #667, and is accepted with that decision. It holds for 0.0.1 and the builds that correct it, and takes effect with the merge of the command `kexat get`. What the command shows is in ADR 0059, "what `kexat get` shows".
 
 **Context.** The amendment of 2026-12-31 lets `reveal` (`0x0018`) name a login by its item id. A person knows the name, not the id. And since each request now opens the vault by itself, a list that finds the id and a `reveal` after it would run Argon2id at least twice.
 
@@ -696,7 +696,9 @@ A login that was answered with code 0 can also be lost without the vault. Three 
 
 6. **Calls that change or delete.** Their master password is settled by point 2 of the amendment on the master password. Nothing else about them is decided here.
 
-**Security implications.** Until now no reply carried a secret. Whoever may connect and knows the master password can get a saved password, as ADR 0059, amendment of 2026-12-31, item 3 and "a master password in 0.0.1", point 4 say. The codes 4 and 6 come only after the key has opened. No check is loosened, and no security claim is added.
+7. **A question in a saved password.** Point 9 of the amendment on the master password says that `kexat` writes the text of its two questions nowhere else. The line with the password of `kexat get` is the one exception, because the password is shown as it was saved (ADR 0059, "what `kexat get` shows", point 3). So a program that waits for a question must not take one from the output that follows its answer to `kexat get`. That command asks one question, before it shows anything. Names and usernames stay under point 9.
+
+**Security implications.** Until now no reply carried a secret. Whoever may connect and knows the master password can get a saved password, as ADR 0059, amendment of 2026-12-31, item 3 and "a master password in 0.0.1", point 4 say. The codes 4 and 6 come only after the key has opened. One rule is loosened: point 7 lets a saved password put the text of a question on the screen. No security claim is added.
 
 **Consequences.** A name that fits several logins needs a second command, and with it a second run of Argon2id. An earlier version of a login cannot be asked for; the change that saves versions has to add the field.
 
