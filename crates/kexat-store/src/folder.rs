@@ -650,7 +650,8 @@ fn storage(_: io::Error) -> StoreError {
     StoreError::Storage
 }
 
-/// Marks the end of a step of [`create`] or of [`OpenVault::add_login`], where a test can end it.
+/// Marks the end of a step of [`create`], or of a call that saves, changes or deletes a login, where a test
+/// can end it.
 /// Outside the tests it is empty.
 pub(crate) fn step() {
     #[cfg(test)]

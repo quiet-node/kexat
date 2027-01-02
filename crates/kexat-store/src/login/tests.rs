@@ -1166,8 +1166,16 @@ fn a_delete_takes_one_login_and_nothing_else() {
         });
         assert_eq!(expected.len().saturating_add(1), before.len());
         assert!(saved(&vault) == expected, "{name} {username}");
+        let (left, _) = vault.list_logins(None, 100).unwrap();
+        let left = left.into_iter().filter(|entry| entry.name == name);
+        let left: Vec<_> = left.map(|entry| entry.username).collect();
+        let gone = if left.is_empty() {
+            Edited::NoLogin
+        } else {
+            Edited::NotInFull(left)
+        };
         let again = delete(&mut vault, name, Some(username));
-        assert_eq!(again, Ok(Edited::NoLogin), "{name} {username}");
+        assert_eq!(again, Ok(gone), "{name} {username}");
     }
     assert!(saved(&vault).is_empty());
     // The name and the username are free again.
@@ -1175,7 +1183,8 @@ fn a_delete_takes_one_login_and_nothing_else() {
     assert_no_canary(&place);
 }
 
-/// With a name alone nothing is changed that has a username, not even the only login with that name.
+/// With a name alone nothing is changed that has a username, not even the only login with that name. With a
+/// username that no login of the name has, the answer is the same.
 #[test]
 fn a_login_that_is_not_named_in_full_is_not_touched() {
     let place = Place::with_vault("login-not-in-full");
@@ -1206,13 +1215,16 @@ fn a_login_that_is_not_named_in_full_is_not_touched() {
         ("three", None, listed(&vault, "three")),
         // One more than there is room for.
         ("four", None, Edited::NotInFull(vec![])),
-        ("one", Some(""), Edited::NoLogin),
-        ("one", Some("First"), Edited::NoLogin),
-        ("one", Some("firs"), Edited::NoLogin),
+        ("four", Some("other"), Edited::NotInFull(vec![])),
+        ("one", Some(""), listed(&vault, "one")),
+        ("one", Some("First"), listed(&vault, "one")),
+        ("one", Some("firs"), listed(&vault, "one")),
+        ("three", Some(""), listed(&vault, "three")),
         ("One", Some("first"), Edited::NoLogin),
         ("on", None, Edited::NoLogin),
         ("", None, Edited::NoLogin),
         ("five", None, Edited::NoLogin),
+        ("five", Some("first"), Edited::NoLogin),
     ];
     for (name, username, expected) in cases {
         let found = change(&mut vault, name, username, b"made-up new");
@@ -1228,6 +1240,11 @@ fn a_login_that_is_not_named_in_full_is_not_touched() {
         assert_eq!(found, Ok(Edited::NoLogin));
     }
     assert!(rows(&vault) == before);
+    // A login that is named in full is found, however many have the name.
+    for username in ["", "third", "first", "second"] {
+        let deleted = delete(&mut vault, "four", Some(username));
+        assert_eq!(deleted, Ok(Edited::Done), "{username}");
+    }
 }
 
 /// Each way in which a change or a delete fails leaves every row as it was.

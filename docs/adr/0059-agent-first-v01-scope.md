@@ -2353,7 +2353,7 @@ Accepted by the maintainers (PRD PD-187). It takes effect when the pull request 
    | Case | Exit code | Sentence |
    |---|---|---|
    | Code 4, or a word that no login can have | 1 | "No saved login has this name, or none has it with this username, so nothing was changed: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \u{...} stands in a name or username, type the sign that it stands for." |
-   | Code 6 with usernames, which are on standard output | 1 | "The name alone does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and "" for the login without a username. Where \u{...} stands in a name or username, type the sign that it stands for." |
+   | Code 6 with usernames, which are on standard output | 1 | "The name, or the name with this username, does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and "" for the login without a username. Where \u{...} stands in a name or username, type the sign that it stands for." |
    | Code 6 without usernames | 1 | "More than 100 logins have this name, so nothing was changed: run kexat list to find the username, and run the same command again with the name and that username. Where \u{...} stands in a name or username, type the sign that it stands for." |
    | Code 31, or an empty second entry | 1 | "The two passwords are not the same, so nothing was saved: run the command again." This is the sentence of `kexat add`. |
    | The new password is longer than the terminal hands over for sure | 1 | "A password typed in the terminal has at most 1,000 bytes, so nothing was changed: to save a longer one, run kexat delete for this login and then kexat add with --password-stdin." |
@@ -2364,7 +2364,7 @@ Accepted by the maintainers (PRD PD-187). It takes effect when the pull request 
 
    Every other case keeps the sentence and the exit code that it has for `kexat add` or the list. The last two sentences had "nothing was saved" in them before, which says too little for a command that deletes; they now say "nothing was changed" for every command.
 
-6. **A lost answer.** `kexat` sends the request once and never again by itself. Running `kexat change` again with the same new password does no harm, whichever way the first run ended. A second `kexat delete` after one that was done says that there is no such login.
+6. **A lost answer.** `kexat` sends the request once and never again by itself. Running `kexat change` again with the same new password does no harm, whichever way the first run ended. A second `kexat delete` after one that was done finds no such login: it says so, or shows the usernames that the name still has.
 
 **Limits.** They are part of the decision and no text may hide them:
 

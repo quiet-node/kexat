@@ -108,7 +108,8 @@ pub(crate) enum Problem {
     LongNew,
     /// No login to change or delete has the name and the username, or none can have them.
     NoTarget,
-    /// The name alone does not name one login to change or delete in full. The usernames are on the screen.
+    /// The words do not name one login to change or delete in full. The usernames that the name has are on the
+    /// screen.
     NotInFull,
     /// The same, and more logins have the name than an answer has room for.
     TooManyTargets,
@@ -281,7 +282,7 @@ impl Problem {
                 "No saved login has this name, or none has it with this username, so nothing was changed: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for."
             }
             Self::NotInFull => {
-                "The name alone does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for."
+                "The name, or the name with this username, does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for."
             }
             Self::TooManyTargets => {
                 "More than 100 logins have this name, so nothing was changed: run kexat list to find the username, and run the same command again with the name and that username. Where \\u{...} stands in a name or username, type the sign that it stands for."
@@ -447,7 +448,7 @@ mod tests {
             ),
             (
                 Problem::NotInFull,
-                "The name alone does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for.",
+                "The name, or the name with this username, does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for.",
             ),
             (
                 Problem::TooManyTargets,

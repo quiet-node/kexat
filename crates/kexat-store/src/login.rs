@@ -50,10 +50,10 @@ pub enum FoundLogin {
 pub enum Edited {
     /// The one login was changed or deleted.
     Done,
-    /// No saved login fits. Nothing was changed.
+    /// No saved login has the name, or the request has bytes that no login can have. Nothing was changed.
     NoLogin,
-    /// The request names no username, and there are several logins with the name or one that has a username.
-    /// Nothing was changed. These are their usernames, or none when there are more than asked for.
+    /// The name has saved logins, and the request does not name one of them in full. Nothing was changed.
+    /// These are their usernames, or none when there are more than asked for.
     NotInFull(Vec<String>),
 }
 
@@ -302,29 +302,34 @@ impl OpenVault {
         let edited = self.store.database.write(|db| {
             let (mut target, mut usernames) = (None, Vec::new());
             find_login(db, &key, None, |item_id, login| {
-                if !fits(login, name, username) {
+                if !fits(login, name, None) {
                     return ControlFlow::Continue(());
                 }
-                target = Some(item_id);
-                usernames.push(login.username.unwrap_or_default().to_owned());
-                if usernames.len() > most {
-                    usernames.clear();
-                    return ControlFlow::Break(());
+                // No username in the request means the login without one, which `fits` takes for an empty one.
+                if fits(login, name, Some(username.unwrap_or_default())) {
+                    target = Some(item_id);
+                    if username.is_some() {
+                        return ControlFlow::Break(());
+                    }
                 }
-                if username.is_some() {
-                    ControlFlow::Break(())
-                } else {
-                    ControlFlow::Continue(())
+                // One more than asked for shows that there are more.
+                if usernames.len() <= most {
+                    usernames.push(login.username.unwrap_or_default().to_owned());
                 }
+                ControlFlow::Continue(())
             })?;
-            let Some(item_id) = target else {
-                return Ok(Edited::NoLogin);
+            // With a name alone nothing is ever changed while another login has the name too (ADR 0059,
+            // amendment "`kexat change` and `kexat delete`", point 2).
+            let item_id = match target {
+                Some(item_id) if username.is_some() || usernames.len() == 1 => item_id,
+                _ if usernames.is_empty() => return Ok(Edited::NoLogin),
+                _ => {
+                    if usernames.len() > most {
+                        usernames.clear();
+                    }
+                    return Ok(Edited::NotInFull(usernames));
+                }
             };
-            // With a name alone nothing that has a username is ever changed (ADR 0059, amendment "`kexat
-            // change` and `kexat delete`", point 2).
-            if username.is_none() && usernames != [""] {
-                return Ok(Edited::NotInFull(usernames));
-            }
             if change(db, &key, item_id, text, user)? != 1 {
                 return Err(StoreError::Damaged);
             }

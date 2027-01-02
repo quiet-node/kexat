@@ -50,7 +50,7 @@ const STOPPED: &str = "The entry was stopped, so nothing was saved: run the comm
 const SAVE_UNKNOWN: &str = "It is not known whether the login was saved: run the same command again with the same password, not a new one, which is safe, because Kexat never saves the same name and username twice, and if this comes back, free some space on the disk and restart your Mac.";
 const LONG_NEW: &str = "A password typed in the terminal has at most 1,000 bytes, so nothing was changed: to save a longer one, run kexat delete for this login and then kexat add with --password-stdin.";
 const NO_TARGET: &str = "No saved login has this name, or none has it with this username, so nothing was changed: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for.";
-const NOT_IN_FULL: &str = "The name alone does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for.";
+const NOT_IN_FULL: &str = "The name, or the name with this username, does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for.";
 const CHANGE_UNKNOWN: &str = "It is not known whether the password was changed: run kexat get with the same name and username to see which password is saved, run this command again if it is the old one, and if this comes back, free some space on the disk and restart your Mac.";
 const DELETE_UNKNOWN: &str = "It is not known whether the login was deleted: run kexat list to see whether it is still there, run this command again if it is, and if this comes back, free some space on the disk and restart your Mac.";
 
@@ -469,7 +469,8 @@ fn a_login_is_changed_and_then_deleted() {
     for (words, refused) in [
         (&["site"][..], one_of("\"\"\nme\n")),
         (&[bank], one_of("anna\n")),
-        (&["site", "Me"], problem(1, NO_TARGET)),
+        (&["site", "Me"], one_of("\"\"\nme\n")),
+        (&["Site", "me"], problem(1, NO_TARGET)),
         (&["bank", "anna"], problem(1, NO_TARGET)),
     ] {
         assert_eq!(change(words, "made-up new"), refused, "{words:?}");
@@ -504,7 +505,8 @@ fn a_login_is_changed_and_then_deleted() {
         done("Deleted: bank\\u{202e}, anna")
     );
     assert_eq!(delete(&["site", ""]), done("Deleted: site"));
-    assert_eq!(delete(&["site", ""]), problem(1, NO_TARGET));
+    assert_eq!(delete(&["site", ""]), one_of("me\n"));
+    assert_eq!(delete(&[bank, "anna"]), problem(1, NO_TARGET));
     // A name alone does not name the one that is left, because it has a username.
     assert_eq!(delete(&["site"]), one_of("me\n"));
     shows(&["site"], "me", PASSWORD);
@@ -555,7 +557,7 @@ fn a_lost_answer_to_a_change_or_a_delete_is_named_and_nothing_is_sent_again() {
         let delete = [&["delete"], login].concat();
         let lost = home.run(&delete, "", &TO_DELETE);
         assert_eq!(lost, problem(4, DELETE_UNKNOWN));
-        let asked = [login, &[MASTER_PASSWORD]].concat();
+        let asked = [&["delete"], login, &[MASTER_PASSWORD]].concat();
         let asked = asked.iter().map(|text| text.as_bytes().to_vec()).collect();
         assert_eq!(sent.recv_timeout(LIMIT), Ok(Some(asked)));
     }
@@ -648,7 +650,7 @@ fn without_a_terminal_the_command_ends_at_once() {
 /// What a made-up `kexatd` gets after the hello: the name, the username and the password of a login, if it is
 /// one, the name and a given username of a login to show, to change or to delete, the two entries of the new
 /// password of one to change, and the master password. It is `None` if the connection ends without one more
-/// byte.
+/// byte. A request to delete starts with the word `delete` here, so it is no request to show a login.
 type Sent = Option<Vec<Vec<u8>>>;
 
 /// A made-up `kexatd` with a vault in this state, which ends with the test program. It sends what it gets on
@@ -695,19 +697,23 @@ fn read_sent(stream: &mut UnixStream) -> Sent {
             master_password_length,
             ..
         }) => (vec![], master_password_length),
-        Ok(
-            Request::Reveal {
-                target,
-                master_password_length,
-            }
-            | Request::DeleteItem {
-                target,
-                master_password_length,
-            },
-        ) => (
+        Ok(Request::Reveal {
+            target,
+            master_password_length,
+        }) => (
             [target.name].into_iter().chain(target.username).collect(),
             master_password_length,
         ),
+        Ok(Request::DeleteItem {
+            target,
+            master_password_length,
+        }) => {
+            let fields = [b"delete".to_vec(), target.name].into_iter();
+            (
+                fields.chain(target.username).collect(),
+                master_password_length,
+            )
+        }
         Ok(Request::SetValue {
             target,
             password_length,

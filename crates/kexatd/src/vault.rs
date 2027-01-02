@@ -1775,7 +1775,10 @@ pub(crate) mod tests {
             let only = Ok(Edited::NotInFull(vec!["me".to_owned()]));
             let answer = edit(&mut vault, &folder, deletes, "three", None);
             assert_eq!(answer, (only, locked));
+            let only = Ok(Edited::NotInFull(vec![String::new()]));
             let answer = edit(&mut vault, &folder, deletes, "one", Some("me"));
+            assert_eq!(answer, (only, locked));
+            let answer = edit(&mut vault, &folder, deletes, "four", Some("me"));
             assert_eq!(answer, (Ok(Edited::NoLogin), locked));
         }
         assert_eq!(list(&mut vault, &folder).0.unwrap().len(), 4);

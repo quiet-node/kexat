@@ -811,7 +811,7 @@ mod tests {
                 let not_in_full = (Ok(Edited::NotInFull(vec!["me".to_owned()])), locked);
                 assert_eq!(ask(1, ("two", None), MASTER), not_in_full);
                 assert_eq!(
-                    ask(2, ("one", Some("me")), MASTER),
+                    ask(2, ("other", Some("me")), MASTER),
                     (Ok(Edited::NoLogin), locked)
                 );
                 assert_eq!(ask(3, ("one", None), MASTER), (Ok(Edited::Done), locked));

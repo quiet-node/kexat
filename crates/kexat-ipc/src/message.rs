@@ -414,10 +414,10 @@ impl Edit {
 pub enum Edited {
     /// The one login was changed or deleted.
     Done,
-    /// No saved login fits. Nothing was changed.
+    /// No saved login has the name, or the request has bytes that no login can have. Nothing was changed.
     NoLogin,
-    /// The request has no username, and there are several logins with the name or one that has a username.
-    /// Nothing was changed. These are their usernames, 1 to [`MOST_LISTED`], or none for more logins.
+    /// The name has saved logins, and the request does not name one of them in full. Nothing was changed.
+    /// These are their usernames, 1 to [`MOST_LISTED`], or none for more logins.
     NotInFull(Vec<String>),
     /// The two entries of the new password are not the same. Nothing was changed. Only [`Edit::SetValue`] can
     /// have this answer.
