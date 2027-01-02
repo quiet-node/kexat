@@ -195,9 +195,8 @@ impl Vault {
         outcome(made, self.state)
     }
 
-    /// Saves a new login in the vault in `folder`. `password` holds the password
-    /// at its start. The text is checked here and not in the decoder (ADR 0060, amendment of 2026-12-31,
-    /// point 2).
+    /// Saves a new login in the vault in `folder`. `password` holds the password at its start. The text is
+    /// checked here and not in the decoder (ADR 0060, amendment of 2026-12-31, point 2).
     ///
     /// A vault that somebody deletes or replaces while it is open still takes the save, into a
     /// file that nobody finds again or that no key opens. So the save stands between two looks
@@ -491,6 +490,8 @@ pub(crate) mod tests {
     pub(crate) const MASTER: &[u8] = b"made-up master password";
     pub(crate) const WRONG: &[u8] = b"made-up wrong password";
 
+    type Open = fn(&Path, SecretBuf, usize) -> Result<OpenVault, StoreError>;
+
     /// Steps of which none may run.
     const NO_STEP: Steps = Steps {
         look: |_| panic!("a look"),
@@ -676,11 +677,10 @@ pub(crate) mod tests {
     #[test]
     fn a_setup_that_ends_with_an_error_answers_with_what_is_there_after_it() {
         type Create = fn(&Path, SecretBuf, usize) -> Result<(), StoreError>;
-        type Open = fn(&Path, SecretBuf, usize) -> Result<OpenVault, StoreError>;
         let home = Home::new("setup-error");
         let folder = place(&home);
         let ready = folder.with_file_name("ready");
-        drop(new_vault(&ready));
+        new_vault(&ready);
         let (none, there) = (VaultState::Uninitialized, VaultState::Locked);
         let (exists, storage) = (Err(SetupError::VaultExists), Err(SetupError::StorageError));
         let locked = Err(SetupError::VaultLocked);
@@ -688,13 +688,13 @@ pub(crate) mod tests {
         let flush: Create = |folder, _, _| arrive(folder, StoreError::Storage);
         let taken: Create = |folder, _, _| arrive(folder, StoreError::Exists);
         let blocked: Create = |folder, _, _| {
-            fs::create_dir(folder).unwrap();
+            fs::DirBuilder::new().mode(0o700).create(folder).unwrap();
             Err(StoreError::Exists)
         };
         let (no_open, open): (Open, Open) = (NO_STEP.open, kexat_store::open);
         let cases: [(Create, Open, &[u8], _, _); 8] = [
             (taken, no_open, MASTER, exists, there),
-            (blocked, no_open, MASTER, locked, degraded(12, 0)),
+            (blocked, no_open, MASTER, locked, degraded(4, 0)),
             // Free again at the look, and never taken.
             (
                 |_, _, _| Err(StoreError::Exists),
@@ -792,7 +792,7 @@ pub(crate) mod tests {
         let first_list = |vault: &mut Vault, folder: &Path| {
             assert_eq!(list(vault, folder).0, Err(ListError::VaultLocked));
         };
-        let there = |open| Steps {
+        let there = |open: Open| Steps {
             look: |_| Ok(()),
             open,
             ..NO_STEP
@@ -818,11 +818,12 @@ pub(crate) mod tests {
             (there(|_, _, _| Err(StoreError::Guard)), first_save, 11),
             (there(|_, _, _| Err(StoreError::NotStarted)), first_list, 13),
         ];
+        let requests: [fn(&mut Vault, &Path); 3] = [first_setup, first_save, first_list];
         for (steps, first, reason) in cases {
             let mut vault = Vault::new(steps);
             first(&mut vault, &folder);
             vault.steps = NO_STEP;
-            for request in [first_setup, first_save, first_list] {
+            for request in requests {
                 request(&mut vault, &folder);
                 assert_eq!(vault.state, degraded(reason, 0));
             }
@@ -842,7 +843,6 @@ pub(crate) mod tests {
         fs::rename(&folder, &moved).unwrap();
         assert_eq!(setup(&mut vault, &folder), Ok(()));
         assert_eq!(vault.state, VaultState::Locked);
-        drop(vault);
         for folder in [folder, moved] {
             assert_eq!(Vault::open(&folder).state, VaultState::Locked);
         }
@@ -883,7 +883,6 @@ pub(crate) mod tests {
             assert!(other.is_ok(), "{name} {username}");
             assert_ne!(other, first, "{name} {username}");
         }
-        drop(vault);
         let mut vault = Vault::open(&folder);
         let exists = (Err(CreateError::LoginExists), VaultState::Locked);
         for (name, username) in [("made up", "one")].into_iter().chain(others) {
@@ -956,7 +955,7 @@ pub(crate) mod tests {
         let home = Home::new("replaced");
         let folder = place(&home);
         let moved = folder.with_file_name("moved");
-        drop(new_vault(&folder.with_file_name("other")));
+        new_vault(&folder.with_file_name("other"));
         let mut vault = new_vault(&folder);
         // That vault opens, and is another one than the look has found.
         change_at("before the open", &folder, |folder| {
@@ -967,12 +966,10 @@ pub(crate) mod tests {
         let locked = VaultState::Locked;
         assert_eq!(answer, (Err(CreateError::StorageError), locked));
         assert!(save(&mut vault, &folder, "made up", "").0.is_ok());
-        drop(vault);
 
         let exists = Err(CreateError::LoginExists);
         let mut vault = Vault::open(&folder);
         assert_eq!(save(&mut vault, &folder, "made up", "").0, exists);
-        drop(vault);
         // Nothing went into the vault that was moved away.
         let mut vault = Vault::open(&moved);
         assert!(save(&mut vault, &moved, "made up", "").0.is_ok());
@@ -1007,7 +1004,7 @@ pub(crate) mod tests {
     fn a_save_beside_another_key_file_is_an_error() {
         let home = Home::new("key");
         let folder = place(&home);
-        drop(new_vault(&folder.with_file_name("other")));
+        new_vault(&folder.with_file_name("other"));
         let mut vault = new_vault(&folder);
         let key = folder.join(KEY_FILE);
         change_at("after the open", &folder, |folder| {
@@ -1055,7 +1052,7 @@ pub(crate) mod tests {
     fn a_vault_that_goes_during_a_write_makes_it_an_error() {
         let home = Home::new("during");
         let folder = place(&home);
-        drop(new_vault(&folder));
+        new_vault(&folder);
         let place = place_of(&folder).unwrap();
         assert_eq!(in_place(&folder, &place, || Ok(7)), Ok(7));
         let error = in_place(&folder, &place, || Err::<(), _>(StoreError::Damaged));
@@ -1115,7 +1112,6 @@ pub(crate) mod tests {
         let logins = logins.map(|(name, username)| (name.to_owned(), username.to_owned()));
         let all = (Ok(logins.to_vec()), VaultState::Locked);
         assert_eq!(list(&mut vault, &folder), all);
-        drop(vault);
         assert_eq!(list(&mut Vault::open(&folder), &folder), all);
     }
 
@@ -1246,7 +1242,6 @@ pub(crate) mod tests {
         // cost SQLite its locks, which only matter to another process, and none is here.
         let mut second = Vault::open(folder);
         assert!(save(&mut second, folder, "made up", "").0.is_ok());
-        drop(second);
         let file = folder.join(DATABASE);
         let whole = fs::read(&file).unwrap();
         let mut damaged = whole.clone();

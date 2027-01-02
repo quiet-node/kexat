@@ -240,30 +240,41 @@ pub(crate) fn holds(bytes: &[u8], part: &[u8]) -> bool {
     bytes.windows(part.len()).any(|window| window == part)
 }
 
+/// Two vaults with the same password have nothing in common.
 #[test]
-fn a_new_vault_opens_and_shares_nothing_with_another_one_of_the_same_password() {
+fn a_new_vault_opens_with_the_id_and_the_key_of_its_key_file() {
     let [first, second] = ["first", "second"].map(|test| {
         let place = Place::new(test);
         create(&place.vault()).unwrap();
-        let read = |name| fs::read(place.vault().join(name)).unwrap();
-        let (key_file, database) = (read(KEY_FILE), read(DATABASE));
-        let mut master_key = Vec::new();
-        for _ in 0..2 {
+        let files = [KEY_FILE, DATABASE].map(|name| fs::read(place.vault().join(name)).unwrap());
+        let key_file = &files[0];
+        let master_keys = [(); 2].map(|()| {
             let opened = open(&place.vault()).unwrap();
             let vault = opened.store.vault().unwrap();
             assert_eq!(vault.vault_id.as_bytes()[..], key_file[9..25]);
             assert_eq!(vault.key_epoch, KeyEpoch::FIRST);
-            master_key = opened.master_key.expose().to_vec();
-            assert!(!holds(&key_file, &master_key) && !holds(&key_file, PASSWORD));
             opened.store.close().unwrap();
+            opened.master_key.expose().to_vec()
+        });
+        let [master_key, again] = master_keys;
+        assert!(master_key == again);
+        // Neither file holds the master key or the password in the clear.
+        for file in &files {
+            assert!(!holds(file, &master_key) && !holds(file, PASSWORD));
         }
-        [key_file, database, master_key]
+        (files, master_key)
     });
+    let ([first_key_file, first_database], first_master_key) = first;
+    let ([second_key_file, second_database], second_master_key) = second;
     // The vault id, the salt, the nonce, and the encrypted master key with its tag.
     for part in [9_usize..25, 25..41, 41..65, 65..97, 97..113] {
-        assert!(first[0][part.clone()] != second[0][part]);
+        assert!(
+            first_key_file[part.clone()] != second_key_file[part.clone()],
+            "{part:?}"
+        );
     }
-    assert!(first[1] != second[1] && first[2] != second[2]);
+    assert!(first_master_key != second_master_key);
+    assert!(first_database != second_database);
 }
 
 /// Nobody can tell a wrong password from a damaged key file, and nothing counts the tries (ADR 0008,
@@ -272,6 +283,10 @@ fn a_new_vault_opens_and_shares_nothing_with_another_one_of_the_same_password() 
 fn a_wrong_password_changes_nothing_and_the_right_one_opens_afterwards() {
     let place = Place::new("wrong");
     create(&place.vault()).unwrap();
+    let mut opened = open(&place.vault()).unwrap();
+    opened.add_login("made-up name", "", b"made up").unwrap();
+    // The login is in the log or in the database, and both stay as they are.
+    drop(opened);
     let before = place.look();
     // One more character, another case, and one character less of the buffer.
     for (wrong, length) in [
@@ -288,7 +303,9 @@ fn a_wrong_password_changes_nothing_and_the_right_one_opens_afterwards() {
         let refused = super::open(&place.vault(), typed(PASSWORD), length).err();
         assert_eq!(refused, Some(StoreError::Storage));
     }
-    assert_eq!(place.refusal(), None);
+    let mut opened = open(&place.vault()).unwrap();
+    let again = opened.add_login("made-up name", "", b"made up");
+    assert_eq!(again, Err(StoreError::LoginExists));
 }
 
 #[test]
@@ -470,8 +487,8 @@ fn a_create_makes_nothing_in_a_folder_that_it_cannot_read() {
 /// The key in memory is right, so only the open from the disk can notice it.
 #[test]
 fn a_key_file_that_changed_on_the_disk_ends_the_create() {
-    // The version and a byte of the encrypted master key.
-    for position in [8, 70] {
+    // The version, a byte of the salt and one of the encrypted master key.
+    for position in [8, 25, 70] {
         let place = Place::new(&format!("changed-{position}"));
         let key_file = place.setup().join(KEY_FILE);
         let database = place.setup().join(DATABASE);
@@ -623,6 +640,9 @@ fn a_missing_or_damaged_file_is_refused() {
         set_mode(&path, 0o600);
     }
     assert_eq!(place.refusal(), None);
+    // The password opens the key file of the other vault, whose key does not open this database.
+    fs::copy(other.vault().join(KEY_FILE), place.vault().join(KEY_FILE)).unwrap();
+    assert_eq!(place.refusal(), Some(Damaged));
 }
 
 /// It has the tables, the vault id, the row and the journal mode of the vault, so only the page
