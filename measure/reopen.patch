@@ -1,0 +1,64 @@
+--- a/crates/kexat-store/src/login/tests.rs
++++ b/crates/kexat-store/src/login/tests.rs
+@@ -804,7 +804,28 @@
+     assert!(length(log(&place)) > 60_000);
+     assert_no_canary(&place);
+ 
+-    let mut vault = opened(&place);
++    // Not for merge: when this open fails, a process of its own opens the same vault afterwards.
++    let mut vault = match open_known(&place.vault()) {
++        Ok(vault) => vault,
++        Err(error) => {
++            let output = limited_child("", "login::tests::child_opens_after_a_refused_open")
++                .arg("--nocapture")
++                .env(CHILD_FOLDER, place.vault())
++                .output()
++                .unwrap();
++            let text = String::from_utf8_lossy(&output.stdout);
++            let found = text.lines().find_map(|line| line.strip_prefix("found "));
++            let found = found.and_then(|number| number.parse::<usize>().ok());
++            let whole = found.is_some_and(|found| {
++                (confirmed..=confirmed.saturating_add(1)).contains(&found)
++            });
++            panic!(
++                "SECOND OPEN FAILED: {error:?}; afterwards all confirmed logins there: {whole}, \
++                 {confirmed} confirmed, {found:?} found, {}",
++                output.status
++            );
++        }
++    };
+     let mut found = saved(&vault);
+     assert!(found.pop() == Some(long_canary()));
+     assert!(
+@@ -817,6 +838,20 @@
+     assert!(found == numbered(next)[1..]);
+     save_numbered(&mut vault, next).unwrap();
+     assert_eq!(length(log(&place)), 0);
++}
++
++/// Not for merge. Opens the vault and compares every login with what was saved.
++#[test]
++fn child_opens_after_a_refused_open() {
++    let Some(folder) = env::var_os(CHILD_FOLDER) else {
++        return;
++    };
++    let mut found = saved(&open_known(Path::new(&folder)).unwrap());
++    assert!(found.pop() == Some(long_canary()));
++    let next = found.len().saturating_add(1);
++    assert!(found == numbered(next)[1..]);
++    let line = format!("\nfound {}\n", found.len());
++    io::stdout().write_all(line.as_bytes()).unwrap();
+ }
+ 
+ /// One `kill -9` of a child, at the time of this many saves after one that it confirmed. Every login
+--- a/crates/kexat-store/src/tables/tests/damaged.rs
++++ b/crates/kexat-store/src/tables/tests/damaged.rs
+@@ -7,7 +7,7 @@
+ use super::*;
+ 
+ /// The number of cases of each test.
+-const CASES: u64 = 100;
++const CASES: u64 = 1_500;
+ 
+ /// The columns of the table `vault`.
+ const COLUMNS: [&str; 4] = ["only_row", "vault_id", "schema_version", "key_epoch"];

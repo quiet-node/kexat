@@ -162,34 +162,36 @@ fn write_file(place: &Place, bytes: &[u8]) {
 
 #[test]
 fn damaged_input_rows() {
-    let place = Place::new();
-    place.create().close().unwrap();
-    loosen(&place);
-    let loose = fs::read(place.0.join("test.db")).unwrap();
+    alone("tables::tests::damaged::damaged_input_rows", || {
+        let place = Place::new();
+        place.create().close().unwrap();
+        loosen(&place);
+        let loose = fs::read(place.0.join("test.db")).unwrap();
 
-    let database = open_loose(&place);
-    tighten(&database);
-    database.close().unwrap();
-    assert_eq!(read(&place), Ok(vault_row()));
-
-    let (mut refused, mut whole) = (false, false);
-    for case in 0..CASES {
-        let mut damage = Damage(case);
-        write_file(&place, &loose);
         let database = open_loose(&place);
-        for _ in 0..=damage.below(3) {
-            let sql = damage.sql();
-            // SQLite refuses some changes; the next one is tried then.
-            let _ = database.read(|db| db.execute_batch(&sql));
-        }
         tighten(&database);
-        let _ = database.close();
-        match read(&place) {
-            Ok(_) => whole = true,
-            Err(_) => refused = true,
+        database.close().unwrap();
+        assert_eq!(read(&place), Ok(vault_row()));
+
+        let (mut refused, mut whole) = (false, false);
+        for case in 0..CASES {
+            let mut damage = Damage(case);
+            write_file(&place, &loose);
+            let database = open_loose(&place);
+            for _ in 0..=damage.below(3) {
+                let sql = damage.sql();
+                // SQLite refuses some changes; the next one is tried then.
+                let _ = database.read(|db| db.execute_batch(&sql));
+            }
+            tighten(&database);
+            let _ = database.close();
+            match read(&place) {
+                Ok(_) => whole = true,
+                Err(_) => refused = true,
+            }
         }
-    }
-    assert!(refused && whole);
+        assert!(refused && whole);
+    });
 }
 
 #[test]

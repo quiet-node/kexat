@@ -105,8 +105,12 @@ fn saved(database: &Database) -> Result<Vec<String>, StoreError> {
     })
 }
 
-/// Runs a test in a process of its own, because the memory setting and the first connection belong
-/// to the process. `test` is its name with all modules.
+/// Runs a test in a process of its own, because the memory setting, the first connection and the limit
+/// on locked memory belong to the process. `test` is its name with all modules.
+///
+/// SQLCipher locks all memory of SQLite, and Linux gives a process 8 MiB of locked memory. A test with
+/// large values runs here, because an open beside it would find no memory to lock for a key and end with
+/// [`StoreError::Storage`].
 pub(crate) fn alone(test: &str, body: impl FnOnce()) {
     limited("", test, body);
 }

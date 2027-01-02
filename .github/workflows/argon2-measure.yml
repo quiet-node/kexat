@@ -140,6 +140,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash .github/scripts/start_cargo.sh cargo fmt --package kexat-ipc --package kexat --check
   workspace:
+    if: false # Green at 7fe4bc8f; the CI of #747 covers it now.
     strategy:
       fail-fast: false
       matrix:
@@ -183,3 +184,28 @@ jobs:
           bash .github/scripts/start_cargo.sh cargo build --release --locked --package kexatd
           xcrun otool -tvV target/release/kexatd > "$RUNNER_TEMP/kexatd.txt"
           python3 -I measure/stack_depth.py < "$RUNNER_TEMP/kexatd.txt"
+  locks:
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [before, fixed]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *check
+      - *checkout
+      - *toolchain
+      # The code of #747 in which the test failed, without the fix.
+      - if: ${{ matrix.code == 'before' }}
+        run: |
+          git fetch --depth 1 origin 08ac381f91a2288ae5ccec4cbe92c9761d42fa7d
+          git checkout FETCH_HEAD -- crates
+      - *fetch
+      # Before the build: the test says why its second open failed and whether the vault opens after it, and the large test runs longer.
+      - run: git apply measure/reopen.patch
+      - name: Build the test programs
+        env:
+          CARGO_NET_OFFLINE: true
+        run: bash .github/scripts/start_cargo.sh cargo test --package kexat-store --package kexatd --lib --bins --no-run --locked
+      - name: Run them
+        run: bash measure/locks_run.sh "${{ matrix.code }}"
