@@ -14,9 +14,9 @@ use crate::problem::Problem;
 use crate::visible::visible;
 use crate::{client, ready_vault};
 
-/// What a person reads in the terminal before the first question of each command.
-const BEFORE_CHANGE: &[u8] = b"Change it on the website first. Kexat cannot undo this.\n";
-const BEFORE_DELETE: &[u8] = b"Kexat cannot undo this.\n";
+/// What a person reads in the terminal before the first question of each command, behind [`target_lines`].
+const BEFORE_CHANGE: &str = "Change it on the website first. Kexat cannot undo this.\n";
+const BEFORE_DELETE: &str = "Kexat cannot undo this.\n";
 
 /// Replaces the password of the login that the words name in full.
 ///
@@ -51,7 +51,10 @@ fn edit(words: &Words, changes: bool) -> Result<(), Problem> {
     } else {
         BEFORE_DELETE
     };
-    terminal.write_all(notice).map_err(|_| Problem::NoInput)?;
+    let notice = target_lines(name, username) + notice;
+    terminal
+        .write_all(notice.as_bytes())
+        .map_err(|_| Problem::NoInput)?;
     let new = if changes {
         Some(ask_password(c"New password (not shown): ", unread_new)?)
     } else {
@@ -70,6 +73,17 @@ fn edit(words: &Words, changes: bool) -> Result<(), Problem> {
     let edited = client::edit(stream, FRAME_TIME, target, passwords, &entry.password()?)?;
     let done = if changes { "Changed" } else { "Deleted" };
     show(edited, done, target, &mut io::stdout())
+}
+
+/// The two lines that show which login the words mean. They come from the words as they arrived, because a
+/// shell can make an empty username of what was typed (ADR 0059, amendment "`kexat change` and `kexat delete`",
+/// point 4). A name alone means a login without a username. Its line has no colon, and that of a username has.
+fn target_lines(name: &str, username: Option<&str>) -> String {
+    let name = visible(name);
+    match username.filter(|text| !text.is_empty()) {
+        Some(username) => format!("Name: {name}\nUsername: {}\n", visible(username)),
+        None => format!("Name: {name}\nNo username\n"),
+    }
 }
 
 /// The problem of a question for the new password that has no answer. A longer one cannot come from standard
@@ -123,6 +137,27 @@ mod tests {
         let mut output = Vec::new();
         let result = show(edited, "Changed", login, &mut output);
         (result, String::from_utf8(output).unwrap())
+    }
+
+    #[test]
+    fn the_lines_before_the_first_question_name_one_login() {
+        for (name, username, lines) in [
+            ("made up", Some("me"), "Name: made up\nUsername: me\n"),
+            ("made up", Some(""), "Name: made up\nNo username\n"),
+            ("made up", None, "Name: made up\nNo username\n"),
+            (
+                "made up, me",
+                Some("No username"),
+                "Name: made up, me\nUsername: No username\n",
+            ),
+            (
+                "made\u{202e}up",
+                Some("\"\" "),
+                "Name: made\\u{202e}up\nUsername: \"\"\\u{20}\n",
+            ),
+        ] {
+            assert_eq!(target_lines(name, username), lines);
+        }
     }
 
     #[test]

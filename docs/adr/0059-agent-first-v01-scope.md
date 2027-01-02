@@ -2311,7 +2311,7 @@ Accepted by the maintainers (PRD PD-187). It takes effect when the pull request 
 
 ## Amendment (2027-01-02): `kexat change` and `kexat delete`
 
-**Status of this amendment.** Points 1 and 2 are **accepted** by the maintainers' decision of 2027-01-02, recorded on ticket #678 and in PRD PD-189. So is, in points 3 and 4, that both commands warn before the master password is asked, what the two warnings say, and that typing the master password is the consent. Three details of points 1 and 2 are not named there: that the usernames are shown also when only one login has the name, the two quotes for an empty username, and the limit of 100 logins. These details, that `kexat add` refuses a username of two quotes, the exact wording of every line on the screen, the rest of points 3 and 4, and points 5 and 6 are engineering matters and **Proposed** until the CTO session accepts them under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. This section holds for 0.0.1 and the builds that correct it, and takes effect with the merge of the two commands.
+**Status of this amendment.** Points 1 and 2 are **accepted** by the maintainers' decision of 2027-01-02, recorded on ticket #678 and in PRD PD-189. So is, in points 3 and 4, that both commands show before the first question which login they mean, that they warn there, what the two warnings say, and that typing the master password is the consent. Three details of points 1 and 2 are not named there: that the usernames are shown also when only one login has the name, the two quotes for an empty username, and the limit of 100 logins. These details, the exact wording of every line on the screen, the rest of points 3 and 4, and points 5 and 6 are engineering matters and **Proposed** until the CTO session accepts them under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. This section holds for 0.0.1 and the builds that correct it, and takes effect with the merge of the two commands.
 
 **Context.** The amendment of 2026-12-31, item 1, gives 0.0.1 commands that change and delete a record and bring back an earlier version or a deleted record. The maintainers have moved the second half to 0.0.2. So in 0.0.1 a change or a delete is final, and the commands have to say so. The requests and their answers are in ADR 0060, "`set_value` and `delete_item` in 0.0.1".
 
@@ -2327,12 +2327,14 @@ Accepted by the maintainers (PRD PD-187). It takes effect when the pull request 
 
 2. **One login, named in full.** The command acts only on a login whose name and username are both given exactly. A name alone is enough only when one login has it and that login has no username. Otherwise nothing is changed, and the command shows the usernames that are saved under the name and says how to run it again. An empty username, typed as `""`, means the login without one, as for `kexat get`. So a name alone never destroys a login that has a username.
 
-3. **The order.** Each command takes one or two words, each as it is, so there are no options. Any other number of words is a wrong use and ends the command before every other check. Then `kexat` opens the terminal for the questions and looks at the words: one that no login can have ends the command here. Then it turns core dumps off and connects to a `kexatd` with a vault, and only then writes the sentence of point 4 to the terminal. `kexat change` asks for the new password twice, and an empty entry ends the command. The master password comes last, as in point 9 of the ADR 0060 amendment on the master password. There is no form that reads the new password from standard input. Until the master password is typed, nothing has been sent, and Ctrl-C ends the command with nothing changed. `kexat` does not compare the two entries of the new password: `kexatd` does, as it does for the two entries at setup, so the command says only after the master password that they differ. Nothing is changed then.
+3. **The order.** Each command takes one or two words, each as it is, so there are no options. Any other number of words is a wrong use and ends the command before every other check. Then `kexat` opens the terminal for the questions and looks at the words: one that no login can have ends the command here. Then it turns core dumps off and connects to a `kexatd` with a vault, and only then writes the lines of point 4 to the terminal. `kexat change` asks for the new password twice, and an empty entry ends the command. The master password comes last, as in point 9 of the ADR 0060 amendment on the master password. There is no form that reads the new password from standard input. Until the master password is typed, nothing has been sent, and Ctrl-C ends the command with nothing changed. `kexat` does not compare the two entries of the new password: `kexatd` does, as it does for the two entries at setup, so the command says only after the master password that they differ. Nothing is changed then.
 
-4. **The screen.** The sentence before the first question and the questions go to the terminal, and the line at the end goes to standard output.
+4. **The screen.** The lines before the first question and the questions go to the terminal, and the line at the end goes to standard output.
 
    ```
    $ kexat change github.com anna@example.com
+   Name: github.com
+   Username: anna@example.com
    Change it on the website first. Kexat cannot undo this.
    New password (not shown):
    The same password again:
@@ -2340,6 +2342,8 @@ Accepted by the maintainers (PRD PD-187). It takes effect when the pull request 
    Changed: github.com, anna@example.com
 
    $ kexat delete github.com anna@example.com
+   Name: github.com
+   Username: anna@example.com
    Kexat cannot undo this.
    Master password (not shown):
    Deleted: github.com, anna@example.com
@@ -2347,7 +2351,7 @@ Accepted by the maintainers (PRD PD-187). It takes effect when the pull request 
 
    For a login without a username the last line has the name only. Names and usernames are written as in the list, and several usernames are written as `kexat get` writes them. No output holds the new password, its length or the master password.
 
-   So that the line `""` means one login only, `kexat add` refuses a username that is exactly `""`, in both of its forms, with the exit code 1 and before it asks for the password or reads it. In a shell, a typed `""` is an empty username, so a person who copies such a username from the screen would change or delete the login without one. The sentence is "Nothing was saved: a name has 1 to 256 bytes, a username at most 256, and neither has control characters such as a tab. Kexat does not take "" as a username, because that is how it names a login that has none. If yours has none, run the command without --username, and press Return if you are asked for it." Every other username, every name and every password is checked as before.
+   The first two lines show what reached `kexat`, which is not always what was typed: a shell makes an empty username of `""`, and of `"$x"` when `x` is not set. For an empty username, and for a name alone, the second line is `No username`, because both commands then act on no other login than one without a username. A saved username always has `Username:` in front of it, so none reads like that line. Nothing is looked up in the vault for the two lines: they stand there also when the command ends later because no login fits.
 
 5. **Sentences and exit codes.** The exit code is 0 when the login was changed or deleted, 1 when nothing was changed, 2 for a wrong use of the command, a missing terminal included, and 4 when it is not known. The sentences go to standard error.
 
@@ -2374,7 +2378,7 @@ Accepted by the maintainers (PRD PD-187). It takes effect when the pull request 
 - When somebody puts an older copy in the place of the vault, Kexat does not notice it. One older page of the database of the same vault can do the same to a single login: its old password, or the deleted login, is back. That takes the right to write the file, and no key.
 - The old sealed bytes can stay on the disk: in free parts of the database, in its log until a later save empties it, and in snapshots and freed blocks of the disk. The master password still opens them. So no sentence says that anything is erased.
 - A full disk can stop a delete too, because the database writes before it frees room.
-- A vault can still hold the username `""`. `kexatd` turns a username away only for its length, its encoding or a control character, so it stores this one for any client of the same account that proves the master password. Where several usernames are shown, the line of that login and the line of one that has no username are then the same.
+- Which login is meant is shown, not checked. Whoever overlooks the two lines at the start and types the master password can lose the password of another login under the same name, for example when a shell has emptied the username.
 
 **Security implications.** Every program of the owner's account that knows the master password can change or delete a login, and without it can delete or replace the whole vault ("a master password in 0.0.1", point 4). Nothing here changes that. No guard is loosened, and no security claim is added.
 
