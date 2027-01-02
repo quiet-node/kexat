@@ -38,8 +38,8 @@ const KEY_NOT_OPENED: &str = "The vault did not open, and nothing was changed: t
 const NO_LIST: &str = "The list of your logins did not arrive whole, so none of it is shown: run the command again, and if this comes back, free some space on the disk and restart your Mac.";
 const NOT_SHOWN: &str = "What you asked for could not be written in full, so do not rely on what is there: run the command again.";
 const HIDDEN_OUTPUT: &str = "Kexat shows a password only in a terminal window, and the output of this command goes somewhere else, so nothing was asked and nothing is shown: type the command yourself in a terminal window, without > or | behind it, and with ssh -t if you run it over ssh.";
-const NO_LOGIN: &str = "No saved login has this name, or none has it with this username, so nothing is shown: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for.";
-const SEVERAL_LOGINS: &str = "Several logins have this name, so no password is shown: run kexat get again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for.";
+const NO_LOGIN: &str = "No saved login has this name, or none has it with this username, so nothing is shown: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for. For the username \\u{22}\", type '\"\"' with the single quotes.";
+const SEVERAL_LOGINS: &str = "Several logins have this name, so no password is shown: run kexat get again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for. For the username \\u{22}\", type '\"\"' with the single quotes.";
 const NOT_ARRIVED: &str = "The login did not arrive whole, so nothing of it is shown: run the command again, and if this comes back, free some space on the disk and restart your Mac.";
 const LOGIN_EXISTS: &str = "A login with this name and this username is there already, so nothing was changed: its password may not be the one that you gave now.";
 const EMPTY_PASSWORD: &str = "The password is empty, so nothing was saved.";
@@ -49,8 +49,8 @@ const PASSWORDS_DIFFER: &str =
 const STOPPED: &str = "The entry was stopped, so nothing was saved: run the command again.";
 const SAVE_UNKNOWN: &str = "It is not known whether the login was saved: run the same command again with the same password, not a new one, which is safe, because Kexat never saves the same name and username twice, and if this comes back, free some space on the disk and restart your Mac.";
 const LONG_NEW: &str = "A password typed in the terminal has at most 1,000 bytes, so nothing was changed: to save a longer one, run kexat delete for this login and then kexat add with --password-stdin.";
-const NO_TARGET: &str = "No saved login has this name, or none has it with this username, so nothing was changed: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for.";
-const NOT_IN_FULL: &str = "The name, or the name with this username, does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for.";
+const NO_TARGET: &str = "No saved login has this name, or none has it with this username, so nothing was changed: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for. For the username \\u{22}\", type '\"\"' with the single quotes.";
+const NOT_IN_FULL: &str = "The name, or the name with this username, does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for. For the username \\u{22}\", type '\"\"' with the single quotes.";
 const CHANGE_UNKNOWN: &str = "It is not known whether the password was changed: run kexat get with the same name and username to see which password is saved, run this command again if it is the old one, and if this comes back, free some space on the disk and restart your Mac.";
 const DELETE_UNKNOWN: &str = "It is not known whether the login was deleted: run kexat list to see whether it is still there, run this command again if it is, and if this comes back, free some space on the disk and restart your Mac.";
 
@@ -208,6 +208,9 @@ impl Home {
         for (question, typed) in answers {
             asked.answer(question, &format!("{typed}\n"));
         }
+        // Only `kexat change` sends the person to the website first.
+        let is_change = answers.iter().any(|(question, _)| *question == CHANGE);
+        assert_eq!(asked.seen.contains("website"), is_change, "{}", asked.seen);
         let (_, code) = code_of(&asked.end());
         let text = |name| fs::read_to_string(self.path.join(name)).unwrap();
         (code, text("output"), text("error"))
@@ -517,8 +520,16 @@ fn a_login_is_changed_and_then_deleted() {
         assert_eq!(home.add("quotes", username, "made-up old"), done(SAVED));
     }
     assert_eq!(delete(&["quotes"]), one_of("\"\"\n\\u{22}\"\n"));
+    // The sentence says what to type for it, and a shell makes the two quotes of it.
+    let (_, advice) = NOT_IN_FULL.rsplit_once("type ").unwrap();
+    let typed = advice.strip_suffix(" with the single quotes.").unwrap();
+    let typed = Command::new("/bin/sh")
+        .args(["-c", &format!("printf %s {typed}")])
+        .output()
+        .unwrap();
+    let typed = String::from_utf8(typed.stdout).unwrap();
     assert_eq!(
-        delete(&["quotes", "\"\""]),
+        delete(&["quotes", &typed]),
         done("Deleted: quotes, \\u{22}\"")
     );
     shows(&["quotes"], "", "made-up old");

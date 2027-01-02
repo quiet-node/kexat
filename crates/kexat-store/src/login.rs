@@ -163,9 +163,10 @@ impl OpenVault {
     /// `most` or none at all, in the order of their ids.
     ///
     /// It opens one login after the other. With a username it ends at the login that fits, because no
-    /// second one can. Without one it gives up at the first match over `most`. Rows that it has not reached
-    /// by then are not checked for damage (ADR 0060, amendment "`reveal` in 0.0.1", points 3 and 5). At most
-    /// one password is copied out of its row, and a second match wipes that copy.
+    /// second one can. Without one it gives up at the first match that is over `most` and at least the
+    /// second. Rows that it has not reached by then are not checked for damage (ADR 0060, amendment "`reveal`
+    /// in 0.0.1", points 3 and 5). At most one password is copied out of its row, and a second match wipes
+    /// that copy.
     ///
     /// # Errors
     ///

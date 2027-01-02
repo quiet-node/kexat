@@ -134,7 +134,8 @@ impl Problem {
 
     /// The exit code: 2 for a wrong use of the command, 3 for a login that was there before, 4 when it is
     /// not known whether the login was saved, changed or deleted, and 1 for everything else. After 1, 2 and
-    /// 3, the command has changed nothing.
+    /// 3, the command has saved, changed and deleted no login. A setup that ends with 1 can have made a vault:
+    /// [`Self::AnswerLost`].
     pub(crate) const fn exit_code(self) -> u8 {
         match self {
             Self::Usage | Self::NoTerminal | Self::ShownInput | Self::HiddenOutput => 2,
@@ -261,13 +262,13 @@ impl Problem {
                 "The list of your logins did not arrive whole, so none of it is shown: run the command again, and if this comes back, free some space on the disk and restart your Mac."
             }
             Self::NoLogin => {
-                "No saved login has this name, or none has it with this username, so nothing is shown: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for."
+                "No saved login has this name, or none has it with this username, so nothing is shown: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for. For the username \\u{22}\", type '\"\"' with the single quotes."
             }
             Self::SeveralLogins => {
-                "Several logins have this name, so no password is shown: run kexat get again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for."
+                "Several logins have this name, so no password is shown: run kexat get again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for. For the username \\u{22}\", type '\"\"' with the single quotes."
             }
             Self::TooManyLogins => {
-                "More than 100 logins have this name, so no password and no username is shown: run kexat list to find the username, and run kexat get again with the name and that username. Where \\u{...} stands in a name or username, type the sign that it stands for."
+                "More than 100 logins have this name, so no password and no username is shown: run kexat list to find the username, and run kexat get again with the name and that username. Where \\u{...} stands in a name or username, type the sign that it stands for. For the username \\u{22}\", type '\"\"' with the single quotes."
             }
             Self::NotArrived => {
                 "The login did not arrive whole, so nothing of it is shown: run the command again, and if this comes back, free some space on the disk and restart your Mac."
@@ -279,13 +280,13 @@ impl Problem {
                 "A password typed in the terminal has at most 1,000 bytes, so nothing was changed: to save a longer one, run kexat delete for this login and then kexat add with --password-stdin."
             }
             Self::NoTarget => {
-                "No saved login has this name, or none has it with this username, so nothing was changed: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for."
+                "No saved login has this name, or none has it with this username, so nothing was changed: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for. For the username \\u{22}\", type '\"\"' with the single quotes."
             }
             Self::NotInFull => {
-                "The name, or the name with this username, does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for."
+                "The name, or the name with this username, does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for. For the username \\u{22}\", type '\"\"' with the single quotes."
             }
             Self::TooManyTargets => {
-                "More than 100 logins have this name, so nothing was changed: run kexat list to find the username, and run the same command again with the name and that username. Where \\u{...} stands in a name or username, type the sign that it stands for."
+                "More than 100 logins have this name, so nothing was changed: run kexat list to find the username, and run the same command again with the name and that username. Where \\u{...} stands in a name or username, type the sign that it stands for. For the username \\u{22}\", type '\"\"' with the single quotes."
             }
             Self::ChangeUnknown => {
                 "It is not known whether the password was changed: run kexat get with the same name and username to see which password is saved, run this command again if it is the old one, and if this comes back, free some space on the disk and restart your Mac."
@@ -401,7 +402,8 @@ mod tests {
         }
     }
 
-    /// ADR 0059, amendment "what `kexat get` shows", point 6, fixes these sentences.
+    /// ADR 0059, amendment "what `kexat get` shows", point 6, fixes these sentences, and the amendment
+    /// "`kexat change` and `kexat delete`", point 5, the end of three of them.
     #[test]
     fn the_sentences_about_a_shown_login_are_those_of_the_record() {
         for (problem, sentence) in [
@@ -411,15 +413,15 @@ mod tests {
             ),
             (
                 Problem::NoLogin,
-                "No saved login has this name, or none has it with this username, so nothing is shown: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for.",
+                "No saved login has this name, or none has it with this username, so nothing is shown: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for. For the username \\u{22}\", type '\"\"' with the single quotes.",
             ),
             (
                 Problem::SeveralLogins,
-                "Several logins have this name, so no password is shown: run kexat get again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for.",
+                "Several logins have this name, so no password is shown: run kexat get again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for. For the username \\u{22}\", type '\"\"' with the single quotes.",
             ),
             (
                 Problem::TooManyLogins,
-                "More than 100 logins have this name, so no password and no username is shown: run kexat list to find the username, and run kexat get again with the name and that username. Where \\u{...} stands in a name or username, type the sign that it stands for.",
+                "More than 100 logins have this name, so no password and no username is shown: run kexat list to find the username, and run kexat get again with the name and that username. Where \\u{...} stands in a name or username, type the sign that it stands for. For the username \\u{22}\", type '\"\"' with the single quotes.",
             ),
             (
                 Problem::NotArrived,
@@ -444,15 +446,15 @@ mod tests {
             ),
             (
                 Problem::NoTarget,
-                "No saved login has this name, or none has it with this username, so nothing was changed: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for.",
+                "No saved login has this name, or none has it with this username, so nothing was changed: run kexat list to see the names and the usernames, and write both exactly as they are saved, with the same upper and lower case. Where \\u{...} stands in a name or username, type the sign that it stands for. For the username \\u{22}\", type '\"\"' with the single quotes.",
             ),
             (
                 Problem::NotInFull,
-                "The name, or the name with this username, does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for.",
+                "The name, or the name with this username, does not say which login you mean, so nothing was changed: run the same command again with the name and one of the usernames above, or with the name and \"\" for the login without a username. Where \\u{...} stands in a name or username, type the sign that it stands for. For the username \\u{22}\", type '\"\"' with the single quotes.",
             ),
             (
                 Problem::TooManyTargets,
-                "More than 100 logins have this name, so nothing was changed: run kexat list to find the username, and run the same command again with the name and that username. Where \\u{...} stands in a name or username, type the sign that it stands for.",
+                "More than 100 logins have this name, so nothing was changed: run kexat list to find the username, and run the same command again with the name and that username. Where \\u{...} stands in a name or username, type the sign that it stands for. For the username \\u{22}\", type '\"\"' with the single quotes.",
             ),
             (
                 Problem::ChangeUnknown,

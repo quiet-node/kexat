@@ -1864,7 +1864,7 @@ pub(crate) mod tests {
         assert!(files() == before);
     }
 
-    /// The same for a save.
+    /// A save that finds damage closes the vault.
     #[test]
     fn a_save_that_finds_damage_closes_the_vault() {
         let home = Home::new("damage");
