@@ -242,7 +242,7 @@ PACKAGES_JOB = """\
       # cargo-vet reads a second spelling of this address as another registry and asks for no review of its packages. Cargo also reads packages from the table `root` of older lock files and writes `patch.unused`; no check looks at the sources there, so a lock file passes only with `version` and `package`.
       - name: Refuse a package that is not from crates.io
         run: |
-          for lock in Cargo.lock fuzz/Cargo.lock; do
+          for lock in Cargo.lock fuzz/Cargo.lock .github/item-check/proof/lock.toml; do
             if [ ! -e "$lock" ]; then continue; fi
             python3 -I -c 'import sys, tomllib; lock = tomllib.load(sys.stdin.buffer); other = (lock.keys() - {"version", "package"}) | ({package.get("source") for package in lock.get("package", [])} - {None, "registry+https://github.com/rust-lang/crates.io-index"}); sys.exit(str(other) if other else 0)' < "$lock"
           done
@@ -268,7 +268,23 @@ PACKAGES_JOB = """\
             if [ ! -e "$manifest" ]; then continue; fi
             start "$RUNNER_TEMP/tools/cargo-deny" --workspace --manifest-path "$manifest" --config "$root/deny.toml" --locked check -D index-failure
             start "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
-          done"""
+          done
+      # The job `programs` builds them, and it waits for this one. The same two tools read their lock file, and the list of packages is compared with what a Mac builds from it. Nothing is compiled here.
+      - name: Check every package of the test programs of the item check
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+        run: |
+          from=$BASE
+          git cat-file -e "$BASE:.github/item-check/run.sh" 2>/dev/null || from=$HEAD # First introduction.
+          git cat-file blob "$from:.github/item-check/run.sh" > "$RUNNER_TEMP/scripts/run.sh"
+          root=$PWD
+          start() { bash "$RUNNER_TEMP/scripts/start_cargo.sh" "$@"; }
+          bash "$RUNNER_TEMP/scripts/run.sh" unpack "$RUNNER_TEMP/proof"
+          cd "$RUNNER_TEMP/proof"
+          start "$RUNNER_TEMP/tools/cargo-deny" --workspace --manifest-path Cargo.toml --config "$root/deny.toml" --locked check -D index-failure
+          start "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path Cargo.toml --locked --store-path "$root/supply-chain"
+          start cargo tree --workspace --locked --prefix none --target aarch64-apple-darwin --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build"""
 RUST_JOB = """\
     needs: [range, packages]
     strategy:
@@ -387,8 +403,46 @@ PROGRAMS_JOB = (
         include: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '[{"os":"ubuntu-24.04"}]' || '[{"os":"macos-26","macos":26}]') }}""", RUST_JOB)
     .split("      # Cargo merges the features")[0]
     .replace("Take the scripts of this job as the base commit has them", "Take the scripts of this job, from the base commit where it has them")
-    .replace("check_allowlist.py check_fetched.py log_text.py", "check_allowlist.py check_deps.py check_fetched.py check_programs.py check_sqlcipher_build.py log_text.py setup_vault.py")
+    .replace("check_allowlist.py check_fetched.py log_text.py", "check_allowlist.py check_compiler_commands.py check_deps.py check_fetched.py check_programs.py check_sqlcipher_build.py log_text.py package_copies.py setup_vault.py")
+    .replace("        run: |\n          if ! git cat-file -e \"$BASE^{commit}\"", "          EVENT: ${{ github.event_name }}\n        run: |\n          if ! git cat-file -e \"$BASE^{commit}\"")
+    .replace("          done\n      - name: Install the pinned toolchain", """\
+          done
+          # The item check is a folder. What a push brings to main is read with the check and the list of that same commit, which a release is built from (ADR 0054).
+          from=$BASE
+          if [ "$EVENT" = push ] || ! git cat-file -e "$BASE:.github/item-check" 2>/dev/null; then from=$HEAD; fi # Or first introduction.
+          echo "Taking the item check as the commit $from has it."
+          git archive "$from" .github/item-check | tar -x -C "$RUNNER_TEMP/scripts" --strip-components 1
+      - name: Install the pinned toolchain""")
     + """\
+      # For the release, which attaches them (ADR 0044, amendment of 2026-12-31, item 6). Nothing has been compiled yet, so nothing could change them.
+      - name: Copy the fetched packages and compare the copies with their list
+        if: runner.os == 'macOS'
+        id: copies
+        run: |
+          code=0
+          python3 -I "$RUNNER_TEMP/scripts/package_copies.py" "$RUNNER_TEMP"/cargo-home/registry/src/* "$RUNNER_TEMP/packages" || code=$?
+          case $code in
+            0) echo "equal=true" >> "$GITHUB_OUTPUT" ;;
+            3) ;;
+            *) exit "$code" ;;
+          esac
+      - name: Hand on the package files
+        if: runner.os == 'macOS' && steps.copies.outputs.equal == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: ${{ runner.temp }}/packages
+          if-no-files-found: error
+          overwrite: true
+          retention-days: ${{ github.event_name == 'push' && 7 || 1 }}
+      # They have a lock file of their own, and a last step reads them. To copy, to fetch and to compare runs nothing of them.
+      - name: Fetch and check the packages of the test programs of the item check
+        if: runner.os == 'macOS'
+        run: |
+          bash "$RUNNER_TEMP/scripts/item-check/run.sh" unpack "$RUNNER_TEMP/proof"
+          CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$RUNNER_TEMP/proof/Cargo.toml"
+          (cd "$RUNNER_TEMP/proof" && python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*)
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$RUNNER_TEMP/proof/Cargo.toml" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
       # The graph of each program alone and without its tests, as the next step builds it.
       - name: Compare what each program is built from with the list of packages
         run: |
@@ -412,14 +466,38 @@ PROGRAMS_JOB = (
           grep PLANTED_BY_A_FILE <<< "$without" || { echo "::error::The compiler does not read the planted file even without the variable, so this step cannot show what the variable does."; exit 1; }
           grep __clang__ <<< "$with" || { echo "::error::With the variable the compiler does not print its macros."; exit 1; }
           if grep PLANTED_BY_A_FILE <<< "$with"; then echo "::error::The compiler reads the planted file in spite of the variable."; exit 1; fi
-      # `-vv` shows what the build scripts print, the commands of the C compiler among it, and `link-args` the command of the linker.
+      # `-vv` shows the variables of each command and what the build scripts print, the commands of the C compiler among it, and `link-args` the command of the linker.
       - name: Build each program by a command of its own, in a new folder
         if: runner.os == 'macOS'
         run: |
           mkdir target "$RUNNER_TEMP/kexat"
           /usr/bin/cc --version
           bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo rustc --package kexatd --bin kexatd --release --locked -vv -- --print link-args 2>&1 | tee "$RUNNER_TEMP/build.txt"
-          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --package kexat --bin kexat --release --locked --target-dir "$RUNNER_TEMP/kexat"
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --package kexat --bin kexat --release --locked -vv --target-dir "$RUNNER_TEMP/kexat" 2>&1 | tee "$RUNNER_TEMP/build-kexat.txt"
+      # The four packages are those with a test that reads a file with known answers. Nothing of them runs yet.
+      - name: Build the tests with the known answers in the release profile
+        if: runner.os == 'macOS'
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --package kexat-crypto --package kexat-files --package kexat-store --package kexat-wire --lib --test known_answers --release --locked --no-run -vv --target-dir "$RUNNER_TEMP/vectors" 2>&1 | tee "$RUNNER_TEMP/build-vectors.txt"
+      # A command that holds what ADR 0045 does not name fails the job. A difference from the record does not: a pull request that changes a manifest or the lock file may not change the record with it. The step behind this one is then left out, and the release workflow looks for it.
+      - name: Check the compiler commands
+        if: runner.os == 'macOS'
+        id: commands
+        run: |
+          { bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo -vV; rustc -vV; } > "$RUNNER_TEMP/versions.txt"
+          code=0
+          python3 -I "$RUNNER_TEMP/scripts/check_compiler_commands.py" "$RUNNER_TEMP/versions.txt" "$RUNNER_TEMP/cargo-home" kexat "$RUNNER_TEMP/build-kexat.txt" "$RUNNER_TEMP/kexat" kexatd "$RUNNER_TEMP/build.txt" "$PWD/target" vectors "$RUNNER_TEMP/build-vectors.txt" "$RUNNER_TEMP/vectors" || code=$?
+          case $code in
+            0) echo "equal=true" >> "$GITHUB_OUTPUT" ;;
+            3) ;;
+            *) exit "$code" ;;
+          esac
+      - name: Say that the compiler commands equal their record
+        if: runner.os == 'macOS' && steps.commands.outputs.equal == 'true'
+        run: echo "The compiler commands of both programs equal their record."
+      # It compiles for reading only, and no code of the pull request runs: the packages of Kexat have no build script and no procedural macro, as a step above shows.
+      - name: Refuse a use of an outside package that is not recorded
+        if: runner.os == 'macOS'
+        run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash "$RUNNER_TEMP/scripts/item-check/run.sh" workspace "$RUNNER_TEMP/item-check"
       - name: Compare the build of SQLCipher with its record
         if: runner.os == 'macOS'
         run: python3 -I "$RUNNER_TEMP/scripts/check_sqlcipher_build.py" "$RUNNER_TEMP/build.txt" "$RUNNER_TEMP/cargo-home" "$(rustc --print sysroot)"
@@ -458,6 +536,16 @@ PROGRAMS_JOB = (
           if-no-files-found: error
           overwrite: true
           retention-days: ${{ github.event_name == 'push' && 7 || 1 }}
+      # The check as the pull request has it has to refuse each forbidden test program and to allow the others. They have a procedural macro of their own, so this stands behind the archive.
+      - name: Show that the item check refuses what it has to refuse
+        if: runner.os == 'macOS'
+        run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash .github/item-check/run.sh proof "$RUNNER_TEMP/proof-records" "$RUNNER_TEMP/proof"
+      - name: Pass the known answers in the release profile
+        if: runner.os == 'macOS'
+        run: |
+          # A build that lost its tests would pass too, so the number of those with known answers has a floor. They stand in the program `known_answers`, without a module, and in the modules named here.
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --package kexat-crypto --package kexat-files --package kexat-store --package kexat-wire --lib --test known_answers --release --locked --target-dir "$RUNNER_TEMP/vectors" | tee "$RUNNER_TEMP/answers.txt"
+          awk '/^test [^ ]+ \.\.\. ok$/ && ($2 !~ /::/ || $2 ~ /(^|::)(vectors|known_answer)::/) { passed++ } END { print passed + 0, "tests with known answers passed."; exit passed < 39 }' "$RUNNER_TEMP/answers.txt"
       # `kexatd` reads the compile options of its SQLCipher whenever it opens the vault, and refuses one that is missing or forbidden (ADR 0013, amendment of 2026-12-24, item 5). The vault is empty, and the last line fails when no `kexatd` runs. Every Mac has the folder `Application Support`, so Kexat does not make it.
       - name: Make a vault with the two release programs
         if: runner.os == 'macOS'
@@ -593,12 +681,12 @@ INSTALL_JOB = """\
 
 # The whole release workflow.
 RELEASE = """\
-# Publishes Kexat 0.0.1 as a pre-release when its tag is pushed; a build that corrects it needs its own tag here first, because only 0.0.1 may come out without the package files (ADR 0059, amendment of 2027-01-01; ADR 0054, amendment of the same day, the programs for the release and the installer). It builds nothing: it takes the archive that the Harness workflow built, checked and installed in its run for the same commit on main, and stops when that run has not succeeded or has built no programs. No secret, no cache, a standard runner, and no code of the repository or of a package runs here, since the token can write.
+# Publishes Kexat 0.0.2 as a pre-release when its tag is pushed. The tag goes on the commit on `main` that brings the version number, never on an earlier one (ADR 0045, amendment of 2027-01-02 on the compiler commands, item 7). A later version needs its own tag here first (ADR 0059, amendments of 2027-01-01 and 2027-01-02; ADR 0054, amendment of 2027-01-01, the programs for the release).
 name: Release
 
 on:
   push:
-    tags: ['v0.0.1']
+    tags: ['v0.0.2']
 
 permissions: {}
 
@@ -625,15 +713,21 @@ jobs:
           commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)
           run=$(gh run list --workflow harness.yml --branch main --event push --commit "$commit" --status success --limit 1 --json databaseId --jq '.[].databaseId')
           [ -n "$run" ] || { echo "::error::The Harness workflow has no successful run on main for the commit $commit."; exit 1; }
-          # Success of the run alone does not show that an archive was made, so the step that stores it is looked up.
-          handed_on=$(gh run view "$run" --json jobs --jq '[.jobs[] | select(.name | startswith("programs")) | .steps[] | select(.name == "Hand on the archive" and .conclusion == "success")] | length')
-          [ "$handed_on" = 1 ] || { echo "::error::The run $run has built no programs."; exit 1; }
+          # Success of the run alone does not show that an archive was made, or that the compiler commands and the package files equal their records, so the three steps that do are looked up.
+          handed_on=$(gh run view "$run" --json jobs --jq '[.jobs[] | select(.name | startswith("programs")) | .steps[] | select((.name == "Hand on the archive" or .name == "Hand on the package files" or .name == "Say that the compiler commands equal their record") and .conclusion == "success")] | length')
+          [ "$handed_on" = 3 ] || { echo "::error::The run $run has built no programs, or their compiler commands or the package files are not those of the record."; exit 1; }
           echo "Taking the archive of run $run."
           gh run download "$run" --name programs --dir archive
           cd archive
           archive=kexat-$GITHUB_REF_NAME-aarch64-apple-darwin.tar.gz
           sha256sum "$archive" | tee "$RUNNER_TEMP/sum"
           cmp "$RUNNER_TEMP/sum" "$archive.sha256"
+          # The list is that of the tagged commit, so the signature of the tag covers it (ADR 0044, amendment of 2026-12-31, item 6).
+          packages=kexat-$GITHUB_REF_NAME-packages
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/package-copies.sha256?ref=$commit" --header "Accept: application/vnd.github.raw" > "$packages.sha256"
+          gh run download "$run" --name packages --dir "$RUNNER_TEMP/$packages"
+          (cd "$RUNNER_TEMP/$packages" && find . -type f -printf '%P\\n' | LC_ALL=C sort | xargs sha256sum) | cmp - "$packages.sha256"
+          tar -cf "$packages.tar" -C "$RUNNER_TEMP" "$packages"
       - name: Publish the pre-release
         run: |
           cat > "$RUNNER_TEMP/notes.md" <<'END'
@@ -696,6 +790,7 @@ jobs:
 
           Kexat is free software under the GNU Affero General Public License, version 3 only. It is not independently audited, comes with no warranty (AGPL-3.0, sections 15 and 16) and is used at your own risk.
           END
+          echo "The outside packages of this build, for a build without crates.io: \\`kexat-$GITHUB_REF_NAME-packages.tar\\`, with their checksums beside it." >> "$RUNNER_TEMP/notes.md"
           echo "The source of this build: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME" >> "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" archive/* --verify-tag --prerelease --title "Kexat $GITHUB_REF_NAME (trial, made-up secrets only)" --notes-file "$RUNNER_TEMP/notes.md"
 """
@@ -929,11 +1024,18 @@ BEFORE_THE_LAST_CHECK = {
         *SHARED_STEPS,
         "name: Take the scripts of this job, from the base commit where it has them",
         *FETCHED_STEPS,
+        "name: Copy the fetched packages and compare the copies with their list",
+        "name: Hand on the package files",
+        "name: Fetch and check the packages of the test programs of the item check",
         "name: Compare what each program is built from with the list of packages",
         "name: Refuse a program with a crate or a use of SQLite that is not recorded",
         "name: Refuse a build script or a procedural macro in a package of Kexat",
         "name: Show that the compiler of macOS follows CLANG_NO_DEFAULT_CONFIG",
         "name: Build each program by a command of its own, in a new folder",
+        "name: Build the tests with the known answers in the release profile",
+        "name: Check the compiler commands",
+        "name: Say that the compiler commands equal their record",
+        "name: Refuse a use of an outside package that is not recorded",
         "name: Compare the build of SQLCipher with its record",
         "name: Sign and pack the two programs",
         "name: Refuse a program that holds SQLCipher or test code it may not hold",
@@ -1223,10 +1325,19 @@ class HarnessTest(unittest.TestCase):
             with self.subTest(missing=missing), tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as temp:
                 repo = Repo(Path(root))
                 base = repo.build({"README.md": "x\n"} | {f".github/scripts/{name}": "base\n" for name in names if name != missing})
-                head = repo.build({f".github/scripts/{name}": "head\n" for name in names})
-                subprocess.run(["bash", "-eo", "pipefail", "-c", run], cwd=root, env=ENV | {"BASE": base, "HEAD": head, "RUNNER_TEMP": temp}, capture_output=True, check=True, timeout=60)
+                head = repo.build({f".github/scripts/{name}": "head\n" for name in names} | {".github/item-check/list.toml": "head\n"})
+                subprocess.run(["bash", "-eo", "pipefail", "-c", run], cwd=root, env=ENV | {"BASE": base, "HEAD": head, "EVENT": "pull_request", "RUNNER_TEMP": temp}, capture_output=True, check=True, timeout=60)
                 taken = {name: Path(temp, "scripts", name).read_text() for name in names}
                 self.assertEqual(taken, {name: "head\n" if name == missing else "base\n" for name in names})
+        # The item check is taken as a folder. A release is built from a commit on main, so a push is read with the list of that commit.
+        for event, in_base, taken in (("pull_request", True, "base\n"), ("pull_request", False, "head\n"), ("push", True, "head\n")):
+            with self.subTest(event=event, in_base=in_base), tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as temp:
+                repo = Repo(Path(root))
+                scripts, place = {f".github/scripts/{name}": "x\n" for name in names}, ".github/item-check/proof/list.toml"
+                base = repo.build(scripts | ({place: "base\n"} if in_base else {}))
+                head = repo.build({place: "head\n"})
+                subprocess.run(["bash", "-eo", "pipefail", "-c", run], cwd=root, env=ENV | {"BASE": base, "HEAD": head, "EVENT": event, "RUNNER_TEMP": temp}, capture_output=True, check=True, timeout=60)
+                self.assertEqual(Path(temp, "scripts/item-check/proof/list.toml").read_text(), taken)
 
     def test_another_cargo_command_in_a_job_that_builds_is_noticed(self):
         """The two texts are the recorded command lines of the two kinds of build that CI has (ADR 0013, amendment of 2026-12-24, item 3, closed inputs). Each row changes one line that starts Cargo as somebody could do it to change what is built, and the comparison with the text has to fail for all of them."""
@@ -1411,10 +1522,10 @@ class HarnessTest(unittest.TestCase):
                 self.assertEqual(result.returncode, code, result.stdout + result.stderr)
 
     def test_the_fetch_step_fills_an_empty_home_for_each_lockfile(self):
-        """Cargo does not check again what is in its home, so a home that is there stops the step. In the jobs `rust` and `programs` only this step lets Cargo use the network."""
+        """Cargo does not check again what is in its home, so a home that is there stops the step. In the jobs `rust` and `programs` only this step lets Cargo use the network, and the one that fetches the packages of the test programs of the item check."""
         text = HARNESS.read_text(encoding="utf-8")
         steps = [part.split("      - name:")[0] for part in text.split("      - name: Fetch the packages, before anything compiles\n        run: |\n")[1:]]
-        self.assertEqual((len(steps), len(set(steps)), text.count("CARGO_NET_OFFLINE=false")), (2, 1, 2))
+        self.assertEqual((len(steps), len(set(steps)), text.count("CARGO_NET_OFFLINE=false")), (2, 1, 3))
         step = textwrap.dedent(steps[0])
         for fuzz, fails, code, calls in ((False, "", 0, 1), (True, "", 0, 2), (True, "Cargo.toml", 7, 1), (True, "fuzz/Cargo.toml", 7, 2)):
             with self.subTest(fuzz=fuzz, fails=fails), tempfile.TemporaryDirectory() as folder:
@@ -1845,17 +1956,17 @@ class HarnessTest(unittest.TestCase):
                         self.assertEqual(output.splitlines()[-1], expected, output)
 
     def test_both_workflows_use_the_same_pinned_checkout_and_two_other_actions(self):
-        """The two hand the archive of the programs on, one time each (ADR 0054, amendment of 2027-01-01, programs for the release and the installer)."""
+        """One takes the archive of the programs to the next job. The other hands on that archive and the package files (ADR 0054, amendments of 2027-01-01, programs for the release and the installer, and of 2027-01-02, the package files of a release)."""
         # Outside the scripts every line is a comment or a plain key, so no quoted or escaped key can hide an action.
         for line in re.sub(r"(?m)(?<=\n        run: \|\n)(?:(?: {10}[ -~]*)?\n)+|^ *#[ -~]*\n|^\n", "", HARNESS.read_text(encoding="utf-8").split("\njobs:\n")[1]).splitlines():
             self.assertRegex(line, r"\A *(?:- )?[A-Za-z][A-Za-z0-9_-]*:(?: \|| [A-Za-z0-9$.][ -~]*| \[[A-Za-z0-9_, -]*\])?\Z")
         actions = re.findall(r"(?m)^(?! *#).*\buses\b.*$", HARNESS.read_text(encoding="utf-8") + LOCK_FILE.read_text(encoding="utf-8"))
         others = [line.strip() for line in actions if "actions/checkout@" not in line]
         self.assertEqual(others, [
-            "uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
+            *["uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2"] * 2,
             "uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2",
         ])
-        self.assertEqual(len(set(actions)), 1 + len(others), actions)
+        self.assertEqual(len(set(actions)), 1 + len(set(others)), actions)
 
     def test_a_comment_at_the_job_of_the_experiment_code_says_that_no_rust_test_runs(self):
         self.assertRegex(HARNESS.read_text(encoding="utf-8"), r"\n  #[^\n]* No Rust test runs[^\n]*\n  experiment-tests:\n")

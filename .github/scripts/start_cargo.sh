@@ -70,6 +70,7 @@ sqlite_flags="-USQLITE_TEMP_STORE -DSQLITE_TEMP_STORE=3 -DSQLITE_EXTRA_INIT_MUTE
 
 # The crate `cc` then prints each command of the C compiler, and changes none. ADR 0013 asks for that command in the output of the build (amendment of 2026-12-24, item 3, Proof).
 # CC names the C compiler in full, so the folder order of PATH does not choose it. The value 1 keeps a compiler of the Clang family, such as the one of macOS, from loading a default configuration file, which could add flags to every command without a trace in the command itself (item 3, closed inputs).
+# SOURCE_DATE_EPOCH is 2027-01-01 at 00:00 UTC, for a tool that writes a time into what it makes: ADR 0045 (amendment of 2026-12-26, item 5) asks for a whole number of seconds.
 exec env -i \
   PATH="${programs[0]}:/usr/bin:/bin" \
   HOME="$HOME" \
@@ -81,5 +82,6 @@ exec env -i \
   CC_ENABLE_DEBUG_OUTPUT=1 \
   CC=/usr/bin/cc \
   CLANG_NO_DEFAULT_CONFIG=1 \
+  SOURCE_DATE_EPOCH=1798761600 \
   CARGO_NET_OFFLINE="${CARGO_NET_OFFLINE:-false}" \
   "$@"

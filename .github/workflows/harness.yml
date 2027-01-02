@@ -573,7 +573,7 @@ jobs:
       # cargo-vet reads a second spelling of this address as another registry and asks for no review of its packages. Cargo also reads packages from the table `root` of older lock files and writes `patch.unused`; no check looks at the sources there, so a lock file passes only with `version` and `package`.
       - name: Refuse a package that is not from crates.io
         run: |
-          for lock in Cargo.lock fuzz/Cargo.lock; do
+          for lock in Cargo.lock fuzz/Cargo.lock .github/item-check/proof/lock.toml; do
             if [ ! -e "$lock" ]; then continue; fi
             python3 -I -c 'import sys, tomllib; lock = tomllib.load(sys.stdin.buffer); other = (lock.keys() - {"version", "package"}) | ({package.get("source") for package in lock.get("package", [])} - {None, "registry+https://github.com/rust-lang/crates.io-index"}); sys.exit(str(other) if other else 0)' < "$lock"
           done
@@ -600,6 +600,22 @@ jobs:
             start "$RUNNER_TEMP/tools/cargo-deny" --workspace --manifest-path "$manifest" --config "$root/deny.toml" --locked check -D index-failure
             start "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path "$manifest" --locked --store-path "$root/supply-chain"
           done
+      # The job `programs` builds them, and it waits for this one. The same two tools read their lock file, and the list of packages is compared with what a Mac builds from it. Nothing is compiled here.
+      - name: Check every package of the test programs of the item check
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+        run: |
+          from=$BASE
+          git cat-file -e "$BASE:.github/item-check/run.sh" 2>/dev/null || from=$HEAD # First introduction.
+          git cat-file blob "$from:.github/item-check/run.sh" > "$RUNNER_TEMP/scripts/run.sh"
+          root=$PWD
+          start() { bash "$RUNNER_TEMP/scripts/start_cargo.sh" "$@"; }
+          bash "$RUNNER_TEMP/scripts/run.sh" unpack "$RUNNER_TEMP/proof"
+          cd "$RUNNER_TEMP/proof"
+          start "$RUNNER_TEMP/tools/cargo-deny" --workspace --manifest-path Cargo.toml --config "$root/deny.toml" --locked check -D index-failure
+          start "$RUNNER_TEMP/tools/cargo-vet" vet --manifest-path Cargo.toml --locked --store-path "$root/supply-chain"
+          start cargo tree --workspace --locked --prefix none --target aarch64-apple-darwin --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build
 
   # The Rust checks of the product workspace (IMPLEMENTATION_PLAN section 9.2), with the toolchain that rust-toolchain.toml pins (ADR 0054 section 2), on Linux and on macOS 15, 26 and 27, the versions of 0.1 (IMPLEMENTATION_PLAN section 2.1); a pull request of documents alone runs on Linux only. The first step holds the start conditions under which the product's own tests may run on a hosted machine (ADR 0059, amendment of 2026-12-30, item 1), which also asks for a pass on all three versions. The label xcode-27 is the machine with macOS 27 (ADR 0054, amendment of 2026-12-24, T2 on macOS 27). No secret, no cache, and the read-only token of the workflow. The job downloads the pinned toolchain and the packages of the lockfiles, into a new Cargo home, where Cargo refuses a package with another checksum than its lockfile has. After that Cargo works offline, so a package that no lockfile names fails the job instead of being fetched and run (ADR 0044, amendment of 2026-12-31).
   rust:
@@ -772,15 +788,21 @@ jobs:
         env:
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
+          EVENT: ${{ github.event_name }}
         run: |
           if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
           mkdir "$RUNNER_TEMP/scripts"
-          for name in check_allowlist.py check_deps.py check_fetched.py check_programs.py check_sqlcipher_build.py log_text.py setup_vault.py start_cargo.sh; do
+          for name in check_allowlist.py check_compiler_commands.py check_deps.py check_fetched.py check_programs.py check_sqlcipher_build.py log_text.py package_copies.py setup_vault.py start_cargo.sh; do
             from=$BASE
             git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
             echo "Taking $name as the commit $from has it."
             git cat-file blob "$from:.github/scripts/$name" > "$RUNNER_TEMP/scripts/$name"
           done
+          # The item check is a folder. What a push brings to main is read with the check and the list of that same commit, which a release is built from (ADR 0054).
+          from=$BASE
+          if [ "$EVENT" = push ] || ! git cat-file -e "$BASE:.github/item-check" 2>/dev/null; then from=$HEAD; fi # Or first introduction.
+          echo "Taking the item check as the commit $from has it."
+          git archive "$from" .github/item-check | tar -x -C "$RUNNER_TEMP/scripts" --strip-components 1
       - name: Install the pinned toolchain
         run: rustup toolchain install --profile minimal --no-self-update
       - name: Fetch the packages, before anything compiles
@@ -797,6 +819,35 @@ jobs:
             if [ ! -e "$manifest" ]; then continue; fi
             bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$manifest" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
           done
+      # For the release, which attaches them (ADR 0044, amendment of 2026-12-31, item 6). Nothing has been compiled yet, so nothing could change them.
+      - name: Copy the fetched packages and compare the copies with their list
+        if: runner.os == 'macOS'
+        id: copies
+        run: |
+          code=0
+          python3 -I "$RUNNER_TEMP/scripts/package_copies.py" "$RUNNER_TEMP"/cargo-home/registry/src/* "$RUNNER_TEMP/packages" || code=$?
+          case $code in
+            0) echo "equal=true" >> "$GITHUB_OUTPUT" ;;
+            3) ;;
+            *) exit "$code" ;;
+          esac
+      - name: Hand on the package files
+        if: runner.os == 'macOS' && steps.copies.outputs.equal == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: ${{ runner.temp }}/packages
+          if-no-files-found: error
+          overwrite: true
+          retention-days: ${{ github.event_name == 'push' && 7 || 1 }}
+      # They have a lock file of their own, and a last step reads them. To copy, to fetch and to compare runs nothing of them.
+      - name: Fetch and check the packages of the test programs of the item check
+        if: runner.os == 'macOS'
+        run: |
+          bash "$RUNNER_TEMP/scripts/item-check/run.sh" unpack "$RUNNER_TEMP/proof"
+          CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$RUNNER_TEMP/proof/Cargo.toml"
+          (cd "$RUNNER_TEMP/proof" && python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*)
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$RUNNER_TEMP/proof/Cargo.toml" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
       # The graph of each program alone and without its tests, as the next step builds it.
       - name: Compare what each program is built from with the list of packages
         run: |
@@ -820,14 +871,38 @@ jobs:
           grep PLANTED_BY_A_FILE <<< "$without" || { echo "::error::The compiler does not read the planted file even without the variable, so this step cannot show what the variable does."; exit 1; }
           grep __clang__ <<< "$with" || { echo "::error::With the variable the compiler does not print its macros."; exit 1; }
           if grep PLANTED_BY_A_FILE <<< "$with"; then echo "::error::The compiler reads the planted file in spite of the variable."; exit 1; fi
-      # `-vv` shows what the build scripts print, the commands of the C compiler among it, and `link-args` the command of the linker.
+      # `-vv` shows the variables of each command and what the build scripts print, the commands of the C compiler among it, and `link-args` the command of the linker.
       - name: Build each program by a command of its own, in a new folder
         if: runner.os == 'macOS'
         run: |
           mkdir target "$RUNNER_TEMP/kexat"
           /usr/bin/cc --version
           bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo rustc --package kexatd --bin kexatd --release --locked -vv -- --print link-args 2>&1 | tee "$RUNNER_TEMP/build.txt"
-          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --package kexat --bin kexat --release --locked --target-dir "$RUNNER_TEMP/kexat"
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --package kexat --bin kexat --release --locked -vv --target-dir "$RUNNER_TEMP/kexat" 2>&1 | tee "$RUNNER_TEMP/build-kexat.txt"
+      # The four packages are those with a test that reads a file with known answers. Nothing of them runs yet.
+      - name: Build the tests with the known answers in the release profile
+        if: runner.os == 'macOS'
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --package kexat-crypto --package kexat-files --package kexat-store --package kexat-wire --lib --test known_answers --release --locked --no-run -vv --target-dir "$RUNNER_TEMP/vectors" 2>&1 | tee "$RUNNER_TEMP/build-vectors.txt"
+      # A command that holds what ADR 0045 does not name fails the job. A difference from the record does not: a pull request that changes a manifest or the lock file may not change the record with it. The step behind this one is then left out, and the release workflow looks for it.
+      - name: Check the compiler commands
+        if: runner.os == 'macOS'
+        id: commands
+        run: |
+          { bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo -vV; rustc -vV; } > "$RUNNER_TEMP/versions.txt"
+          code=0
+          python3 -I "$RUNNER_TEMP/scripts/check_compiler_commands.py" "$RUNNER_TEMP/versions.txt" "$RUNNER_TEMP/cargo-home" kexat "$RUNNER_TEMP/build-kexat.txt" "$RUNNER_TEMP/kexat" kexatd "$RUNNER_TEMP/build.txt" "$PWD/target" vectors "$RUNNER_TEMP/build-vectors.txt" "$RUNNER_TEMP/vectors" || code=$?
+          case $code in
+            0) echo "equal=true" >> "$GITHUB_OUTPUT" ;;
+            3) ;;
+            *) exit "$code" ;;
+          esac
+      - name: Say that the compiler commands equal their record
+        if: runner.os == 'macOS' && steps.commands.outputs.equal == 'true'
+        run: echo "The compiler commands of both programs equal their record."
+      # It compiles for reading only, and no code of the pull request runs: the packages of Kexat have no build script and no procedural macro, as a step above shows.
+      - name: Refuse a use of an outside package that is not recorded
+        if: runner.os == 'macOS'
+        run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash "$RUNNER_TEMP/scripts/item-check/run.sh" workspace "$RUNNER_TEMP/item-check"
       - name: Compare the build of SQLCipher with its record
         if: runner.os == 'macOS'
         run: python3 -I "$RUNNER_TEMP/scripts/check_sqlcipher_build.py" "$RUNNER_TEMP/build.txt" "$RUNNER_TEMP/cargo-home" "$(rustc --print sysroot)"
@@ -866,6 +941,16 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: ${{ github.event_name == 'push' && 7 || 1 }}
+      # The check as the pull request has it has to refuse each forbidden test program and to allow the others. They have a procedural macro of their own, so this stands behind the archive.
+      - name: Show that the item check refuses what it has to refuse
+        if: runner.os == 'macOS'
+        run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash .github/item-check/run.sh proof "$RUNNER_TEMP/proof-records" "$RUNNER_TEMP/proof"
+      - name: Pass the known answers in the release profile
+        if: runner.os == 'macOS'
+        run: |
+          # A build that lost its tests would pass too, so the number of those with known answers has a floor. They stand in the program `known_answers`, without a module, and in the modules named here.
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --package kexat-crypto --package kexat-files --package kexat-store --package kexat-wire --lib --test known_answers --release --locked --target-dir "$RUNNER_TEMP/vectors" | tee "$RUNNER_TEMP/answers.txt"
+          awk '/^test [^ ]+ \.\.\. ok$/ && ($2 !~ /::/ || $2 ~ /(^|::)(vectors|known_answer)::/) { passed++ } END { print passed + 0, "tests with known answers passed."; exit passed < 39 }' "$RUNNER_TEMP/answers.txt"
       # `kexatd` reads the compile options of its SQLCipher whenever it opens the vault, and refuses one that is missing or forbidden (ADR 0013, amendment of 2026-12-24, item 5). The vault is empty, and the last line fails when no `kexatd` runs. Every Mac has the folder `Application Support`, so Kexat does not make it.
       - name: Make a vault with the two release programs
         if: runner.os == 'macOS'

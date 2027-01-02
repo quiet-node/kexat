@@ -1,0 +1,10 @@
+# A stand-in of the item check for a part of the package `argon2` that no crate of Kexat gets.
+[package]
+name = "stand-in-argon2"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "argon2"
+path = "lib.rs"
