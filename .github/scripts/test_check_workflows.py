@@ -387,7 +387,7 @@ PROGRAMS_JOB = (
         include: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '[{"os":"ubuntu-24.04"}]' || '[{"os":"macos-26","macos":26}]') }}""", RUST_JOB)
     .split("      # Cargo merges the features")[0]
     .replace("Take the scripts of this job as the base commit has them", "Take the scripts of this job, from the base commit where it has them")
-    .replace("check_allowlist.py check_fetched.py log_text.py", "check_allowlist.py check_compiler_commands.py check_deps.py check_fetched.py check_programs.py check_sqlcipher_build.py log_text.py setup_vault.py")
+    .replace("check_allowlist.py check_fetched.py log_text.py", "check_allowlist.py check_compiler_commands.py check_deps.py check_fetched.py check_programs.py check_sqlcipher_build.py log_text.py package_copies.py setup_vault.py")
     .replace("        run: |\n          if ! git cat-file -e \"$BASE^{commit}\"", "          EVENT: ${{ github.event_name }}\n        run: |\n          if ! git cat-file -e \"$BASE^{commit}\"")
     .replace("          done\n      - name: Install the pinned toolchain", """\
           done
@@ -398,6 +398,27 @@ PROGRAMS_JOB = (
           git archive "$from" .github/item-check | tar -x -C "$RUNNER_TEMP/scripts" --strip-components 1
       - name: Install the pinned toolchain""")
     + """\
+      # For the release, which attaches them (ADR 0044, amendment of 2026-12-31, item 6). Nothing has been compiled yet, so nothing could change them.
+      - name: Copy the fetched packages and compare the copies with their list
+        if: runner.os == 'macOS'
+        id: copies
+        run: |
+          code=0
+          python3 -I "$RUNNER_TEMP/scripts/package_copies.py" "$RUNNER_TEMP"/cargo-home/registry/src/* "$RUNNER_TEMP/packages" || code=$?
+          case $code in
+            0) echo "equal=true" >> "$GITHUB_OUTPUT" ;;
+            3) ;;
+            *) exit "$code" ;;
+          esac
+      - name: Hand on the package files
+        if: runner.os == 'macOS' && steps.copies.outputs.equal == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: ${{ runner.temp }}/packages
+          if-no-files-found: error
+          overwrite: true
+          retention-days: ${{ github.event_name == 'push' && 7 || 1 }}
       # They have a lock file of their own, and a last step reads them. To copy, to fetch and to compare runs nothing of them.
       - name: Fetch and check the packages of the test programs of the item check
         if: runner.os == 'macOS'
@@ -641,12 +662,12 @@ INSTALL_JOB = """\
 
 # The whole release workflow.
 RELEASE = """\
-# Publishes Kexat 0.0.1 as a pre-release when its tag is pushed; a build that corrects it needs its own tag here first, because only 0.0.1 may come out without the package files (ADR 0059, amendment of 2027-01-01; ADR 0054, amendment of the same day, the programs for the release and the installer). It builds nothing: it takes the archive that the Harness workflow built, checked and installed in its run for the same commit on main, and stops when that run has not succeeded or has built no programs. No secret, no cache, a standard runner, and no code of the repository or of a package runs here, since the token can write.
+# Publishes Kexat 0.0.2 as a pre-release when its tag is pushed. A later version needs its own tag here first (ADR 0059, amendments of 2027-01-01 and 2027-01-02; ADR 0054, amendment of 2027-01-01, the programs for the release).
 name: Release
 
 on:
   push:
-    tags: ['v0.0.1']
+    tags: ['v0.0.2']
 
 permissions: {}
 
@@ -673,15 +694,21 @@ jobs:
           commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)
           run=$(gh run list --workflow harness.yml --branch main --event push --commit "$commit" --status success --limit 1 --json databaseId --jq '.[].databaseId')
           [ -n "$run" ] || { echo "::error::The Harness workflow has no successful run on main for the commit $commit."; exit 1; }
-          # Success of the run alone does not show that an archive was made, or that the compiler commands equal their record, so the two steps that do are looked up.
-          handed_on=$(gh run view "$run" --json jobs --jq '[.jobs[] | select(.name | startswith("programs")) | .steps[] | select((.name == "Hand on the archive" or .name == "Say that the compiler commands equal their record") and .conclusion == "success")] | length')
-          [ "$handed_on" = 2 ] || { echo "::error::The run $run has built no programs, or their compiler commands are not those of the record."; exit 1; }
+          # Success of the run alone does not show that an archive was made, or that the compiler commands and the package files equal their records, so the three steps that do are looked up.
+          handed_on=$(gh run view "$run" --json jobs --jq '[.jobs[] | select(.name | startswith("programs")) | .steps[] | select((.name == "Hand on the archive" or .name == "Hand on the package files" or .name == "Say that the compiler commands equal their record") and .conclusion == "success")] | length')
+          [ "$handed_on" = 3 ] || { echo "::error::The run $run has built no programs, or their compiler commands or the package files are not those of the record."; exit 1; }
           echo "Taking the archive of run $run."
           gh run download "$run" --name programs --dir archive
           cd archive
           archive=kexat-$GITHUB_REF_NAME-aarch64-apple-darwin.tar.gz
           sha256sum "$archive" | tee "$RUNNER_TEMP/sum"
           cmp "$RUNNER_TEMP/sum" "$archive.sha256"
+          # The list is that of the tagged commit, so the signature of the tag covers it (ADR 0044, amendment of 2026-12-31, item 6).
+          packages=kexat-$GITHUB_REF_NAME-packages
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/package-copies.sha256?ref=$commit" --header "Accept: application/vnd.github.raw" > "$packages.sha256"
+          gh run download "$run" --name packages --dir "$RUNNER_TEMP/$packages"
+          (cd "$RUNNER_TEMP/$packages" && find . -type f -printf '%P\\n' | LC_ALL=C sort | xargs sha256sum) | cmp - "$packages.sha256"
+          tar -cf "$packages.tar" -C "$RUNNER_TEMP" "$packages"
       - name: Publish the pre-release
         run: |
           cat > "$RUNNER_TEMP/notes.md" <<'END'
@@ -744,6 +771,7 @@ jobs:
 
           Kexat is free software under the GNU Affero General Public License, version 3 only. It is not independently audited, comes with no warranty (AGPL-3.0, sections 15 and 16) and is used at your own risk.
           END
+          echo "The outside packages of this build, for a build without crates.io: \\`kexat-$GITHUB_REF_NAME-packages.tar\\`, with their checksums beside it." >> "$RUNNER_TEMP/notes.md"
           echo "The source of this build: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME" >> "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" archive/* --verify-tag --prerelease --title "Kexat $GITHUB_REF_NAME (trial, made-up secrets only)" --notes-file "$RUNNER_TEMP/notes.md"
 """
@@ -977,6 +1005,8 @@ BEFORE_THE_LAST_CHECK = {
         *SHARED_STEPS,
         "name: Take the scripts of this job, from the base commit where it has them",
         *FETCHED_STEPS,
+        "name: Copy the fetched packages and compare the copies with their list",
+        "name: Hand on the package files",
         "name: Fetch and check the packages of the test programs of the item check",
         "name: Compare what each program is built from with the list of packages",
         "name: Refuse a program with a crate or a use of SQLite that is not recorded",
@@ -1907,17 +1937,17 @@ class HarnessTest(unittest.TestCase):
                         self.assertEqual(output.splitlines()[-1], expected, output)
 
     def test_both_workflows_use_the_same_pinned_checkout_and_two_other_actions(self):
-        """The two hand the archive of the programs on, one time each (ADR 0054, amendment of 2027-01-01, programs for the release and the installer)."""
+        """One takes the archive of the programs to the next job. The other hands on that archive and the package files (ADR 0054, amendments of 2027-01-01, programs for the release and the installer, and of 2027-01-02, the package files of a release)."""
         # Outside the scripts every line is a comment or a plain key, so no quoted or escaped key can hide an action.
         for line in re.sub(r"(?m)(?<=\n        run: \|\n)(?:(?: {10}[ -~]*)?\n)+|^ *#[ -~]*\n|^\n", "", HARNESS.read_text(encoding="utf-8").split("\njobs:\n")[1]).splitlines():
             self.assertRegex(line, r"\A *(?:- )?[A-Za-z][A-Za-z0-9_-]*:(?: \|| [A-Za-z0-9$.][ -~]*| \[[A-Za-z0-9_, -]*\])?\Z")
         actions = re.findall(r"(?m)^(?! *#).*\buses\b.*$", HARNESS.read_text(encoding="utf-8") + LOCK_FILE.read_text(encoding="utf-8"))
         others = [line.strip() for line in actions if "actions/checkout@" not in line]
         self.assertEqual(others, [
-            "uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
+            *["uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2"] * 2,
             "uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2",
         ])
-        self.assertEqual(len(set(actions)), 1 + len(others), actions)
+        self.assertEqual(len(set(actions)), 1 + len(set(others)), actions)
 
     def test_a_comment_at_the_job_of_the_experiment_code_says_that_no_rust_test_runs(self):
         self.assertRegex(HARNESS.read_text(encoding="utf-8"), r"\n  #[^\n]* No Rust test runs[^\n]*\n  experiment-tests:\n")

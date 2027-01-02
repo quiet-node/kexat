@@ -1,9 +1,9 @@
-# Publishes Kexat 0.0.1 as a pre-release when its tag is pushed; a build that corrects it needs its own tag here first, because only 0.0.1 may come out without the package files (ADR 0059, amendment of 2027-01-01; ADR 0054, amendment of the same day, the programs for the release and the installer). It builds nothing: it takes the archive that the Harness workflow built, checked and installed in its run for the same commit on main, and stops when that run has not succeeded or has built no programs. No secret, no cache, a standard runner, and no code of the repository or of a package runs here, since the token can write.
+# Publishes Kexat 0.0.2 as a pre-release when its tag is pushed. A later version needs its own tag here first (ADR 0059, amendments of 2027-01-01 and 2027-01-02; ADR 0054, amendment of 2027-01-01, the programs for the release).
 name: Release
 
 on:
   push:
-    tags: ['v0.0.1']
+    tags: ['v0.0.2']
 
 permissions: {}
 
@@ -30,15 +30,21 @@ jobs:
           commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)
           run=$(gh run list --workflow harness.yml --branch main --event push --commit "$commit" --status success --limit 1 --json databaseId --jq '.[].databaseId')
           [ -n "$run" ] || { echo "::error::The Harness workflow has no successful run on main for the commit $commit."; exit 1; }
-          # Success of the run alone does not show that an archive was made, or that the compiler commands equal their record, so the two steps that do are looked up.
-          handed_on=$(gh run view "$run" --json jobs --jq '[.jobs[] | select(.name | startswith("programs")) | .steps[] | select((.name == "Hand on the archive" or .name == "Say that the compiler commands equal their record") and .conclusion == "success")] | length')
-          [ "$handed_on" = 2 ] || { echo "::error::The run $run has built no programs, or their compiler commands are not those of the record."; exit 1; }
+          # Success of the run alone does not show that an archive was made, or that the compiler commands and the package files equal their records, so the three steps that do are looked up.
+          handed_on=$(gh run view "$run" --json jobs --jq '[.jobs[] | select(.name | startswith("programs")) | .steps[] | select((.name == "Hand on the archive" or .name == "Hand on the package files" or .name == "Say that the compiler commands equal their record") and .conclusion == "success")] | length')
+          [ "$handed_on" = 3 ] || { echo "::error::The run $run has built no programs, or their compiler commands or the package files are not those of the record."; exit 1; }
           echo "Taking the archive of run $run."
           gh run download "$run" --name programs --dir archive
           cd archive
           archive=kexat-$GITHUB_REF_NAME-aarch64-apple-darwin.tar.gz
           sha256sum "$archive" | tee "$RUNNER_TEMP/sum"
           cmp "$RUNNER_TEMP/sum" "$archive.sha256"
+          # The list is that of the tagged commit, so the signature of the tag covers it (ADR 0044, amendment of 2026-12-31, item 6).
+          packages=kexat-$GITHUB_REF_NAME-packages
+          gh api "repos/$GITHUB_REPOSITORY/contents/.github/package-copies.sha256?ref=$commit" --header "Accept: application/vnd.github.raw" > "$packages.sha256"
+          gh run download "$run" --name packages --dir "$RUNNER_TEMP/$packages"
+          (cd "$RUNNER_TEMP/$packages" && find . -type f -printf '%P\n' | LC_ALL=C sort | xargs sha256sum) | cmp - "$packages.sha256"
+          tar -cf "$packages.tar" -C "$RUNNER_TEMP" "$packages"
       - name: Publish the pre-release
         run: |
           cat > "$RUNNER_TEMP/notes.md" <<'END'
@@ -101,5 +107,6 @@ jobs:
 
           Kexat is free software under the GNU Affero General Public License, version 3 only. It is not independently audited, comes with no warranty (AGPL-3.0, sections 15 and 16) and is used at your own risk.
           END
+          echo "The outside packages of this build, for a build without crates.io: \`kexat-$GITHUB_REF_NAME-packages.tar\`, with their checksums beside it." >> "$RUNNER_TEMP/notes.md"
           echo "The source of this build: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME" >> "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" archive/* --verify-tag --prerelease --title "Kexat $GITHUB_REF_NAME (trial, made-up secrets only)" --notes-file "$RUNNER_TEMP/notes.md"

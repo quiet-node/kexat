@@ -776,7 +776,7 @@ jobs:
         run: |
           if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
           mkdir "$RUNNER_TEMP/scripts"
-          for name in check_allowlist.py check_compiler_commands.py check_deps.py check_fetched.py check_programs.py check_sqlcipher_build.py log_text.py setup_vault.py start_cargo.sh; do
+          for name in check_allowlist.py check_compiler_commands.py check_deps.py check_fetched.py check_programs.py check_sqlcipher_build.py log_text.py package_copies.py setup_vault.py start_cargo.sh; do
             from=$BASE
             git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
             echo "Taking $name as the commit $from has it."
@@ -803,6 +803,27 @@ jobs:
             if [ ! -e "$manifest" ]; then continue; fi
             bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$manifest" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
           done
+      # For the release, which attaches them (ADR 0044, amendment of 2026-12-31, item 6). Nothing has been compiled yet, so nothing could change them.
+      - name: Copy the fetched packages and compare the copies with their list
+        if: runner.os == 'macOS'
+        id: copies
+        run: |
+          code=0
+          python3 -I "$RUNNER_TEMP/scripts/package_copies.py" "$RUNNER_TEMP"/cargo-home/registry/src/* "$RUNNER_TEMP/packages" || code=$?
+          case $code in
+            0) echo "equal=true" >> "$GITHUB_OUTPUT" ;;
+            3) ;;
+            *) exit "$code" ;;
+          esac
+      - name: Hand on the package files
+        if: runner.os == 'macOS' && steps.copies.outputs.equal == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: ${{ runner.temp }}/packages
+          if-no-files-found: error
+          overwrite: true
+          retention-days: ${{ github.event_name == 'push' && 7 || 1 }}
       # They have a lock file of their own, and a last step reads them. To copy, to fetch and to compare runs nothing of them.
       - name: Fetch and check the packages of the test programs of the item check
         if: runner.os == 'macOS'
