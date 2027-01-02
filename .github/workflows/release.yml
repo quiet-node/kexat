@@ -42,22 +42,58 @@ jobs:
       - name: Publish the pre-release
         run: |
           cat > "$RUNNER_TEMP/notes.md" <<'END'
-          This is a trial version of Kexat. **Made-up secrets only: do not save a real one.** These protections are missing:
+          This is a trial version of Kexat. It saves logins on your Mac, and you use it in Terminal. **Made-up secrets only: do not save a real one.** These protections are missing.
 
-          - Every program that runs in your macOS account, an AI agent too, can read, change and delete everything that is saved, API keys included. It can also set up the vault, stop Kexat, and replace Kexat itself.
+          ### Other programs and other people
+
+          - A program that runs in your macOS account, an AI agent too, can catch your master password while you type it. With the password it can read, add, change and delete every login.
+          - Without the password, such a program can still copy or delete your vault.
+          - It can set up a vault where none exists.
+          - It can stop Kexat and replace it.
+          - Kexat has no macOS account of its own. It runs in yours.
           - Kexat never asks for an administrator password, not even for an install or an update.
-          - Saved values are also shown to somebody who is logged in to your account over the network (Remote Login).
-          - The key lies in a file beside the vault. Whoever gets both files, from a Mac without FileVault or from a Time Machine backup, can open the vault.
-          - Kexat does not check whether FileVault is on or automatic login is off. With automatic login, starting the Mac is enough to reach the vault.
-          - There is no recovery key and no backup. If the key file is lost or damaged, everything saved is lost.
-          - There is no log, and Kexat does not notice when somebody puts an older or a changed vault in place. It does not tell you when a saved value has changed.
+          - Kexat shows passwords over Remote Login too, to whoever knows the master password.
+          - A password that Kexat has shown stays in the Terminal window and its scrollback.
           - Nothing limits how much a program saves, changes or deletes.
-          - The website of a login is protected by the encryption of the vault file only.
-          - Nothing checks the install script before it runs. The checksum finds a damaged download, not a replaced one, and no signature shows who made these programs.
-          - Kexat does not look for updates.
-          - The programs are not notarized by Apple, and macOS does not ask before their first start.
-          - The review of how Kexat encrypts is not finished.
+
+          ### Your files on a stolen Mac or in a backup
+
+          - Whoever has both files of your vault, the key file and the database, can try master passwords without any limit. Choose a long one that is not in common use.
+          - Kexat does not compare your master password with lists of common passwords.
+          - Kexat does not check whether FileVault is on. Without FileVault, whoever gets your switched-off Mac gets both files.
+          - Kexat does not leave your vault out of Time Machine. A backup holds both files, and that copy opens on any Mac with the master password that the vault had.
+          - Kexat does not check whether automatic login is off. With automatic login, whoever starts your Mac can run programs in your account.
+
+          ### Losing what you saved
+
+          - There is no recovery key, and Kexat makes no backup.
+          - If you forget the master password, everything saved is lost.
+          - If the key file is lost or damaged, everything saved is lost.
+          - You cannot change the master password.
+          - Kexat cannot undo a change or a delete. It keeps no earlier versions.
+          - After a change or a delete, the old password can still be in the database file, in snapshots and in backups, still encrypted.
           - Version 0.1 and later do not open this vault.
+
+          ### Changes that go unnoticed
+
+          - There is no log.
+          - Kexat does not notice when somebody puts back an older copy of your vault, or one older page of it.
+          - It does not tell you when a saved value has changed.
+
+          ### Installing and updating
+
+          - Nothing checks the install script before it runs.
+          - The checksum finds a damaged download, not a replaced one.
+          - No signature shows who made these programs.
+          - The programs are not notarized by Apple, and macOS does not ask before their first start.
+          - Kexat does not look for updates.
+
+          ### Not there or not finished
+
+          - There is no Touch ID.
+          - There is nothing for AI agents.
+          - There is no import, and there are no API keys.
+          - The review of how Kexat encrypts is not finished.
 
           It needs a Mac with Apple silicon and macOS 15 or later. Install it with this line in Terminal:
 
