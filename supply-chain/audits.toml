@@ -11,19 +11,19 @@ notes = "Read in full as text for aarch64-apple-darwin: third_party/crypto-crate
 who = "Reading session of 2027-01-01, an AI agent"
 criteria = "safe-to-deploy"
 version = "0.6.0"
-notes = "Read in full as text for aarch64-apple-darwin and x86_64 Linux, with the feature zeroize only. By reading, Argon2id conforms to RFC 9106 and the unsafe code is sound; no output was compared. The caller must wipe the working memory. Copies on the stack are not wiped, the derived key among them, so the call needs the stack wipe of ADR 0045. No independent audit found. The record comes with the first build, as third_party/crypto-crates/argon2-0.6.0.md."
+notes = "Read in full as text for aarch64-apple-darwin and x86_64 Linux, with the feature zeroize only. By reading, Argon2id conforms to RFC 9106 and the unsafe code is sound; no output was compared. The caller must wipe the working memory. Copies on the stack are not wiped, the derived key among them, so the call needs the stack wipe of ADR 0045. No source file was found that a program wrote. No independent audit found. The record comes with the first build, as third_party/crypto-crates/argon2-0.6.0.md."
 
 [[audits.base64ct]]
 who = "Reading session of 2027-01-01, an AI agent"
 criteria = "safe-to-deploy"
 version = "1.8.3"
-notes = "Read in full as text for the same two targets, with no feature. Kexat's use of argon2 never calls it, and no key or secret reaches it. The unsafe code is sound by reading. The record comes with the first build, as third_party/crypto-crates/argon2-0.6.0.md."
+notes = "Read in full as text for the same two targets, with no feature. Kexat's use of argon2 never calls it, and no key or secret reaches it. The unsafe code is sound by reading. No source file was found that a program wrote. The record comes with the first build, as third_party/crypto-crates/argon2-0.6.0.md."
 
 [[audits.blake2]]
 who = "Reading session of 2027-01-01, an AI agent"
 criteria = "safe-to-deploy"
 version = "0.11.0"
-notes = "Read in full as text for the same two targets, with the feature zeroize. Its tables equal those of RFC 7693. Only its own feature zeroize wipes the hash state, and argon2 0.6.0 does not switch that on. Copies on the stack are not wiped, parts of the password among them. No independent audit found. The record comes with the first build, as third_party/crypto-crates/argon2-0.6.0.md."
+notes = "Read in full as text for the same two targets, with the feature zeroize. Its tables equal those of RFC 7693. Only its own feature zeroize wipes the hash state, and argon2 0.6.0 does not switch that on. Copies on the stack are not wiped, parts of the password among them. No source file was found that a program wrote. No independent audit found. The record comes with the first build, as third_party/crypto-crates/argon2-0.6.0.md."
 
 [[audits.block-buffer]]
 who = "Reading session of 2026-12-27, an AI agent"
