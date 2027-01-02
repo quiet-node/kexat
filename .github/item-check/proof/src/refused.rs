@@ -50,6 +50,21 @@ mod ct_eq_other_type {
     pub fn f(a: u8, b: u8) -> bool { subtle::ConstantTimeEq::ct_eq(&a, &b).into() }
 }
 
+// random bytes | through core::result::Result::<T, E>::unwrap_or_default
+mod result_by_another_method {
+    pub fn f(out: &mut [u8]) { getrandom::fill(out).unwrap_or_default() }
+}
+
+// none | through core::result::Result::<T, E>::map_err
+mod result_outside_its_row {
+    pub fn f(out: &mut [u8]) -> Result<(), ()> { getrandom::fill(out).map_err(|_| ()) }
+}
+
+// seal | core::ops::try_trait::Try>::branch
+mod question_mark_on_another_value {
+    pub fn f(a: chacha20poly1305::aead::Error) -> Option<()> { let _ = Some(a)?; None }
+}
+
 // comparison | Choice as core::convert::Into<bool>
 mod choice_into_bool {
     pub fn f(a: &[u8]) -> bool { subtle::ConstantTimeEq::ct_eq(a, a).into() }

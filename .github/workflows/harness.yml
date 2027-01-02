@@ -772,15 +772,21 @@ jobs:
         env:
           BASE: ${{ needs.range.outputs.base }}
           HEAD: ${{ needs.range.outputs.head }}
+          EVENT: ${{ github.event_name }}
         run: |
           if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
           mkdir "$RUNNER_TEMP/scripts"
-          for name in check_allowlist.py check_deps.py check_fetched.py check_programs.py check_sqlcipher_build.py log_text.py setup_vault.py start_cargo.sh; do
+          for name in check_allowlist.py check_compiler_commands.py check_deps.py check_fetched.py check_programs.py check_sqlcipher_build.py log_text.py setup_vault.py start_cargo.sh; do
             from=$BASE
             git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
             echo "Taking $name as the commit $from has it."
             git cat-file blob "$from:.github/scripts/$name" > "$RUNNER_TEMP/scripts/$name"
           done
+          # The item check is a folder. What a push brings to main is read with the check and the list of that same commit, which a release is built from (ADR 0054).
+          from=$BASE
+          if [ "$EVENT" = push ] || ! git cat-file -e "$BASE:.github/item-check" 2>/dev/null; then from=$HEAD; fi # Or first introduction.
+          echo "Taking the item check as the commit $from has it."
+          git archive "$from" .github/item-check | tar -x -C "$RUNNER_TEMP/scripts" --strip-components 1
       - name: Install the pinned toolchain
         run: rustup toolchain install --profile minimal --no-self-update
       - name: Fetch the packages, before anything compiles
@@ -827,7 +833,31 @@ jobs:
           mkdir target "$RUNNER_TEMP/kexat"
           /usr/bin/cc --version
           bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo rustc --package kexatd --bin kexatd --release --locked -vv -- --print link-args 2>&1 | tee "$RUNNER_TEMP/build.txt"
-          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --package kexat --bin kexat --release --locked --target-dir "$RUNNER_TEMP/kexat"
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --package kexat --bin kexat --release --locked -v --target-dir "$RUNNER_TEMP/kexat" 2>&1 | tee "$RUNNER_TEMP/build-kexat.txt"
+      # The four packages are those with a test that reads a file with known answers. Nothing of them runs yet.
+      - name: Build the tests with the known answers in the release profile
+        if: runner.os == 'macOS'
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --package kexat-crypto --package kexat-files --package kexat-store --package kexat-wire --lib --test known_answers --release --locked --no-run -v --target-dir "$RUNNER_TEMP/vectors" 2>&1 | tee "$RUNNER_TEMP/build-vectors.txt"
+      # A command that holds what ADR 0045 does not name fails the job. A difference from the record does not: a pull request that changes a manifest or the lock file may not change the record with it. The step behind this one is then left out, and the release workflow looks for it.
+      - name: Check the compiler commands
+        if: runner.os == 'macOS'
+        id: commands
+        run: |
+          { bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo -vV; rustc -vV; } > "$RUNNER_TEMP/versions.txt"
+          code=0
+          python3 -I "$RUNNER_TEMP/scripts/check_compiler_commands.py" "$RUNNER_TEMP/versions.txt" "$RUNNER_TEMP/cargo-home" kexat "$RUNNER_TEMP/build-kexat.txt" "$RUNNER_TEMP/kexat" kexatd "$RUNNER_TEMP/build.txt" "$PWD/target" vectors "$RUNNER_TEMP/build-vectors.txt" "$RUNNER_TEMP/vectors" || code=$?
+          case $code in
+            0) echo "equal=true" >> "$GITHUB_OUTPUT" ;;
+            3) ;;
+            *) exit "$code" ;;
+          esac
+      - name: Say that the compiler commands equal their record
+        if: runner.os == 'macOS' && steps.commands.outputs.equal == 'true'
+        run: echo "The compiler commands of both programs equal their record."
+      # It compiles for reading only, and no code of the pull request runs: the packages of Kexat have no build script and no procedural macro, as a step above shows.
+      - name: Refuse a use of an outside package that is not recorded
+        if: runner.os == 'macOS'
+        run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash "$RUNNER_TEMP/scripts/item-check/run.sh" workspace "$RUNNER_TEMP/item-check"
       - name: Compare the build of SQLCipher with its record
         if: runner.os == 'macOS'
         run: python3 -I "$RUNNER_TEMP/scripts/check_sqlcipher_build.py" "$RUNNER_TEMP/build.txt" "$RUNNER_TEMP/cargo-home" "$(rustc --print sysroot)"
@@ -866,6 +896,19 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: ${{ github.event_name == 'push' && 7 || 1 }}
+      # The check as the pull request has it has to refuse each forbidden test program and to allow the others. They have a procedural macro of their own, so this stands behind the archive.
+      - name: Show that the item check refuses what it has to refuse
+        if: runner.os == 'macOS'
+        run: |
+          proof="$RUNNER_TEMP/proof"
+          bash .github/item-check/run.sh unpack "$proof"
+          CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$proof/Cargo.toml"
+          (cd "$proof" && python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*)
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$proof/Cargo.toml" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
+          CARGO_HOME="$RUNNER_TEMP/cargo-home" bash .github/item-check/run.sh proof "$RUNNER_TEMP/proof-records" "$proof"
+      - name: Pass the known answers in the release profile
+        if: runner.os == 'macOS'
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --package kexat-crypto --package kexat-files --package kexat-store --package kexat-wire --lib --test known_answers --release --locked --target-dir "$RUNNER_TEMP/vectors"
       # `kexatd` reads the compile options of its SQLCipher whenever it opens the vault, and refuses one that is missing or forbidden (ADR 0013, amendment of 2026-12-24, item 5). The vault is empty, and the last line fails when no `kexatd` runs. Every Mac has the folder `Application Support`, so Kexat does not make it.
       - name: Make a vault with the two release programs
         if: runner.os == 'macOS'

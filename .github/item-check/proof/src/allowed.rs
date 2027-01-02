@@ -12,8 +12,8 @@ pub(crate) fn random_bytes(out: &mut [u8; 32]) -> Result<(), Failed> {
     getrandom::fill(out).map_err(|_| Failed)
 }
 
-pub(crate) fn key_derivation(key: &[u8; 32], salt: &[u8; 32], info: &[u8], out: &mut [u8; 32]) -> Result<(), Failed> {
-    hkdf::Hkdf::<sha2::Sha256>::new(Some(salt), key).expand(info, out).map_err(|_| Failed)
+pub(crate) fn key_derivation(key: &[u8; 32], salt: &[u8; 32], info: &[u8], out: &mut [u8; 32]) -> Option<()> {
+    hkdf::Hkdf::<sha2::Sha256>::new(Some(salt), key).expand(info, out).ok()
 }
 
 pub(crate) fn sha_256(data: &[u8], out: &mut [u8; 32]) {
@@ -31,55 +31,52 @@ pub(crate) fn sha_256(data: &[u8], out: &mut [u8; 32]) {
     hash.finalize_into(out.into());
 }
 
-pub(crate) fn hmac_sha256(key: &[u8; 32], data: &[u8], out: &mut [u8; 32]) -> Result<(), Failed> {
+pub(crate) fn hmac_sha256(key: &[u8; 32], data: &[u8], out: &mut [u8; 32]) {
     use hmac::{Mac, digest::FixedOutput};
-    let mut mac = <hmac::Hmac<sha2::Sha256> as hmac::KeyInit>::new_from_slice(key).map_err(|_| Failed)?;
+    let Ok(mut mac) = <hmac::Hmac<sha2::Sha256> as hmac::KeyInit>::new_from_slice(key) else { return };
     mac.update(data);
-    let mut other = <hmac::Hmac<sha2::Sha256> as hmac::KeyInit>::new_from_slice(key).map_err(|_| Failed)?;
+    let Ok(mut other) = <hmac::Hmac<sha2::Sha256> as hmac::KeyInit>::new_from_slice(key) else { return };
     other.update(data);
     other.finalize_into(From::from(&mut *out));
     mac.finalize_into(out.into());
-    Ok(())
 }
 
 pub(crate) fn comparison(a: &[u8; 32], b: &[u8; 32]) -> bool {
     bool::from(a[..].ct_eq(&b[..])) && bool::from(ConstantTimeEq::ct_eq(&a[..], &b[..]))
 }
 
-pub(crate) fn seal(key: &[u8; 32], nonce: &[u8; 24], data: &[u8], buffer: &mut [u8]) -> Result<[u8; 16], Failed> {
-    let cipher = XChaCha20Poly1305::new_from_slice(key).map_err(|_| Failed)?;
-    let tag = cipher.encrypt_inout_detached(nonce.into(), data, InOutBuf::from(&mut *buffer)).map_err(|_| Failed)?;
+pub(crate) fn seal(key: &[u8; 32], nonce: &[u8; 24], data: &[u8], buffer: &mut [u8]) -> Option<[u8; 16]> {
+    let cipher = XChaCha20Poly1305::new_from_slice(key).ok()?;
+    let tag = cipher.encrypt_inout_detached(nonce.into(), data, InOutBuf::from(&mut *buffer)).ok()?;
     let _: [u8; 16] = From::from(tag);
     let _: XNonce = (*nonce).into();
-    let inner = || -> Result<Tag, Failed> {
-        let cipher = Some(XChaCha20Poly1305::new_from_slice(key)).map(|c| c.map_err(|_| Failed)).ok_or(Failed)??;
-        Ok(cipher.encrypt_inout_detached(&XNonce::from(*nonce), data, (&mut [0u8; 4][..]).into()).map_err(|_| Failed)?)
-    };
-    let _: Option<Tag> = inner().map(Some)?;
-    let tag: Tag = cipher.encrypt_inout_detached(<&XNonce>::from(nonce), data, buffer.into()).map_err(|_| Failed)?;
-    Ok(tag.into())
+    let inner = || cipher.encrypt_inout_detached(&XNonce::from(*nonce), data, (&mut [0u8; 4][..]).into()).ok();
+    let _: Tag = inner()?;
+    let tag: Tag = cipher.encrypt_inout_detached(<&XNonce>::from(nonce), data, buffer.into()).ok()?;
+    Some(tag.into())
 }
 
-pub(crate) fn open(key: &[u8; 32], nonce: &[u8; 24], data: &[u8], buffer: &mut [u8], tag: &[u8; 16]) -> Result<(), Failed> {
-    let cipher = XChaCha20Poly1305::new_from_slice(key).map_err(|_| Failed)?;
-    cipher.decrypt_inout_detached(<&XNonce>::from(nonce), data, InOutBuf::from(&mut *buffer), <&Tag>::from(tag)).map_err(|_| Failed)?;
+pub(crate) fn open(key: &[u8; 32], nonce: &[u8; 24], data: &[u8], buffer: &mut [u8], tag: &[u8; 16]) -> Option<()> {
+    let cipher = XChaCha20Poly1305::new_from_slice(key).ok()?;
+    cipher.decrypt_inout_detached(<&XNonce>::from(nonce), data, InOutBuf::from(&mut *buffer), <&Tag>::from(tag)).ok()?;
     let (own_nonce, own_tag): (XNonce, Tag) = ((*nonce).into(), Tag::from(*tag));
     let _: (XNonce, Tag) = (XNonce::from(*nonce), (*tag).into());
-    cipher.decrypt_inout_detached(&own_nonce, data, InOutBuf::from(&mut *buffer), &own_tag).map_err(|_| Failed)?;
-    cipher.decrypt_inout_detached(nonce.into(), data, buffer.into(), tag.into()).map_err(|_| Failed)
+    cipher.decrypt_inout_detached(&own_nonce, data, InOutBuf::from(&mut *buffer), &own_tag).ok()?;
+    cipher.decrypt_inout_detached(nonce.into(), data, buffer.into(), tag.into()).ok()
 }
 
-pub(crate) fn key_from_the_master_password(password: &[u8], salt: &[u8; 16], out: &mut [u8; 32]) -> Result<(), Failed> {
+pub(crate) fn key_from_the_master_password(password: &[u8], salt: &[u8; 16], out: &mut [u8; 32]) -> Option<()> {
     use argon2::{Algorithm, Argon2, Block, Params, Version};
-    fn parameters() -> Result<Params, argon2::Error> { Params::new(65_536, 3, 4, Some(32)) }
+    // The type of the error is part of the line for `?`, and the product has one of its own.
+    let Ok(parameters) = Params::new(65_536, 3, 4, Some(32)).map_err(|_| Failed) else { return None };
     let mut blocks = Vec::new();
-    blocks.try_reserve_exact(65_536).map_err(|_| Failed)?;
+    blocks.try_reserve_exact(65_536).ok()?;
     blocks.resize(65_536, Block::new());
-    let done = Argon2::new(Algorithm::Argon2id, Version::V0x13, parameters().map_err(|_| Failed)?).hash_password_into_with_memory(password, salt, out, &mut blocks);
+    let done = Argon2::new(Algorithm::Argon2id, Version::V0x13, parameters).hash_password_into_with_memory(password, salt, out, &mut blocks);
     for block in &mut blocks {
         block.zeroize();
     }
-    done.map_err(|_| Failed)
+    done.ok()
 }
 
 pub(crate) fn wipe_after_a_computation(bytes: &mut [u8]) {

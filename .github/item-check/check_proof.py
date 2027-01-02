@@ -97,7 +97,7 @@ def main(arguments):
         if not any(re.search(expected, use) for use in found):
             wrong.append(f"refused.rs: {name} passes the check, or is refused for something else: {found}")
     for line in wrong:
-        print(f"::error::{line}")
+        print(f"::error::{line}".replace("##[", "##\\u005b"))  # As in check_items.py.
     print(f"Proof of the item check: {len(modules)} forbidden and {len(allowed)} allowed programs, {len(wrong)} not as expected.")
     return 1 if wrong or not modules or not allowed else 0
 

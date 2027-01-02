@@ -3,13 +3,23 @@
 #
 # Usage, on a GitHub-hosted runner:
 #   run.sh workspace FOLDER    read every library and program of the workspace in the current folder; the packages have been fetched into the folder that CARGO_HOME names
-#   run.sh proof FOLDER        read the test programs under proof/ and require that each is refused or allowed as it says; the packages of proof/lock.toml have been fetched into the folder that CARGO_HOME names
+#   run.sh unpack PROOF        write the test programs under proof/ into the new folder PROOF as a workspace that Cargo can read, with the list of packages of the current folder beside it
+#   run.sh proof FOLDER PROOF  read the test programs in PROOF and require that each is refused or allowed as it says; their packages have been fetched into the folder that CARGO_HOME names
 # FOLDER is new and gets the reader, the records and the build.
 set -euo pipefail
 mode=$1
 here=$(cd "$(dirname "$0")" && pwd)
 read -r nightly version < "$here/nightly.txt"
 target=aarch64-apple-darwin
+if [ "$mode" = unpack ]; then
+  # The two files have other names in the repository, where every package is a member of the workspace.
+  cp -R "$here/proof" "$2"
+  for folder in "$2" "$2"/stand-ins/*; do mv "$folder/manifest.toml" "$folder/Cargo.toml"; done
+  mv "$2/lock.toml" "$2/Cargo.lock"
+  mkdir "$2/third_party"
+  cp third_party/ALLOWLIST.md "$2/third_party/"
+  exit
+fi
 mkdir "$2" # Stops when it is there: records of an earlier run could stand in for missing ones.
 out=$(cd "$2" && pwd)
 mkdir "$out/records"
@@ -32,13 +42,9 @@ start_cargo() {
 case "$mode" in
   proof)
     own=item_check_proof
-    # The two files have other names in the repository, where every package is a member of the workspace.
-    cp -R "$here/proof" "$out/proof"
-    cd "$out/proof"
-    for folder in . stand-ins/*; do mv "$folder/manifest.toml" "$folder/Cargo.toml"; done
-    mv lock.toml Cargo.lock
+    cd "$3"
     start_cargo check --release --locked --target "$target"
-    python3 -I "$here/check_proof.py" "$here/list.toml" "$out/records" "$here/proof/src"
+    python3 -I "$here/check_proof.py" "$here/list.toml" "$out/records" src
     ;;
   workspace)
     start_cargo metadata --filter-platform "$target" --format-version 1 --locked > "$out/metadata.json"
@@ -52,7 +58,7 @@ case "$mode" in
     python3 -I "$here/check_items.py" "$here/list.toml" "$out/records" $(cat "$out/targets")
     ;;
   *)
-    echo "::error::The first word is workspace or proof."
+    echo "::error::The first word is workspace, unpack or proof."
     exit 2
     ;;
 esac

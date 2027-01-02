@@ -11,26 +11,69 @@ jobs:
   trial:
     runs-on: macos-26
     timeout-minutes: 20
+    env:
+      CARGO_NET_OFFLINE: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup toolchain install --profile minimal --no-self-update
-      - name: Fetch
+      - name: Scripts
         run: |
-          mkdir "$RUNNER_TEMP/cargo-home"
-          bash .github/scripts/start_cargo.sh cargo fetch --locked
-      - name: Workspace
-        run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash .github/item-check/run.sh workspace "$RUNNER_TEMP/workspace" || true
-      - name: Proof
-        run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash .github/item-check/run.sh proof "$RUNNER_TEMP/proof" || true
-      - name: Versions
-        run: rustc -vV; bash .github/scripts/start_cargo.sh cargo -vV
-      - name: Kexat
-        run: bash .github/scripts/start_cargo.sh cargo build --package kexat --bin kexat --release --locked -v --target-dir "$RUNNER_TEMP/kexat"
-      - name: Kexatd
-        run: bash .github/scripts/start_cargo.sh cargo rustc --package kexatd --bin kexatd --release --locked -vv --target-dir "$RUNNER_TEMP/kexatd" -- --print link-args
-      - name: Vectors
-        run: bash .github/scripts/start_cargo.sh cargo test --workspace --tests --release --locked --no-run -v --target-dir "$RUNNER_TEMP/vectors"
-      - name: Run vectors
-        run: bash .github/scripts/start_cargo.sh cargo test --workspace --tests --release --locked --target-dir "$RUNNER_TEMP/vectors"
+          mkdir "$RUNNER_TEMP/scripts"
+          cp .github/scripts/*.py .github/scripts/start_cargo.sh "$RUNNER_TEMP/scripts"
+          git archive HEAD .github/item-check | tar -x -C "$RUNNER_TEMP/scripts" --strip-components 1
+      - name: Fetch the packages, before anything compiles
+        run: |
+          mkdir "$RUNNER_TEMP/cargo-home" # Cargo does not check again what is already there.
+          for manifest in Cargo.toml fuzz/Cargo.toml; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$manifest"
+          done
+      - name: Check the fetched packages
+        run: |
+          python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*
+          for manifest in Cargo.toml fuzz/Cargo.toml; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$manifest" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
+          done
+      - name: Build each program by a command of its own, in a new folder
+        if: runner.os == 'macOS'
+        run: |
+          mkdir target "$RUNNER_TEMP/kexat"
+          /usr/bin/cc --version
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo rustc --package kexatd --bin kexatd --release --locked -vv -- --print link-args 2>&1 | tee "$RUNNER_TEMP/build.txt"
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --package kexat --bin kexat --release --locked -v --target-dir "$RUNNER_TEMP/kexat" 2>&1 | tee "$RUNNER_TEMP/build-kexat.txt"
+      - name: Build the tests with the known answers in the release profile
+        if: always()
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --package kexat-crypto --package kexat-files --package kexat-store --package kexat-wire --lib --test known_answers --release --locked --no-run -v --target-dir "$RUNNER_TEMP/vectors" 2>&1 | tee "$RUNNER_TEMP/build-vectors.txt"
+      - name: Check the compiler commands
+        if: always()
+        id: commands
+        run: |
+          { bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo -vV; rustc -vV; } > "$RUNNER_TEMP/versions.txt"
+          code=0
+          python3 -I "$RUNNER_TEMP/scripts/check_compiler_commands.py" "$RUNNER_TEMP/versions.txt" "$RUNNER_TEMP/cargo-home" kexat "$RUNNER_TEMP/build-kexat.txt" "$RUNNER_TEMP/kexat" kexatd "$RUNNER_TEMP/build.txt" "$PWD/target" vectors "$RUNNER_TEMP/build-vectors.txt" "$RUNNER_TEMP/vectors" || code=$?
+          case $code in
+            0) echo "equal=true" >> "$GITHUB_OUTPUT" ;;
+            3) ;;
+            *) exit "$code" ;;
+          esac
+      - name: Say that the compiler commands equal their record
+        if: runner.os == 'macOS' && steps.commands.outputs.equal == 'true'
+        run: echo "The compiler commands of both programs equal their record."
+      - name: Refuse a use of an outside package that is not recorded
+        if: always()
+        run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash "$RUNNER_TEMP/scripts/item-check/run.sh" workspace "$RUNNER_TEMP/item-check"
+      - name: Show that the item check refuses what it has to refuse
+        if: always()
+        run: |
+          proof="$RUNNER_TEMP/proof"
+          bash .github/item-check/run.sh unpack "$proof"
+          CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$proof/Cargo.toml"
+          (cd "$proof" && python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*)
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$proof/Cargo.toml" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
+          CARGO_HOME="$RUNNER_TEMP/cargo-home" bash .github/item-check/run.sh proof "$RUNNER_TEMP/proof-records" "$proof"
+      - name: Pass the known answers in the release profile
+        if: always()
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --package kexat-crypto --package kexat-files --package kexat-store --package kexat-wire --lib --test known_answers --release --locked --target-dir "$RUNNER_TEMP/vectors"

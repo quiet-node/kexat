@@ -139,7 +139,7 @@ def main(arguments):
         print(f"::error::The item check could not run: {error}")
         return 2
     for target, place, use in found:
-        print(f"{target}\t{place}\t{use}")
+        print(f"{target}\t{place}\t{use}".replace("##[", "##\\u005b"))  # The runner would read "##[" as a command.
     print(f"Item check: {len(found)} refused in {len(arguments) - 2} crates.")
     return 1 if found else 0
 
