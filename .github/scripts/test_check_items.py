@@ -159,7 +159,7 @@ class ProofTest(unittest.TestCase):
         admitted = set(re.findall(r"^\| `([^`]+)` \| ([0-9][^ |]*) \| `([0-9a-f]{64})` \|", table, re.MULTILINE))
         lock = tomllib.loads((FOLDER / "proof/lock.toml").read_text(encoding="utf-8"))
         found = {(package["name"], package["version"], package["checksum"]) for package in lock["package"] if "source" in package}
-        self.assertEqual({package["name"] for package in lock["package"] if "source" not in package}, {"item-check-proof", "stand-in-getrandom", "stand-in-libsqlite3-sys", "stand-in-rusqlite", "stand-in-zeroize-derive"})
+        self.assertEqual({package["name"] for package in lock["package"] if "source" not in package}, {"item-check-proof", "stand-in-argon2", "stand-in-getrandom", "stand-in-libsqlite3-sys", "stand-in-rusqlite", "stand-in-zeroize-derive"})
         self.assertEqual({package["source"] for package in lock["package"] if "source" in package}, {"registry+https://github.com/rust-lang/crates.io-index"})
         self.assertTrue(found)
         self.assertLessEqual(found, admitted)

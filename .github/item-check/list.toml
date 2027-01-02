@@ -1,6 +1,7 @@
 # What Kexat's code may use of outside packages: item 2 of the amendment of 2026-12-27 to ADR 0045.
 # A row allows its items in its functions only. `.lib` and `.bin` after the name of a crate say whether it is a library or a program. The names are those that the compiler gives, whatever an import calls them. `#32` is the number 32 in a type.
 # The names of the functions follow the code of Kexat; the items follow the ADR.
+# The lines that pass on the result of a listed call (`ok`, `map_err`, and the two bounds of `?`): item 4 of the amendment of 2027-01-02 on uses that the item check found in 0.0.1.
 
 [[use]]
 name = "random bytes"
@@ -137,7 +138,7 @@ items = [
     'type inout::inout_buf::InOutBuf<u8>',
 ]
 
-# Point 4 of the amendment of 2027-01-01 on Argon2id. What the function does with the working memory (the bounds on a block and on the list of blocks, the loop, and the three calls of `Vec`): item 1 of the amendment of 2027-01-02 on uses that the item check found.
+# Point 4 of the amendment of 2027-01-01 on Argon2id. What the function does with the working memory (the bounds on a block and on the list of blocks, the loop, and the three calls of `Vec`): item 1 of the amendment of 2027-01-02 on uses that the item check found in 0.0.1.
 [[use]]
 name = "key from the master password"
 crate = "kexat_crypto.lib"
@@ -178,7 +179,7 @@ items = [
     'call zeroize::stack::zeroize_stack::<16384>',
 ]
 
-# The secret buffer, and what was typed at the terminal: item 2 of the amendment of 2027-01-02 on uses that the item check found.
+# The secret buffer, and what was typed at the terminal: item 2 of the amendment of 2027-01-02 on uses that the item check found in 0.0.1.
 [[use]]
 name = "wipe of a buffer"
 crate = "kexat_sys.lib"
@@ -226,7 +227,7 @@ items = [
     'call libc::unix::bsd::getpeereid',
 ]
 
-# Two rows of the amendment of 2026-12-30 on opening a private file. What the user id of the own account is compared with: also item 3 of the amendment of 2027-01-02 on uses that the item check found.
+# Two rows of the amendment of 2026-12-30 on opening a private file. What the user id of the own account is compared with: also item 3 of the amendment of 2027-01-02 on uses that the item check found in 0.0.1.
 [[use]]
 name = "own account"
 crate = "kexat_sys.lib"

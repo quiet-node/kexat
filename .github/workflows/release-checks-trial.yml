@@ -30,13 +30,79 @@ jobs:
             if [ ! -e "$manifest" ]; then continue; fi
             CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$manifest"
           done
-      - name: Fetch and check the packages of the test programs of the item check
+      - name: Check the fetched packages
+        run: |
+          python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*
+          for manifest in Cargo.toml fuzz/Cargo.toml; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$manifest" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
+          done
+      - name: Copy the fetched packages and compare the copies with their list
+        if: runner.os == 'macOS'
+        id: copies
+        run: |
+          code=0
+          python3 -I "$RUNNER_TEMP/scripts/package_copies.py" "$RUNNER_TEMP"/cargo-home/registry/src/* "$RUNNER_TEMP/packages" || code=$?
+          case $code in
+            0) echo "equal=true" >> "$GITHUB_OUTPUT" ;;
+            3) ;;
+            *) exit "$code" ;;
+          esac
+      - name: Hand on the package files
+        if: runner.os == 'macOS' && steps.copies.outputs.equal == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: ${{ runner.temp }}/packages
+          if-no-files-found: error
+          overwrite: true
+          retention-days: ${{ github.event_name == 'push' && 7 || 1 }}
+      - name: Build each program by a command of its own, in a new folder
         if: runner.os == 'macOS'
         run: |
-          bash "$RUNNER_TEMP/scripts/item-check/run.sh" unpack "$RUNNER_TEMP/proof"
-          CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$RUNNER_TEMP/proof/Cargo.toml"
-          (cd "$RUNNER_TEMP/proof" && python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*)
-          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$RUNNER_TEMP/proof/Cargo.toml" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
-      - name: Show that the item check refuses what it has to refuse
+          mkdir target "$RUNNER_TEMP/kexat"
+          /usr/bin/cc --version
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo rustc --package kexatd --bin kexatd --release --locked -vv -- --print link-args 2>&1 | tee "$RUNNER_TEMP/build.txt"
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --package kexat --bin kexat --release --locked -v --target-dir "$RUNNER_TEMP/kexat" 2>&1 | tee "$RUNNER_TEMP/build-kexat.txt"
+      - name: Build the tests with the known answers in the release profile
         if: runner.os == 'macOS'
-        run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash .github/item-check/run.sh proof "$RUNNER_TEMP/proof-records" "$RUNNER_TEMP/proof"
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo test --package kexat-crypto --package kexat-files --package kexat-store --package kexat-wire --lib --test known_answers --release --locked --no-run -v --target-dir "$RUNNER_TEMP/vectors" 2>&1 | tee "$RUNNER_TEMP/build-vectors.txt"
+      - name: Check the compiler commands
+        if: runner.os == 'macOS'
+        id: commands
+        run: |
+          { bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo -vV; rustc -vV; } > "$RUNNER_TEMP/versions.txt"
+          code=0
+          python3 -I "$RUNNER_TEMP/scripts/check_compiler_commands.py" "$RUNNER_TEMP/versions.txt" "$RUNNER_TEMP/cargo-home" kexat "$RUNNER_TEMP/build-kexat.txt" "$RUNNER_TEMP/kexat" kexatd "$RUNNER_TEMP/build.txt" "$PWD/target" vectors "$RUNNER_TEMP/build-vectors.txt" "$RUNNER_TEMP/vectors" || code=$?
+          case $code in
+            0) echo "equal=true" >> "$GITHUB_OUTPUT" ;;
+            3) ;;
+            *) exit "$code" ;;
+          esac
+      - name: Say that the compiler commands equal their record
+        if: runner.os == 'macOS' && steps.commands.outputs.equal == 'true'
+        run: echo "The compiler commands of both programs equal their record."
+      - name: Build both programs from the copies alone
+        run: |
+          mkdir "$RUNNER_TEMP/new-home" "$RUNNER_TEMP/from-list"
+          cp -R "$RUNNER_TEMP/packages" "$RUNNER_TEMP/from-list/packages"
+          (cd "$RUNNER_TEMP/from-list/packages" && shasum -a 256 --check --quiet --strict "$GITHUB_WORKSPACE/.github/package-copies.sha256" && echo "The files are those of the list.")
+          printf '[source.crates-io]\nreplace-with = "copies"\n[source.copies]\nlocal-registry = "%s"\n' "$RUNNER_TEMP/from-list/packages" > "$RUNNER_TEMP/new-home/config.toml"
+          mv "$RUNNER_TEMP/cargo-home" "$RUNNER_TEMP/put-away"
+          # The start script refuses a Cargo home with settings. This build needs them, so it gets a copy of the script with another home and without that one test.
+          sed "s|^cargo_home=.*|cargo_home=$RUNNER_TEMP/new-home|; s|^places=.*|places=(/nowhere)|" .github/scripts/start_cargo.sh > "$RUNNER_TEMP/start_offline.sh"
+          diff .github/scripts/start_cargo.sh "$RUNNER_TEMP/start_offline.sh" || true
+          for program in kexat kexatd; do
+            CARGO_NET_OFFLINE=true bash "$RUNNER_TEMP/start_offline.sh" cargo build --package "$program" --bin "$program" --release --locked --offline --target-dir "$RUNNER_TEMP/rebuilt-$program"
+          done
+          ls "$RUNNER_TEMP/new-home/registry/src"
+          shasum -a 256 "$RUNNER_TEMP/rebuilt-kexat/release/kexat" "$RUNNER_TEMP/kexat/release/kexat" "$RUNNER_TEMP/rebuilt-kexatd/release/kexatd" target/release/kexatd
+      - name: Use the programs that were built from the copies
+        run: |
+          mkdir -p ~/.local/bin
+          cp "$RUNNER_TEMP/rebuilt-kexat/release/kexat" "$RUNNER_TEMP/rebuilt-kexatd/release/kexatd" ~/.local/bin/
+          codesign --force --sign - --options runtime ~/.local/bin/kexat ~/.local/bin/kexatd
+          echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+          python3 -I -B .github/scripts/setup_vault.py zsh -ic 'kexat setup'
+          pgrep -x kexatd
+          python3 -I -B .github/scripts/use_vault.py

@@ -9,7 +9,7 @@
 
 set -u
 
-VERSION=v0.0.1
+VERSION=v0.0.2
 ARCHIVE=kexat-$VERSION-aarch64-apple-darwin.tar.gz
 RELEASE=https://github.com/quiet-node/kexat/releases/download/$VERSION
 RELEASE_PAGE=https://github.com/quiet-node/kexat/releases/tag/$VERSION
