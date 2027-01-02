@@ -1,0 +1,36 @@
+name: Release checks trial
+on:
+  push:
+    branches: [chore/682-release-checks-trial]
+permissions: {}
+cache-mode: none
+defaults:
+  run:
+    shell: bash
+jobs:
+  trial:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install --profile minimal --no-self-update
+      - name: Fetch
+        run: |
+          mkdir "$RUNNER_TEMP/cargo-home"
+          bash .github/scripts/start_cargo.sh cargo fetch --locked
+      - name: Workspace
+        run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash .github/item-check/run.sh workspace "$RUNNER_TEMP/workspace" || true
+      - name: Proof
+        run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash .github/item-check/run.sh proof "$RUNNER_TEMP/proof" || true
+      - name: Versions
+        run: rustc -vV; bash .github/scripts/start_cargo.sh cargo -vV
+      - name: Kexat
+        run: bash .github/scripts/start_cargo.sh cargo build --package kexat --bin kexat --release --locked -v --target-dir "$RUNNER_TEMP/kexat"
+      - name: Kexatd
+        run: bash .github/scripts/start_cargo.sh cargo rustc --package kexatd --bin kexatd --release --locked -vv --target-dir "$RUNNER_TEMP/kexatd" -- --print link-args
+      - name: Vectors
+        run: bash .github/scripts/start_cargo.sh cargo test --workspace --tests --release --locked --no-run -v --target-dir "$RUNNER_TEMP/vectors"
+      - name: Run vectors
+        run: bash .github/scripts/start_cargo.sh cargo test --workspace --tests --release --locked --target-dir "$RUNNER_TEMP/vectors"

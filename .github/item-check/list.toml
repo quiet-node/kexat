@@ -1,0 +1,290 @@
+# What Kexat's code may use of outside packages: item 2 of the amendment of 2026-12-27 to ADR 0045.
+# A row allows its items in its functions only. `.lib` and `.bin` after the name of a crate say whether it is a library or a program. The names are those that the compiler gives, whatever an import calls them. `#32` is the number 32 in a type.
+# The names of the functions follow the code of Kexat; the items follow the ADR.
+
+[[use]]
+name = "random bytes"
+crate = "kexat_crypto.lib"
+functions = ["kexat_crypto::random::fill_random"]
+items = [
+    'call getrandom::fill',
+    'type getrandom::error::Error',
+]
+
+[[use]]
+name = "key derivation"
+crate = "kexat_crypto.lib"
+functions = ["kexat_crypto::keys::derive"]
+items = [
+    'bound <hmac::Hmac<sha2::Sha256> as hkdf::hmac_impl::HmacImpl>',
+    'call hkdf::GenericHkdf::<hmac::Hmac<sha2::Sha256>>::expand',
+    'call hkdf::GenericHkdf::<hmac::Hmac<sha2::Sha256>>::new',
+    'name hkdf::Hkdf',
+    'type hkdf::GenericHkdf<hmac::Hmac<sha2::Sha256>>',
+    'type hkdf::errors::InvalidLength',
+]
+
+[[use]]
+name = "sha-256"
+crate = "kexat_crypto.lib"
+functions = []
+items = [
+    'bound <sha2::Sha256 as crypto_common::OutputSizeUser>',
+    'call <&mut [u8; 32] as core::convert::Into<&mut hybrid_array::Array<u8, #32>>>::into',
+    'call <&mut hybrid_array::Array<u8, #32> as core::convert::From<&mut [u8; 32]>>::from',
+    'call <sha2::Sha256 as digest::digest::Digest>::finalize_into',
+    'call <sha2::Sha256 as digest::digest::Digest>::new',
+    'call <sha2::Sha256 as digest::digest::Digest>::update::<&[u8]>',
+    'type hybrid_array::Array<u8, #32>',
+    'type sha2::Sha256',
+]
+
+[[use]]
+name = "hmac-sha256"
+crate = "kexat_crypto.lib"
+functions = []
+items = [
+    'bound <hmac::Hmac<sha2::Sha256> as crypto_common::KeySizeUser>',
+    'bound <hmac::Hmac<sha2::Sha256> as crypto_common::OutputSizeUser>',
+    'bound <hmac::Hmac<sha2::Sha256> as digest::Update>',
+    'call <&mut [u8; 32] as core::convert::Into<&mut hybrid_array::Array<u8, #32>>>::into',
+    'call <&mut hybrid_array::Array<u8, #32> as core::convert::From<&mut [u8; 32]>>::from',
+    'call <hmac::Hmac<sha2::Sha256> as crypto_common::KeyInit>::new_from_slice',
+    'call <hmac::Hmac<sha2::Sha256> as digest::FixedOutput>::finalize_into',
+    'call <hmac::Hmac<sha2::Sha256> as digest::mac::Mac>::update',
+    'type crypto_common::InvalidLength',
+    'type hmac::Hmac<sha2::Sha256>',
+    'type hybrid_array::Array<u8, #32>',
+]
+
+# The comparison of decrypted text: amendment of 2027-01-01 on the input of a password, point 7. `Choice` becomes `bool` through `bool::from` alone.
+[[use]]
+name = "comparison"
+crate = "kexat_crypto.lib"
+functions = ["kexat_crypto::compare::equal_bytes"]
+items = [
+    'call <[u8] as subtle::ConstantTimeEq>::ct_eq',
+    'call <bool as core::convert::From<subtle::Choice>>::from',
+    'type subtle::Choice',
+]
+
+# The master key in the key file is sealed and opened too: amendment of 2027-01-01 on Argon2id, point 4.
+[[use]]
+name = "seal"
+crate = "kexat_crypto.lib"
+functions = ["kexat_crypto::seal::seal_with_nonce", "kexat_crypto::master_key::seal_master_key"]
+items = [
+    'bound <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as aead::AeadCore>',
+    'bound <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as crypto_common::KeySizeUser>',
+    'call <&[u8; 24] as core::convert::Into<&hybrid_array::Array<u8, #24>>>::into',
+    'call <&hybrid_array::Array<u8, #24> as core::convert::From<&[u8; 24]>>::from',
+    'call <&mut [u8] as core::convert::Into<inout::inout_buf::InOutBuf<u8>>>::into',
+    'call <[u8; 16] as core::convert::From<hybrid_array::Array<u8, #16>>>::from',
+    'call <[u8; 24] as core::convert::Into<hybrid_array::Array<u8, #24>>>::into',
+    'call <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as aead::AeadInOut>::encrypt_inout_detached',
+    'call <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as crypto_common::KeyInit>::new_from_slice',
+    'call <hybrid_array::Array<u8, #16> as core::convert::Into<[u8; 16]>>::into',
+    'call <hybrid_array::Array<u8, #24> as core::convert::From<[u8; 24]>>::from',
+    'call <inout::inout_buf::InOutBuf<u8> as core::convert::From<&mut [u8]>>::from',
+    'name chacha20poly1305::Tag',
+    'name chacha20poly1305::XChaCha20Poly1305',
+    'name chacha20poly1305::XNonce',
+    'type aead::Error',
+    'type chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24>',
+    'type crypto_common::InvalidLength',
+    'type hybrid_array::Array<u8, #16>',
+    'type hybrid_array::Array<u8, #24>',
+    'type inout::inout_buf::InOutBuf<u8>',
+]
+
+[[use]]
+name = "open"
+crate = "kexat_crypto.lib"
+functions = ["kexat_crypto::seal::open_value", "kexat_crypto::master_key::open_master_key"]
+items = [
+    'bound <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as aead::AeadCore>',
+    'bound <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as crypto_common::KeySizeUser>',
+    'call <&[u8; 16] as core::convert::Into<&hybrid_array::Array<u8, #16>>>::into',
+    'call <&[u8; 24] as core::convert::Into<&hybrid_array::Array<u8, #24>>>::into',
+    'call <&hybrid_array::Array<u8, #16> as core::convert::From<&[u8; 16]>>::from',
+    'call <&hybrid_array::Array<u8, #24> as core::convert::From<&[u8; 24]>>::from',
+    'call <&mut [u8] as core::convert::Into<inout::inout_buf::InOutBuf<u8>>>::into',
+    'call <[u8; 16] as core::convert::Into<hybrid_array::Array<u8, #16>>>::into',
+    'call <[u8; 24] as core::convert::Into<hybrid_array::Array<u8, #24>>>::into',
+    'call <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as aead::AeadInOut>::decrypt_inout_detached',
+    'call <chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24> as crypto_common::KeyInit>::new_from_slice',
+    'call <hybrid_array::Array<u8, #16> as core::convert::From<[u8; 16]>>::from',
+    'call <hybrid_array::Array<u8, #24> as core::convert::From<[u8; 24]>>::from',
+    'call <inout::inout_buf::InOutBuf<u8> as core::convert::From<&mut [u8]>>::from',
+    'name chacha20poly1305::Tag',
+    'name chacha20poly1305::XChaCha20Poly1305',
+    'name chacha20poly1305::XNonce',
+    'type aead::Error',
+    'type chacha20poly1305::ChaChaPoly1305<cipher::stream::wrapper::StreamCipherCoreWrapper<chacha20::xchacha::XChaChaCore<chacha20::R20>>, #24>',
+    'type crypto_common::InvalidLength',
+    'type hybrid_array::Array<u8, #16>',
+    'type hybrid_array::Array<u8, #24>',
+    'type inout::inout_buf::InOutBuf<u8>',
+]
+
+# Point 4 of the amendment of 2027-01-01 on Argon2id. What the function does with the working memory (the bounds on a block and on the list of blocks, the loop, and the three calls of `Vec`): item 1 of the amendment of 2027-01-02 on uses that the item check found.
+[[use]]
+name = "key from the master password"
+crate = "kexat_crypto.lib"
+functions = ["kexat_crypto::password::derive_password_key"]
+items = [
+    'bound <&mut alloc::vec::Vec<argon2::block::Block> as core::convert::AsMut<[argon2::block::Block]>>',
+    'bound <argon2::block::Block as core::clone::Clone>',
+    'built argon2::algorithm::Algorithm::Argon2id',
+    'built argon2::version::Version::V0x13',
+    'call <&mut alloc::vec::Vec<argon2::block::Block> as core::iter::traits::collect::IntoIterator>::into_iter',
+    'call <argon2::block::Block as zeroize::Zeroize>::zeroize',
+    'call <core::slice::iter::IterMut<argon2::block::Block> as core::iter::traits::iterator::Iterator>::next',
+    'call argon2::Argon2::<>::hash_password_into_with_memory::<&mut alloc::vec::Vec<argon2::block::Block>>',
+    'call argon2::Argon2::<>::new',
+    'call argon2::block::Block::new',
+    'call argon2::params::Params::new',
+    'through alloc::vec::Vec::<T, A>::resize',
+    'through alloc::vec::Vec::<T, A>::try_reserve_exact',
+    'through alloc::vec::Vec::<T>::new',
+    'type argon2::Argon2<>',
+    'type argon2::algorithm::Algorithm',
+    'type argon2::block::Block',
+    'type argon2::error::Error',
+    'type argon2::params::Params',
+    'type argon2::version::Version',
+]
+
+[[use]]
+name = "wipe after a computation"
+crate = "kexat_crypto.lib"
+functions = ["kexat_crypto::stack::run_and_wipe"]
+items = [
+    'call <[u8] as zeroize::Zeroize>::zeroize',
+    'call zeroize::stack::zeroize_stack::<16384>',
+]
+
+# The secret buffer, and what was typed at the terminal: item 2 of the amendment of 2027-01-02 on uses that the item check found.
+[[use]]
+name = "wipe of a buffer"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::secret::SecretBuf::wipe_then", "kexat_sys::hidden_input::read_hidden"]
+items = [
+    'call <[u8] as zeroize::Zeroize>::zeroize',
+]
+
+# The calls of macOS for the secret buffer and for core dumps: amendment of 2026-12-30.
+[[use]]
+name = "locked memory"
+crate = "kexat_sys.lib"
+functions = [
+    "kexat_sys::secret::SecretBuf::new",
+    "<kexat_sys::secret::SecretBuf as core::ops::drop::Drop>::drop",
+]
+items = [
+    'call libc::unix::mlock',
+    'call libc::unix::mmap',
+    'call libc::unix::munmap',
+    'constant libc::unix::bsd::apple::MAP_ANON',
+    'constant libc::unix::bsd::apple::MAP_FAILED',
+    'constant libc::unix::bsd::apple::MAP_PRIVATE',
+    'constant libc::unix::bsd::apple::PROT_READ',
+    'constant libc::unix::bsd::apple::PROT_WRITE',
+]
+
+[[use]]
+name = "no core dump"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::core_dump::forbid_core_dumps"]
+items = [
+    'built libc::unix::rlimit',
+    'call libc::unix::bsd::setrlimit',
+    'constant libc::unix::bsd::apple::RLIMIT_CORE',
+    'type libc::unix::rlimit',
+]
+
+# The user id of a peer, and the clock below: amendment of 2026-12-31. The fields of `timespec`: item 1 of the amendment of 2026-12-31 on three uses that the item check found.
+[[use]]
+name = "user id of a peer"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::peer::peer_uid"]
+items = [
+    'call libc::unix::bsd::getpeereid',
+]
+
+# Two rows of the amendment of 2026-12-30 on opening a private file. What the user id of the own account is compared with: also item 3 of the amendment of 2027-01-02 on uses that the item check found.
+[[use]]
+name = "own account"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::private_file::own_account"]
+items = [
+    'call libc::unix::geteuid',
+]
+
+[[use]]
+name = "open a private file"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::private_file::open_private"]
+items = [
+    'constant libc::unix::bsd::O_NOFOLLOW',
+    'constant libc::unix::bsd::O_NONBLOCK',
+]
+
+# Amendment of 2027-01-01 on the input of a password, point 4.
+[[use]]
+name = "read a password at the terminal"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::hidden_input::fill"]
+items = [
+    'constant libc::unix::bsd::apple::ENOTTY',
+    'extern readpassphrase: unsafe extern "C" fn(*const i8, *mut i8, usize, i32) -> *mut i8',
+]
+
+# One row of the amendment of 2026-12-31 on three uses that the item check found (item 2). The comparison with `ENOENT` is a function of its own, so each of the two gets its own items.
+[[use]]
+name = "access control list"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::private_file::no_access_list"]
+items = [
+    'extern acl_free: unsafe extern "C" fn(*mut core::ffi::c_void) -> i32',
+    'extern acl_get_fd_np: unsafe extern "C" fn(i32, u32) -> *mut core::ffi::c_void',
+]
+
+[[use]]
+name = "no access control list"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::private_file::means_no_list"]
+items = [
+    'constant libc::unix::bsd::apple::ENOENT',
+]
+
+# The one checked call that starts SQLite: ADR 0044, amendment of 2026-12-26. `SQLITE_OK`: item 3 of the amendment of 2026-12-31 on three uses that the item check found.
+[[use]]
+name = "start of sqlite"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::sqlite::start_sqlite"]
+items = [
+    'call libsqlite3_sys::bindings::sqlite3_initialize',
+    'constant libsqlite3_sys::bindings::SQLITE_OK',
+]
+
+[[use]]
+name = "clock"
+crate = "kexat_sys.lib"
+functions = ["kexat_sys::clock::monotonic_now"]
+items = [
+    'built libc::unix::timespec',
+    'call libc::unix::bsd::apple::clock_gettime',
+    'constant libc::unix::bsd::apple::CLOCK_MONOTONIC_RAW',
+    'field libc::unix::timespec::tv_nsec',
+    'field libc::unix::timespec::tv_sec',
+    'type libc::unix::timespec',
+]
+
+[[open]]
+package = "rusqlite"
+crates = ["kexat_store.lib"]
+# Rules 5 to 7 of the amendment of 2026-12-27.
+refused = ['\bdeserialize_read_exact\b', '\bbusy_handler\b', '\bCStr\b', '\bCString\b', ' with a type parameter$']
+# `rusqlite::ErrorCode` stands in another package.
+hands_out = ['libsqlite3_sys::error::ErrorCode']

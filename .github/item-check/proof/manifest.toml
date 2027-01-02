@@ -1,0 +1,30 @@
+# Test programs of the item check (ADR 0045). Nothing here is part of a program of Kexat.
+[package]
+name = "item-check-proof"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# `alloc` is off in the product. Here it is on, so that the test programs can name the call behind it.
+argon2 = { version = "=0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+base64ct = { version = "=1.8.3", default-features = false }
+blake2 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
+chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["alloc", "zeroize"] }
+cipher = { version = "=0.5.2", default-features = false, features = ["zeroize"] }
+getrandom = { version = "=0.4.4", default-features = false }
+hkdf = { version = "=0.13.0", default-features = false }
+hmac = { version = "=0.13.0", default-features = false, features = ["zeroize"] }
+libc = { version = "=0.2.191", default-features = false }
+poly1305 = { version = "=0.9.1", default-features = false, features = ["zeroize"] }
+sha2 = { version = "=0.11.3", default-features = false, features = ["zeroize"] }
+subtle = { version = "=2.6.1", default-features = false }
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
+# Stand-ins with the names of the real packages. They hold parts that no crate of Kexat gets, and the start of SQLite and the calls of `rusqlite` without the C code that the real packages would build here.
+getrandom_stand_in = { package = "stand-in-getrandom", path = "stand-ins/getrandom" }
+libsqlite3-sys = { package = "stand-in-libsqlite3-sys", path = "stand-ins/libsqlite3-sys" }
+rusqlite = { package = "stand-in-rusqlite", path = "stand-ins/rusqlite" }
+zeroize_derive = { package = "stand-in-zeroize-derive", path = "stand-ins/zeroize-derive" }
+
+[workspace]
+exclude = ["stand-ins"]
