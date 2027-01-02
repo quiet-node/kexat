@@ -1,5 +1,7 @@
 //! Text from a vault as a terminal may show it.
 
+use std::ffi::CStr;
+
 use crate::hidden::{QUESTION, QUESTION_AGAIN};
 
 /// The text with every sign that nobody sees written as `\u{202e}`, its number in base 16. Nothing is left
@@ -13,45 +15,40 @@ use crate::hidden::{QUESTION, QUESTION_AGAIN};
 /// a `\` is written as its number too, so no saved text is shown as if it held a sign that it does not hold.
 ///
 /// The colon of a question for the master password is written as its number, so that no program takes a saved
-/// text for the question (ADR 0060, amendment "the master password in the messages of 0.0.1", point 9). The
-/// rest of a question can be in the text in front of this one: [`ends_a_question`]. This holds for the text as
-/// it is written; a terminal that reorders a line with letters from right to left can show another one.
+/// text for the question (ADR 0060, amendment "the master password in the messages of 0.0.1", point 9). Each
+/// text is looked at alone: a name and the username beside it can show the question together (ADR 0060, amendment
+/// "`reveal` in 0.0.1", point 7).
 pub(crate) fn visible(text: &str) -> String {
     let mut shown = String::new();
-    let mut rest = text.char_indices();
-    while let Some((place, sign)) = rest.next() {
-        let before = text.get(..place).unwrap_or_default();
+    let mut rest = text.chars();
+    while let Some(sign) = rest.next() {
         let next = rest.as_str();
-        let by_number = match sign {
-            ' ' => before.is_empty() || next.is_empty() || next.starts_with(' '),
-            ':' => ends_a_question(before),
+        let unseen = match sign {
+            ' ' => shown.is_empty() || next.is_empty() || next.starts_with(' '),
             '\\' => next.starts_with("u{"),
             // Khmer and Burmese join two letters with these. Without a letter after it nobody may see the sign.
             '\u{17d2}' => !next.starts_with(|next| matches!(next, '\u{1780}'..='\u{17b3}')),
             '\u{1039}' => !next.starts_with(|next| matches!(next, '\u{1000}'..='\u{102a}')),
             _ => is_hidden(sign),
         };
-        if by_number {
+        let before = shown.len();
+        shown.push(sign);
+        if unseen || ends_with_a_question(&shown) {
+            shown.truncate(before);
             shown.extend(sign.escape_unicode());
-        } else {
-            shown.push(sign);
         }
     }
     shown
 }
 
-/// Whether a colon behind `before` can finish a question for the master password. Each question finishes with
-/// one word and its colon. A part of that word is enough, and so is no letter at all: the name in front of a
-/// username can hold the rest, because a terminal can show the tab between the two as spaces or, at the edge
-/// of the window, not at all.
-fn ends_a_question(before: &str) -> bool {
-    let before = before.as_bytes();
-    [QUESTION, QUESTION_AGAIN].iter().any(|question| {
+/// Whether the text ends with a question for the master password. The space at the end of the question does
+/// not count, because some terminals turn the tab behind a name into spaces.
+fn ends_with_a_question(text: &str) -> bool {
+    let ends = |question: &CStr| {
         let question = question.to_bytes().trim_ascii_end();
-        let last_word = question.rsplit(|byte| *byte == b' ').next();
-        let last_word = last_word.and_then(|word| word.strip_suffix(b":"));
-        last_word.is_some_and(|word| before.ends_with(word) || word.ends_with(before))
-    })
+        text.as_bytes().ends_with(question)
+    };
+    ends(QUESTION) || ends(QUESTION_AGAIN)
 }
 
 /// Whether a terminal obeys this sign, shows nothing for it, or shows it as an empty place. The plain space is
@@ -151,44 +148,6 @@ mod tests {
             (" a  b ", "\\u{20}a\\u{20} b\\u{20}"),
             (" ", "\\u{20}"),
             ("a\u{200b} b", "a\\u{200b} b"),
-        ] {
-            assert_eq!(visible(text), shown);
-        }
-    }
-
-    /// Each question is cut at every two places, and a terminal shows nothing or a space between the parts.
-    #[test]
-    fn no_texts_side_by_side_show_a_question_for_the_master_password() {
-        for question in [QUESTION, QUESTION_AGAIN].map(|question| question.to_str().unwrap()) {
-            let question = question.trim_end();
-            for (second, _) in question.char_indices() {
-                let (start, end) = question.split_at(second);
-                for (first, _) in start.char_indices() {
-                    let (start, middle) = start.split_at(first);
-                    for parts in [[start, middle, end], [start, middle.trim(), end.trim()]] {
-                        for between in ["", " ", "\t"] {
-                            let shown = parts.map(visible).join(between);
-                            let words: Vec<_> = shown.split_whitespace().collect();
-                            assert!(!words.join(" ").contains(question), "{parts:?}");
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_colon_is_shown_by_its_number_only_where_a_question_can_end() {
-        for (text, shown) in [
-            (":", "\\u{3a}"),
-            (":me:", "\\u{3a}me:"),
-            ("):", ")\\u{3a}"),
-            ("wn):x", "wn)\\u{3a}x"),
-            ("shown):", "shown)\\u{3a}"),
-            ("a shown): b", "a shown)\\u{3a} b"),
-            ("a wn):", "a wn):"),
-            ("x):", "x):"),
-            ("https://example.com", "https://example.com"),
         ] {
             assert_eq!(visible(text), shown);
         }
