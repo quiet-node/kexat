@@ -79,7 +79,8 @@ pub struct OpenVault {
 /// the vault: a new call works once the cause is gone. [`StoreError::Leftover`] when `<name>.new`
 /// is anything else than the two folders above: it stays as it is. [`StoreError::Storage`] when
 /// `folder` is no path that [`open`] takes, the password is none, the system refuses a step, or the new
-/// vault does not open from the disk. Else as [`look`].
+/// vault does not open from the disk. [`StoreError::Guard`] and [`StoreError::NotStarted`] when SQLCipher
+/// fails its check or its start, at that open too. Else as [`look`].
 pub fn create(folder: &Path, password: SecretBuf, length: usize) -> Result<(), StoreError> {
     create_as(folder, password, length, &database::BUILD)
 }
@@ -143,12 +144,16 @@ fn create_as(
 
     // The key in memory proves nothing about the file, so the new vault has to open from the disk
     // before it counts (ADR 0008, amendment of 2026-12-22, "Writing"). It closes before the rename,
-    // because SQLite keeps the path that a database was opened with. Every error is one of the storage,
-    // also a key that does not open (amendment of 2027-01-01, point 5). One of SQLCipher is not lost:
-    // `database` keeps a failed start, and it checks the build on every later connection again.
+    // because SQLite keeps the path that a database was opened with. An error here is one of the storage,
+    // also a key that does not open (amendment of 2027-01-01, point 5). Only a failure of SQLCipher keeps
+    // its name: it is final for `kexatd` (ADR 0060, amendment of 2027-01-01 on the master password, point
+    // 6), and the next check in this process can pass.
     open_files(&setup, password, length)
         .and_then(|opened| opened.store.close())
-        .map_err(|_| StoreError::Storage)?;
+        .map_err(|error| match error {
+            StoreError::Guard | StoreError::NotStarted => error,
+            _ => StoreError::Storage,
+        })?;
     step();
 
     // The rename replaces an empty folder without a word, and it fails on every other entry. The

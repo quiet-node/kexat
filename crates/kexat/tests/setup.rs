@@ -39,6 +39,7 @@ const VAULT_EXISTS: &str = "You have a vault already, so nothing was changed: if
 const OTHERS_HOME: &str = "The home folder in use belongs to another user of this Mac, so nothing was done: run the command again without sudo.";
 const NO_PROGRAM: &str =
     "The program kexatd, which Kexat needs, was not found: install Kexat again.";
+const NOT_STARTED: &str = "The program kexatd did not start or ended too early: free some space on the disk, restart your Mac and run the command again, and if this comes back, install Kexat again.";
 const NO_PLACE: &str = "Kexat has no place for its folder ~/Library/Application Support/kexat, so nothing was done: make sure that the folder Application Support is there and that you can open it, and run the command again.";
 const LONG_PATH: &str = "The full path of the folder ~/Library/Application Support/kexat is too long for Kexat, so nothing was done.";
 const WRONG_FOLDER: &str = "Kexat cannot use the folder ~/Library/Application Support/kexat: do not delete it, because a vault may be in it, but rename it to kexat-old, keep it, and run kexat setup again to start with an empty vault.";
@@ -46,6 +47,7 @@ const OTHER_BUILD: &str = "The programs kexat and kexatd are not of the same ver
 const DAMAGED: &str = "Kexat cannot open the vault in ~/Library/Application Support/kexat: restart your Mac and run the command again, and only if this comes back, rename the folder vault in there to vault-old, keep it, restart your Mac and run kexat setup to start with an empty vault.";
 const NOT_SAVED: &str = "No vault was made: free some space on the disk, close other programs and run kexat setup again, and if this comes back, move vault.new out of ~/Library/Application Support/kexat, if it is there, and run kexat setup once more.";
 const ANSWER_LOST: &str = "The answer to this setup was lost, but there is a vault: run kexat list to see whether your master password opens it.";
+const UNKNOWN: &str = "The answer to this setup was lost, so it is not known whether there is a vault: run kexat setup again to find out.";
 const NOT_READY: &str = "The setup did not finish and there is no vault yet: run kexat setup again, and if this comes back, restart your Mac.";
 const NO_TERMINAL: &str = "Kexat asks for the master password in a terminal on macOS and has none here, so nothing was done: open a Terminal window and run the command there.";
 const BROKEN_ENTRY: &str = "A master password has 15 to 128 characters, and each one is an English letter without an accent, a digit, a space or a common sign such as ! or -. An entry did not keep to this, so no vault was made: run kexat setup again.";
@@ -301,6 +303,13 @@ impl Home {
         self.start_setup().end()
     }
 
+    /// Opens the vault of this home, which has no login, with the master password.
+    fn open(&self) {
+        let list = Asked::start(self, &mut self.at_terminal("list"), &[MADE_UP]).end();
+        let (empty, shown) = ("No secrets saved yet.\n", format!("{}\n", QUESTIONS[0]));
+        assert_eq!(list, (Some(0), String::new(), empty.into(), shown));
+    }
+
     fn start_kexatd(&self) -> Running {
         Running::start(&mut self.command("kexatd"))
     }
@@ -418,9 +427,7 @@ fn a_new_vault_opens_again_after_kexatd_has_ended() {
     assert!(home.socket().exists() && home.connect().is_err());
     let kexatd = home.start_kexatd();
     assert_eq!(home.greet().1, VaultState::Locked);
-    let list = Asked::start(&home, &mut home.at_terminal("list"), &[MADE_UP]).end();
-    let (empty, shown) = ("No secrets saved yet.\n", format!("{}\n", QUESTIONS[0]));
-    assert_eq!(list, (Some(0), String::new(), empty.into(), shown));
+    home.open();
     home.kill().unwrap();
     assert_eq!(kexatd.end(), silent(None));
 
@@ -507,6 +514,20 @@ fn a_setup_is_sent_as_typed_and_a_lost_answer_is_named() {
     }
 }
 
+/// After the questions `kexat` starts no program (ADR 0045, amendment of 2027-01-01 on the input of a
+/// password, point 2), so it cannot tell what became of the vault.
+#[test]
+fn a_setup_starts_no_kexatd_after_a_lost_answer() {
+    let home = Home::new("gone");
+    let socket = home.socket();
+    let none = iter::once(VaultState::Uninitialized);
+    made_up_kexatd(&home, none, move |_closed| {
+        fs::remove_file(&socket).unwrap()
+    });
+    assert_eq!(home.start_setup().end(), late_problem(UNKNOWN));
+    assert_eq!(home.pkill("bin/kexatd"), Some(1));
+}
+
 #[test]
 fn two_different_entries_make_no_vault() {
     let home = Home::new("entries");
@@ -544,6 +565,7 @@ fn two_setups_at_once_make_one_vault() {
         let refusals = [problem(VAULT_EXISTS), late_problem(VAULT_EXISTS)];
         assert!(refusals.contains(&refused), "round {round}: {refused:?}");
         assert_eq!(home.greet().1, VaultState::Locked);
+        home.open();
     }
 }
 
@@ -573,34 +595,51 @@ fn a_setup_waits_while_somebody_else_holds_the_folder() {
     assert_eq!(setup.end(), done());
 }
 
-/// Kills `kexatd` at three moments spread over the time of one setup. Nobody can say which step each
-/// kill meets, so the next test has one such moment for certain. What counts holds at every moment: a
-/// vault that was announced is there, and otherwise a new setup makes one.
+/// Kills `kexatd` at three moments spread over the time until both entries are typed, and at three over the
+/// rest of a setup. Nobody can say which step each kill meets, so the next test has one such moment for
+/// certain. What counts holds at every moment: a vault that was announced is there and opens, and otherwise
+/// a new setup makes one.
 #[test]
 fn a_setup_works_after_kexatd_was_killed_in_the_one_before() {
     let home = Home::new("killed");
+    // The first start of a new program file takes longer, so the second one is measured.
+    assert_eq!(home.setup(), done());
+    home.clear();
+    let start = Instant::now();
     let setup = home.start_setup();
     setup.answered.recv_timeout(LIMIT).unwrap();
-    let start = Instant::now();
+    let before = start.elapsed();
+    let typed = Instant::now();
     assert_eq!(setup.end(), done());
-    let whole = start.elapsed();
-    for moment in 1_u32..=3 {
-        home.clear();
-        let setup = home.start_setup();
-        setup.answered.recv_timeout(LIMIT).unwrap();
-        thread::sleep(whole.mul_f64(f64::from(moment) / 4.0));
-        home.pkill("bin/kexatd");
-        let end = setup.end();
-        let (ends, next) = if home.folder().join("vault").exists() {
-            let ends = vec![done(), late_problem(ANSWER_LOST)];
-            (ends, problem(VAULT_EXISTS))
-        } else {
-            (vec![late_problem(NOT_READY)], done())
-        };
-        assert!(ends.contains(&end), "moment {moment}: {end:?}");
-        assert_eq!(home.setup(), next, "moment {moment}");
-        assert_eq!(home.greet().1, VaultState::Locked);
-        assert!(!home.folder().join("vault.new").exists());
+    let after = typed.elapsed();
+    for (is_typed, time) in [(false, before), (true, after)] {
+        for moment in 1_u32..=3 {
+            home.clear();
+            let setup = home.start_setup();
+            if is_typed {
+                setup.answered.recv_timeout(LIMIT).unwrap();
+            }
+            thread::sleep(time.mul_f64(f64::from(moment) / 4.0));
+            home.pkill("bin/kexatd");
+            let end = setup.end();
+            // Nothing starts `kexatd` after the questions, so the state is not known then.
+            let mut ends = vec![late_problem(UNKNOWN)];
+            let next = if home.folder().join("vault").exists() {
+                ends.push(done());
+                problem(VAULT_EXISTS)
+            } else {
+                done()
+            };
+            if !is_typed {
+                ends.push(problem(NOT_STARTED));
+            }
+            let when = format!("typed {is_typed}, moment {moment}");
+            assert!(ends.contains(&end), "{when}: {end:?}");
+            assert_eq!(home.setup(), next, "{when}");
+            assert_eq!(home.greet().1, VaultState::Locked);
+            home.open();
+            assert!(!home.folder().join("vault.new").exists());
+        }
     }
 }
 

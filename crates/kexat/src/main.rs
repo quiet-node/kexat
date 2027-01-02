@@ -103,9 +103,11 @@ fn setup() -> Result<(), Problem> {
         (_, VaultState::Degraded(fault)) => return Err(Problem::of(fault)),
     };
     match ask_and_set_up(stream, &terminal) {
-        // The master password is wiped by now, so a `kexatd` that is started here can inherit nothing of it.
+        // No `kexatd` is started any more (ADR 0045, amendment of 2027-01-01 on the input of a password,
+        // point 2). The next command starts one and shows the state.
         Err(Problem::NoAnswer) => {
-            let state = daemon::reach(&home, &socket).map(|(_, state)| state);
+            let state = client::connect(&socket, FRAME_TIME)
+                .and_then(|answer| answer.map(|(_, state)| state).ok_or(Problem::NoAnswer));
             Err(after_lost_answer(state))
         }
         result => result,

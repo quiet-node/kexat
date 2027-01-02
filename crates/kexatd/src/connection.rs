@@ -539,9 +539,14 @@ mod tests {
             set_up(&connect());
             let username = "u".repeat(256);
             let names: Vec<String> = (0..201).map(|number| format!("{number:0>256}")).collect();
-            fill(folder, &names, &username, CANARY);
+            // One of them comes over the connection.
+            fill(folder, &names[1..], &username, CANARY);
             let (stream, mut logins) = (connect(), Vec::new());
-            for (op_id, count, more) in [(2, 100, true), (3, 100, true), (4, 1, false)] {
+            let typed = master(MASTER);
+            write_create_secret(&mut &stream, 2, &names[0], &username, CANARY, &typed).unwrap();
+            let (saved, _) = read_create_secret_reply(&mut &reply(&stream)[..], 2).unwrap();
+            assert!(saved.is_ok());
+            for (op_id, count, more) in [(3, 100, true), (4, 100, true), (5, 1, false)] {
                 let after = logins.last().map(|login: &ListedLogin| login.id);
                 let (part, state) = list(&stream, op_id, after);
                 let part = part.unwrap();

@@ -821,13 +821,22 @@ pub(crate) mod tests {
             open,
             ..NO_STEP
         };
-        let cases: [(Steps, Ask, u16); 4] = [
+        let cases: [(Steps, Ask, u16); 5] = [
             (
                 Steps {
                     look: |_| Err(StoreError::Guard),
                     ..NO_STEP
                 },
                 first_list,
+                11,
+            ),
+            (
+                Steps {
+                    look: |_| Err(StoreError::NotFound),
+                    create: |_, _, _| Err(StoreError::Guard),
+                    ..NO_STEP
+                },
+                first_setup,
                 11,
             ),
             (
@@ -867,8 +876,10 @@ pub(crate) mod tests {
         fs::rename(&folder, &moved).unwrap();
         assert_eq!(setup(&mut vault, &folder), Ok(()));
         assert_eq!(vault.state, VaultState::Locked);
+        // Both open, which a look alone does not show.
         for folder in [folder, moved] {
-            assert_eq!(Vault::open(&folder).state, VaultState::Locked);
+            let empty = (Ok(vec![]), VaultState::Locked);
+            assert_eq!(list(&mut Vault::open(&folder), &folder), empty);
         }
     }
 
@@ -1356,6 +1367,7 @@ pub(crate) mod tests {
         jobs.send(Job::End).unwrap();
         run(&folder, &inbox);
         assert_eq!(result.recv(), Ok((Ok(()), VaultState::Locked)));
-        assert_eq!(Vault::open(&folder).state, VaultState::Locked);
+        let empty = (Ok(vec![]), VaultState::Locked);
+        assert_eq!(list(&mut Vault::open(&folder), &folder), empty);
     }
 }

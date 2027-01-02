@@ -1,5 +1,9 @@
 //! Text from a vault as a terminal may show it.
 
+use std::ffi::CStr;
+
+use crate::hidden::{QUESTION, QUESTION_AGAIN};
+
 /// The text with every sign that nobody sees written as `\u{202e}`, its number in base 16. Nothing is left
 /// out, so two different texts never look the same because of such a sign, apart from the places
 /// without a character that [`is_hidden`] names. No text can move the cursor, end its line or turn the
@@ -8,6 +12,9 @@
 /// A plain space is such a sign at either end of the text and in front of another space, and a joiner of Khmer
 /// or Burmese is one unless a letter from U+1780 to U+17B3 or from U+1000 to U+102A follows. In front of `u{`,
 /// a `\` is written as its number too, so no saved text is shown as if it held a sign that it does not hold.
+///
+/// The colon of a question for the master password is written as its number, so that no program takes a saved
+/// text for the question (ADR 0060, amendment "the master password in the messages of 0.0.1", point 9).
 pub(crate) fn visible(text: &str) -> String {
     let mut shown = String::new();
     let mut rest = text.chars();
@@ -21,13 +28,24 @@ pub(crate) fn visible(text: &str) -> String {
             '\u{1039}' => !next.starts_with(|next| matches!(next, '\u{1000}'..='\u{102a}')),
             _ => is_hidden(sign),
         };
-        if unseen {
+        let before = shown.len();
+        shown.push(sign);
+        if unseen || ends_with_a_question(&shown) {
+            shown.truncate(before);
             shown.extend(sign.escape_unicode());
-        } else {
-            shown.push(sign);
         }
     }
     shown
+}
+
+/// Whether the text ends with a question for the master password. The space at the end of the question does
+/// not count, because some terminals turn the tab behind a name into spaces.
+fn ends_with_a_question(text: &str) -> bool {
+    let ends = |question: &CStr| {
+        let question = question.to_bytes().trim_ascii_end();
+        text.as_bytes().ends_with(question)
+    };
+    ends(QUESTION) || ends(QUESTION_AGAIN)
 }
 
 /// Whether a terminal obeys this sign, shows nothing for it, or shows it as an empty place. The plain space is
@@ -163,6 +181,31 @@ mod tests {
             ("\\u{5c}u{202e}", "\\u{5c}u{5c}u{202e}"),
         ] {
             assert_eq!(visible(text), shown);
+        }
+    }
+
+    #[test]
+    fn no_text_shows_a_question_for_the_master_password() {
+        for question in [QUESTION, QUESTION_AGAIN].map(|question| question.to_str().unwrap()) {
+            let start = question.strip_suffix(": ").unwrap();
+            for (text, shown) in [
+                (format!("{question}x"), format!("{start}\\u{{3a}} x")),
+                (question.to_owned(), format!("{start}\\u{{3a}}\\u{{20}}")),
+                (format!("{start}:"), format!("{start}\\u{{3a}}")),
+                (
+                    format!("a {question}{question}b"),
+                    format!("a {start}\\u{{3a}} {start}\\u{{3a}} b"),
+                ),
+                // A text that only looks like the changed question is not taken for it.
+                (
+                    format!("{start}\\u{{3a}} x"),
+                    format!("{start}\\u{{5c}}u{{3a}} x"),
+                ),
+                (start.to_owned(), start.to_owned()),
+            ] {
+                assert_eq!(visible(&text), shown);
+                assert!(!shown.contains(question));
+            }
         }
     }
 

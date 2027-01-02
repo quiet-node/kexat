@@ -141,7 +141,7 @@ impl Place {
     }
 
     /// An open is refused with this error, and a look too if it can see the cause. Neither changes
-    /// anything. Where the cause comes before the database, this is the real open.
+    /// anything.
     #[track_caller]
     pub(crate) fn refuses(&self, error: StoreError, case: &str) {
         use StoreError::{Damaged, DataMissing, KeyNotOpened};
@@ -151,12 +151,7 @@ impl Place {
             && !self.vault().join(JOURNAL).exists();
         let seen = (!only_by_open).then_some(error);
         assert_eq!(look(&self.vault()).err(), seen, "{case}");
-        if matches!(error, KeyNotOpened | DataMissing(0..=11)) {
-            assert_eq!(self.refusal(), Some(error), "{case}");
-        } else {
-            let refusal = open_known(&self.vault()).err();
-            assert_eq!(refusal, Some(error), "{case}");
-        }
+        assert_eq!(self.refusal(), Some(error), "{case}");
         assert!(self.look() == before, "{case}");
     }
 
@@ -493,8 +488,8 @@ fn a_create_makes_nothing_in_a_folder_that_it_cannot_read() {
 /// The key in memory is right, so only the open from the disk can notice it.
 #[test]
 fn a_key_file_that_changed_on_the_disk_ends_the_create() {
-    // The version, a byte of the salt and one of the encrypted master key.
-    for position in [8, 25, 70] {
+    // The version, a byte of the vault id, one of the salt and one of the encrypted master key.
+    for position in [8, 9, 25, 70] {
         let place = Place::new(&format!("changed-{position}"));
         let key_file = place.setup().join(KEY_FILE);
         let database = place.setup().join(DATABASE);
@@ -841,7 +836,6 @@ fn a_database_that_names_another_vault_is_refused_and_keeps_its_log() {
 
     assert!(!fs::read(folder.join(LOG)).unwrap().is_empty());
     place.refuses(StoreError::DataMissing(12), "another id");
-    assert_eq!(place.refusal(), Some(StoreError::DataMissing(12)));
     assert!(!fs::read(folder.join(LOG)).unwrap().is_empty());
 }
 
@@ -1091,16 +1085,11 @@ fn an_end_after_any_step_leaves_no_vault_or_a_whole_one() {
             if is_last {
                 break;
             }
-            // Without a vault the next setup works at once. Argon2id takes long, so only the one that
-            // finds every file runs whole, and the others show that nothing is in its way.
+            // Without a vault the next setup works at once.
             if !place.vault().exists() {
-                if last == 11 {
-                    create(&place.vault()).unwrap();
-                    assert_eq!(place.refusal(), None, "{way} {last}");
-                } else {
-                    assert_eq!(remove_leftover(&place.setup()), Ok(()), "{way} {last}");
-                }
+                create(&place.vault()).unwrap();
                 assert!(!place.setup().exists(), "{way} {last}");
+                assert_eq!(place.refusal(), None, "{way} {last}");
             }
         }
         // Eleven steps come before the rename and one after it. The last round is a whole `create`.

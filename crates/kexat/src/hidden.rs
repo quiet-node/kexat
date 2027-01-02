@@ -13,11 +13,10 @@ use crate::problem::Problem;
 /// What a person reads before choosing the master password.
 pub(crate) const ADVICE: &str = "Choose several random words that you use nowhere else, 15 to 128 characters in all: if you forget them, the vault is lost.";
 
-/// The questions for the master password. Programs that run `kexat` wait for exactly these texts. A saved
-/// name or username can hold them too, and `kexat list` shows it when typed text is no longer hidden. So a
-/// program answers each question once, and never after the list has begun.
-const QUESTION: &CStr = c"Master password (not shown): ";
-const QUESTION_AGAIN: &CStr = c"Master password again (not shown): ";
+/// The questions for the master password. Programs that run `kexat` wait for exactly these texts, so no other
+/// output holds them: [`visible`](crate::visible::visible) changes a saved text that does.
+pub(crate) const QUESTION: &CStr = c"Master password (not shown): ";
+pub(crate) const QUESTION_AGAIN: &CStr = c"Master password again (not shown): ";
 
 /// The room for an answer: the longest one and the two bytes more that [`read_hidden`] needs.
 const HIDDEN_ROOM: usize = LONGEST_HIDDEN + 2;
