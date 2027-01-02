@@ -1302,6 +1302,12 @@ The row "Wipe after a computation" (amendment of 2026-12-27) asks for a size abo
 
 **Programs with a stand-in.** `SysRng` of `getrandom`, `hash_password_into` of `argon2` and both derives of `zeroize` stand behind features that no crate of Kexat turns on and that bring packages or code with them that the list of packages does not admit. `rusqlite` and `libsqlite3-sys` would compile SQLCipher only to be read. Small crates of this repository under `proof/stand-ins/` carry the names of these parts, and the test programs for them use those. That shows that the check refuses the names; it does not show how the real package is built.
 
+**Names that could stand for something else.** The check compares text, so it stops where one text could mean two things.
+
+- The compiler writes `f::g` for a function in the module `f` and for one inside the function `f`. A use in code that stands inside other code, or in the second of two pieces of code with one path, fits no row.
+- The name that the linker looks for is free text in the source. It is compared as it stands there, and one with other signs than letters, digits, `_`, `$` and `.` is refused.
+- The reader passes over the crates of Rust and knows each crate by its name. So the check stops when an outside package has a library with the name of a crate of Rust, and when two packages have libraries of one name.
+
 **What item 3 still asks for.** A refused program for each call that it names of `sha1` and `ed25519-dalek`, and at least one for each of `p256`, `hpke` and `x25519-dalek`. They come with the change that admits the package. Until then the package check refuses a crate that names one of them.
 
 **Options considered.** ADR 0054, in the amendment named in item 1, compares the ways to read the code. For the list, one more was looked at: lines that a script writes from the code as it is. Rejected, because the list would then allow whatever the code does.
