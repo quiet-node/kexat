@@ -60,9 +60,10 @@ def main(arguments):
             wrong.append(f"allowed.rs: {function} is no row of the list")
             continue
         wrong += [f"allowed.rs: {function}: refused, but the list allows it: {use}" for use in judge(of("allowed", function), row, crates[row], rows, open_packages)]
-        # A listed use in another function, and in another crate.
+        # A listed use in another function, and in another crate. Only a row that lists all of this one may let the program pass.
+        own = set(next(r["items"] for r in rows if r["name"] == row))
         for other in rows:
-            if other["name"] != row and not set(other["items"]) & set(next(r["items"] for r in rows if r["name"] == row)):
+            if other["name"] != row and not own <= set(other["items"]):
                 if not judge(of("allowed", function), other["name"], other["crate"], rows, open_packages):
                     wrong.append(f"allowed.rs: {function} passes in the function of {other['name']}")
         if not judge(of("allowed", function), row, "kexat_types.lib", rows, open_packages):

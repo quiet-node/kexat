@@ -13,6 +13,7 @@ from pathlib import Path
 FOLDER = Path(__file__).resolve().parents[1] / "item-check"
 sys.path.append(str(FOLDER))
 import check_items  # noqa: E402
+import check_proof  # noqa: E402
 import targets  # noqa: E402
 
 LIST = """
@@ -197,6 +198,33 @@ class ProofTest(unittest.TestCase):
         script = FOLDER / "run.sh"
         self.assertNotRegex(script.read_text(encoding="utf-8"), r"\bmapfile\b|\breadarray\b|declare -A|\$\{\w+,,\}|\$\{\w+\^\^\}")
         subprocess.run(["bash", "-n", str(script)], check=True)
+
+
+class AllowedProgramsTest(unittest.TestCase):
+    """Runs the comparison for the test programs on made-up records: two rows that share a type."""
+
+    def run_proof(self, *uses):
+        """Judge a program for the row `one` that holds `uses`, beside correct ones, and return the exit code and the output."""
+        rows = (("one", ["type p::T", "call p::a"]), ("two", ["type p::T", "call p::b"]), ("three", ["type p::T", "call p::b", "call p::c"]))
+        lines = [("allowed::one", use) for use in uses] + [("allowed::two", "call\tp::b"), ("allowed::three", "call\tp::c"), ("refused::bad", "call\tp::d")]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "list.toml").write_text("".join(f'[[use]]\nname = "{name}"\ncrate = "kexat_a.lib"\nfunctions = ["kexat_a::{name}"]\nitems = {items}\n' for name, items in rows) + LIST[LIST.index("[[open]]"):])
+            lines += [("allowed::open_q", "call\tq::x")]
+            (root / "item_check_proof.lib.txt").write_text("".join(f"item_check_proof::{place}\t{use}\t{use[5]}\n" for place, use in lines) + "end\n")
+            (root / "refused.rs").write_text("// one | call p::d\nmod bad {\n}\n")
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                code = check_proof.main([str(root / "list.toml"), folder, folder])
+        return code, output.getvalue()
+
+    def test_a_program_passes_in_no_row_that_shares_only_a_part(self):
+        code, output = self.run_proof("type\tp::T", "call\tp::a")
+        self.assertEqual(code, 0, output)
+        code, output = self.run_proof("type\tp::T")
+        self.assertEqual(code, 1, output)
+        self.assertIn("allowed.rs: one passes in the function of two", output)
+        self.assertIn("allowed.rs: one passes in the function of three", output)
+        self.assertNotIn("allowed.rs: two passes in the function of three", output)
 
 
 class TargetsTest(unittest.TestCase):

@@ -49,7 +49,7 @@ class CompilerCommands(unittest.TestCase):
             None,
             f"rustc --crate-name build_script_build --edition=2024 crates/{name}/build.rs {COMMON} --crate-type bin --emit=dep-info,link -C embed-bitcode=no -C debug-assertions=off -C metadata=0b --out-dir {out}/b/0b/out",
             f"{out}/b/0b/build-script-build",
-            f"CARGO=/x/cargo NOTE='two\nlines' rustc --crate-name {name} --edition=2024 crates/{name}/src/main.rs {COMMON} {last} --emit=dep-info,link -C metadata=0c --diagnostic-width=90 --out-dir {out}/{name}/0c/out "
+            f"CARGO=/x/cargo CARGO_PKG_DESCRIPTION='two\nlines' rustc --crate-name {name} --edition=2024 crates/{name}/src/main.rs {COMMON} {last} --emit=dep-info,link -C metadata=0c --diagnostic-width=90 --out-dir {out}/{name}/0c/out "
             f"-L dependency={out}/zeroize/0a/out --extern zeroize={out}/zeroize/0a/out/libzeroize-0a.rlib -L native={out}/b/0b/out -l static=x",
         ))
 
@@ -150,6 +150,31 @@ class CompilerCommands(unittest.TestCase):
             self.assertEqual(self.replaced(name, f"--crate-name {name} ", "--crate-name build_script_x ")[0], 1 if name != "vectors" else 0)
         code, output = self.replaced("vectors", "--test ", "--crate-type lib ")
         self.assertEqual(code, 1, output)
+
+    def test_a_variable_that_cargo_does_not_set_is_refused(self):
+        for name in self.logs:
+            for variable in ("RUSTC_BOOTSTRAP=1", "RUSTFLAGS='-C target-cpu=native'", "CARGO_PROFILE_RELEASE_LTO=true", "OPT_LEVEL=3"):
+                with self.subTest(name, variable=variable):
+                    code, output = self.replaced(name, f"rustc --crate-name {name} ", f"{variable} rustc --crate-name {name} ")
+                    self.assertEqual(code, 2, output)
+                    self.assertIn(f"a command has the variable {variable.split('=')[0]},", output)
+        script = f"`{self.top}/kexat/release/build/b/0b/build-script-build"
+        self.assertEqual(self.replaced("kexat", script, script.replace("`", "`OPT_LEVEL=3 CARGO_CFG_TARGET_OS=macos "))[0], 0)
+        self.assertEqual(self.replaced("kexat", script, script.replace("`", "`CC=x "))[0], 2)
+
+    def test_a_path_that_goes_up_is_refused(self):
+        cases = (("crates/kexat/src/main.rs", "crates/../outside/main.rs"), ("/zeroize-1.9.2/src/", "/zeroize-1.9.2/../evil-1.0.0/src/"), ("--extern zeroize=", "--extern zeroize=../"), ("-L native=", "-L native=.. -L native="))
+        for old, new in cases:
+            with self.subTest(new):
+                code, output = self.replaced("kexat", old, new)
+                self.assertEqual(code, 2, output)
+                self.assertIn("a command names a folder by `..`", output)
+
+    def test_a_carriage_return_makes_no_command(self):
+        before = self.logs["kexat"]
+        code, output = self.replaced("kexat", before, before + "[evil 1.0.0] x\r     Running `rustc --crate-name evil`\n")
+        self.assertEqual(code, 2, output)
+        self.assertIn("carriage return", output)
 
     def test_a_program_without_a_name_is_refused(self):
         code, output = self.replaced("kexat", "--crate-name kexat ", "")
