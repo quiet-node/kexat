@@ -64,9 +64,9 @@ const ADD: [&str; 4] = ["add", "--name", "site", "--password-stdin"];
 /// neither the shell nor `stty`.
 const RUN: &str = r#"trap : INT; "$0" "$@"; code=$?; trap "" INT; echo "code=$code"; /bin/stty -a"#;
 
-/// As [`RUN`], with files of the home folder as the three streams of the words.
-const RUN_WITH_FILES: &str =
-    r#""$0" "$@" <"$HOME/input" >"$HOME/output" 2>"$HOME/error"; echo "code=$?"; /bin/stty -a"#;
+/// As [`RUN`], with a pipe from a file of the home folder as the input of the words, and with files there as
+/// their two outputs.
+const RUN_WITH_FILES: &str = r#"/bin/cat "$HOME/input" | "$0" "$@" >"$HOME/output" 2>"$HOME/error"; echo "code=$?"; /bin/stty -a"#;
 
 /// As [`RUN`], with an output that nobody reads.
 const RUN_UNREAD: &str = r#"{ "$0" "$@"; echo "code=$?" >&2; } | :; /bin/stty -a"#;
@@ -323,29 +323,41 @@ fn nothing_is_saved_without_a_vault_or_a_password() {
     assert_eq!(home.run(&ADD, PASSWORD, &[]), problem(1, NO_VAULT));
     home.setup();
     assert_eq!(home.run(&ADD, "\r\n", &[]), problem(1, EMPTY_PASSWORD));
-    assert_eq!(home.add("site", "me", PASSWORD), done(SAVED));
+    // The same login as before, so it would be there already if it had been saved.
+    assert_eq!(home.add("site", "", PASSWORD), done(SAVED));
 }
 
 /// `ps` shows the words and the environment of every program of this user, here while `kexat` holds both
-/// passwords and waits for a `kexatd` that is stopped.
+/// passwords and waits for a `kexatd` that is stopped. The password of the login comes from the terminal, and
+/// then from standard input.
 #[test]
 fn the_password_is_in_no_arguments_and_no_environment() {
     let home = Home::with_vault("ps");
-    let mut asked = master_question(&home);
-    asked.wait_for(MASTER);
-    signal(&home, "bin/kexatd", "-STOP");
-    feed(&mut asked.child, &format!("{MASTER_PASSWORD}\n"));
-    thread::sleep(Duration::from_millis(500));
-    let ps = Command::new("/bin/ps").args(["-axwwE"]).output().unwrap();
-    signal(&home, "bin/kexatd", "-CONT");
-    let programs = String::from_utf8_lossy(&ps.stdout);
-    for program in ["bin/kexat add", "bin/kexatd"] {
-        let program = home.path.join(program);
-        assert!(programs.contains(program.to_str().unwrap()));
+    let (input, output) = (home.path.join("input"), home.path.join("output"));
+    for from_input in [false, true] {
+        fs::write(&input, PASSWORD).unwrap();
+        fs::write(&output, "").unwrap();
+        let mut asked = if from_input {
+            Asked::start(&home, RUN_WITH_FILES, &ADD)
+        } else {
+            master_question(&home)
+        };
+        asked.wait_for(MASTER);
+        signal(&home, "bin/kexatd", "-STOP");
+        feed(&mut asked.child, &format!("{MASTER_PASSWORD}\n"));
+        thread::sleep(Duration::from_millis(500));
+        let ps = Command::new("/bin/ps").args(["-axwwE"]).output().unwrap();
+        signal(&home, "bin/kexatd", "-CONT");
+        let programs = String::from_utf8_lossy(&ps.stdout);
+        for program in ["bin/kexat add", "bin/kexatd"] {
+            let program = home.path.join(program);
+            assert!(programs.contains(program.to_str().unwrap()));
+        }
+        assert!(!programs.contains(PASSWORD));
+        assert!(!programs.contains(MASTER_PASSWORD));
+        let seen = asked.end() + &fs::read_to_string(&output).unwrap();
+        assert_end(&seen, 0, SAVED);
     }
-    assert!(!programs.contains(PASSWORD));
-    assert!(!programs.contains(MASTER_PASSWORD));
-    assert_end(&asked.end(), 0, SAVED);
 }
 
 /// A person who runs the tests in a terminal gives `kexat` that terminal, and it would ask there. The

@@ -349,18 +349,30 @@ def write() -> int:
 
 
 def check() -> int:
-    """Compare the file with what this program makes, say what was checked, and return the exit code."""
+    """Compare the file with what this program makes, say what was checked, and return the exit code.
+
+    The file is data: of a command in it only the output counts. What runs is the command that this program
+    made, and none runs for a file that differs.
+    """
     stored = FILE.read_bytes().decode()
     recorded = {command: bytes.fromhex(p) for p, command in re.findall(r"^# ([0-9a-f]{64}) = (.+)$", stored, re.M)}
-    problems = [] if make(recorded.__getitem__) == stored else ["key-file.txt: differs"]
+    made: dict[str, bytes] = {}
+
+    def from_file(command: str) -> bytes:
+        """Return the output that the file has for a command of this program."""
+        made[command] = recorded.get(command, bytes(32))
+        return made[command]
+
+    if make(from_file) != stored:
+        print("key-file.txt: differs. No Argon2id output was made again.")
+        return 1
+    print("Everything that follows from the Argon2id outputs matches.")
     version = installed_openssl()
-    if has_argon2id(version):
-        problems += [f"{command}: another output" for command, p in recorded.items() if run_openssl(command) != p]
-        argon2id = f"{len(recorded)} Argon2id outputs made again with {version}."
-    else:
-        argon2id = f"SKIPPED: {len(recorded)} Argon2id outputs not made again. That needs OpenSSL 3.2 or later."
-    print("\n".join(problems) or "Everything that follows from the Argon2id outputs matches.")
-    print(argon2id)
+    if not has_argon2id(version):
+        print(f"SKIPPED: {len(made)} Argon2id outputs not made again. That needs OpenSSL 3.2 or later.")
+        return 0
+    problems = [f"{command}: another output" for command, p in made.items() if run_openssl(command) != p]
+    print("\n".join(problems) or f"{len(made)} Argon2id outputs made again with {version}.")
     return 1 if problems else 0
 
 

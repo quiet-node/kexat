@@ -109,7 +109,7 @@ fn saved(database: &Database) -> Result<Vec<String>, StoreError> {
 /// on locked memory belong to the process. `test` is its name with all modules.
 ///
 /// SQLCipher locks all memory of SQLite, and Linux gives a process 8 MiB of locked memory. A test with
-/// large values runs here, because an open beside it would find no memory to lock for a key and end with
+/// large values runs here, because an open beside it could get no locked memory for a key and end with
 /// [`StoreError::Storage`].
 pub(crate) fn alone(test: &str, body: impl FnOnce()) {
     limited("", test, body);

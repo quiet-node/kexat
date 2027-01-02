@@ -184,28 +184,81 @@ jobs:
           bash .github/scripts/start_cargo.sh cargo build --release --locked --package kexatd
           xcrun otool -tvV target/release/kexatd > "$RUNNER_TEMP/kexatd.txt"
           python3 -I measure/stack_depth.py < "$RUNNER_TEMP/kexatd.txt"
-  locks:
+  linux:
+    if: false # Starts with the next push.
     strategy:
       fail-fast: false
       matrix:
-        code: [before, fixed]
+        package: [kexat-store, kexatd]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - *check
       - *checkout
       - *toolchain
-      # The code of #747 in which the test failed, without the fix.
-      - if: ${{ matrix.code == 'before' }}
-        run: |
-          git fetch --depth 1 origin 08ac381f91a2288ae5ccec4cbe92c9761d42fa7d
-          git checkout FETCH_HEAD -- crates
       - *fetch
-      # Before the build: the test says why its second open failed and whether the vault opens after it, and the large test runs longer.
-      - run: git apply measure/reopen.patch
-      - name: Build the test programs
+      - name: Run clippy
+        if: ${{ !cancelled() }}
         env:
           CARGO_NET_OFFLINE: true
-        run: bash .github/scripts/start_cargo.sh cargo test --package kexat-store --package kexatd --lib --bins --no-run --locked
-      - name: Run them
-        run: bash measure/locks_run.sh "${{ matrix.code }}"
+        run: bash .github/scripts/start_cargo.sh cargo clippy --package ${{ matrix.package }} --all-targets --locked --keep-going -- -D warnings
+      - name: Run the tests
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: bash .github/scripts/start_cargo.sh cargo test --package ${{ matrix.package }} --locked --no-fail-fast
+  program:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *check
+      - *checkout
+      - *toolchain
+      - run: rustup target add aarch64-apple-darwin
+      - *fetch
+      - name: Check the format of everything
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/start_cargo.sh cargo fmt --all --check
+      - name: Run clippy for Linux
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: bash .github/scripts/start_cargo.sh cargo clippy --package kexat --all-targets --locked --keep-going -- -D warnings
+      - name: Run clippy for the Mac
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: bash .github/scripts/start_cargo.sh cargo clippy --package kexat --all-targets --locked --keep-going --target aarch64-apple-darwin -- -D warnings
+      - name: Run the tests that Linux can run
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: bash .github/scripts/start_cargo.sh cargo test --package kexat --locked --no-fail-fast
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - *check
+      - run: sw_vers
+      - *checkout
+      - *toolchain
+      - *fetch
+      - name: Build everything
+        env:
+          CARGO_NET_OFFLINE: true
+        run: bash .github/scripts/start_cargo.sh cargo build --workspace --locked
+      - name: Run the tests of kexat
+        env:
+          CARGO_NET_OFFLINE: true
+        run: bash .github/scripts/start_cargo.sh cargo test --package kexat --locked --no-fail-fast
+      - name: Run the setup test that depends on timing 15 times more
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: |
+          failed=0
+          for round in $(seq 15); do
+            bash .github/scripts/start_cargo.sh cargo test --package kexat --locked --test setup a_setup_works_after_kexatd_was_killed_in_the_one_before > "$RUNNER_TEMP/round" 2>&1 || { failed=$((failed + 1)); cat "$RUNNER_TEMP/round"; }
+          done
+          echo "$failed of 15 rounds failed"
+          [ "$failed" -eq 0 ]

@@ -14,9 +14,9 @@ use crate::problem::Problem;
 pub(crate) const ADVICE: &str = "Choose several random words that you use nowhere else, 15 to 128 characters in all: if you forget them, the vault is lost.";
 
 /// The questions for the master password. Programs that run `kexat` wait for exactly these texts, so no other
-/// output holds them.
-const QUESTION: &CStr = c"Master password (not shown): ";
-const QUESTION_AGAIN: &CStr = c"Master password again (not shown): ";
+/// output holds them: [`visible`](crate::visible::visible) changes a saved text that does.
+pub(crate) const QUESTION: &CStr = c"Master password (not shown): ";
+pub(crate) const QUESTION_AGAIN: &CStr = c"Master password again (not shown): ";
 
 /// The room for an answer: the longest one and the two bytes more that [`read_hidden`] needs.
 const HIDDEN_ROOM: usize = LONGEST_HIDDEN + 2;
