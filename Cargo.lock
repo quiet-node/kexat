@@ -221,7 +221,7 @@ dependencies = [
 
 [[package]]
 name = "kexat"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "kexat-ipc",
  "kexat-sys",
@@ -292,7 +292,7 @@ version = "0.1.0"
 
 [[package]]
 name = "kexatd"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "kexat-crypto",
  "kexat-ipc",
