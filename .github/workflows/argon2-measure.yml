@@ -79,8 +79,7 @@ jobs:
       - name: Check their format
         if: ${{ !cancelled() }}
         run: bash .github/scripts/start_cargo.sh cargo fmt --package kexat-types --package kexat-crypto --package kexat-files --check
-  store:
-    if: false # Passed at d7689ee1; the job workspace covers it now.
+  linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -88,133 +87,22 @@ jobs:
       - *checkout
       - *toolchain
       - *fetch
-      - name: Run clippy on kexat-files and kexat-store
-        if: ${{ !cancelled() }}
-        env:
-          CARGO_NET_OFFLINE: true
-        run: |
-          bash .github/scripts/start_cargo.sh cargo clippy --package kexat-files --package kexat-store --all-targets --keep-going -- -D warnings
-          bash .github/scripts/start_cargo.sh cargo fmt --package kexat-files --package kexat-store --check
-      - name: Run their tests
-        if: ${{ !cancelled() }}
-        env:
-          CARGO_NET_OFFLINE: true
-        run: |
-          bash .github/scripts/start_cargo.sh cargo test --package kexat-files --package kexat-store --no-run
-          time bash .github/scripts/start_cargo.sh cargo test --package kexat-files --package kexat-store --no-fail-fast
-  kexat:
-    if: false # Passed at d7689ee1; the job workspace covers it now.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - *check
-      - *checkout
-      - *toolchain
-      - run: rustup target add aarch64-apple-darwin
-      - *fetch
-      - name: Build kexat
-        if: ${{ !cancelled() }}
-        env:
-          CARGO_NET_OFFLINE: true
-        run: bash .github/scripts/start_cargo.sh cargo build --package kexat-ipc --package kexat --keep-going
-      - name: Run clippy, for this machine and for the Mac
-        if: ${{ !cancelled() }}
-        env:
-          CARGO_NET_OFFLINE: true
-        run: |
-          failed=0
-          for target in x86_64-unknown-linux-gnu aarch64-apple-darwin; do
-            echo "For $target:"
-            bash .github/scripts/start_cargo.sh cargo clippy --package kexat-ipc --lib --tests --keep-going --target "$target" -- -D warnings || failed=1
-            bash .github/scripts/start_cargo.sh cargo clippy --package kexat --bins --tests --keep-going --target "$target" -- -D warnings || failed=1
-          done
-          exit "$failed"
-      - name: Run the tests of kexat-ipc and those inside kexat
-        if: ${{ !cancelled() }}
-        env:
-          CARGO_NET_OFFLINE: true
-        run: |
-          bash .github/scripts/start_cargo.sh cargo test --package kexat-ipc --no-fail-fast
-          bash .github/scripts/start_cargo.sh cargo test --package kexat --bins --no-fail-fast
-      - name: Check their format
-        if: ${{ !cancelled() }}
-        run: bash .github/scripts/start_cargo.sh cargo fmt --package kexat-ipc --package kexat --check
-  workspace:
-    if: false # Green at 7fe4bc8f; the CI of #747 covers it now.
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-26]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - *check
-      - name: Name the machine
-        run: if [ "$RUNNER_OS" = macOS ]; then sw_vers; fi; uname -m
-      - *checkout
-      - *toolchain
-      - *fetch
-      - name: Build everything
-        env:
-          CARGO_NET_OFFLINE: true
-        run: bash .github/scripts/start_cargo.sh cargo build --workspace --locked --keep-going
       - name: Run clippy
         if: ${{ !cancelled() }}
         env:
           CARGO_NET_OFFLINE: true
-        run: bash .github/scripts/start_cargo.sh cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
-      - name: Run all tests
+        run: bash .github/scripts/start_cargo.sh cargo clippy --package kexat-store --all-targets --locked --keep-going -- -D warnings
+      - name: Run the tests of short_memory
         if: ${{ !cancelled() }}
         env:
           CARGO_NET_OFFLINE: true
-        run: bash .github/scripts/start_cargo.sh cargo test --workspace --locked --no-fail-fast
-      - name: Time of the test with two saves at the same time
-        if: ${{ !cancelled() }}
-        env:
-          CARGO_NET_OFFLINE: true
-        run: time bash .github/scripts/start_cargo.sh cargo test --locked --package kexatd of_two_saves_of_one_pair_at_the_same_time_exactly_one_is_done
+        run: |
+          bash .github/scripts/start_cargo.sh cargo test --package kexat-store --locked --test short_memory --no-run
+          time bash .github/scripts/start_cargo.sh cargo test --package kexat-store --locked --test short_memory
+          time bash .github/scripts/start_cargo.sh cargo test --package kexat-store --locked --test short_memory a_failed_check_at_the_last_open_of_a_setup_keeps_its_name
       - name: Check the format
         if: ${{ !cancelled() }}
         run: bash .github/scripts/start_cargo.sh cargo fmt --all --check
-      - name: Stack of the finished kexatd, from its machine code
-        if: ${{ !cancelled() && runner.os == 'macOS' }}
-        env:
-          CARGO_NET_OFFLINE: true
-        run: |
-          bash .github/scripts/start_cargo.sh cargo build --release --locked --package kexatd
-          xcrun otool -tvV target/release/kexatd > "$RUNNER_TEMP/kexatd.txt"
-          python3 -I measure/stack_depth.py < "$RUNNER_TEMP/kexatd.txt"
-  linux:
-    if: false # Runs at 914dcd37.
-    strategy:
-      fail-fast: false
-      matrix:
-        package: [kexat-store, kexatd]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - *check
-      - *checkout
-      - *toolchain
-      - *fetch
-      - name: Run clippy
-        if: ${{ !cancelled() }}
-        env:
-          CARGO_NET_OFFLINE: true
-        run: bash .github/scripts/start_cargo.sh cargo clippy --package ${{ matrix.package }} --all-targets --locked --keep-going -- -D warnings
-      - name: Run the tests
-        if: ${{ !cancelled() }}
-        env:
-          CARGO_NET_OFFLINE: true
-        run: bash .github/scripts/start_cargo.sh cargo test --package ${{ matrix.package }} --locked --no-fail-fast
-      - name: Check the format
-        if: ${{ !cancelled() }}
-        run: bash .github/scripts/start_cargo.sh cargo fmt --package ${{ matrix.package }} --check
-      - name: Time of the test of the last open
-        if: ${{ !cancelled() && matrix.package == 'kexat-store' }}
-        env:
-          CARGO_NET_OFFLINE: true
-        run: time bash .github/scripts/start_cargo.sh cargo test --package kexat-store --locked --test short_memory a_failed_check_at_the_last_open_of_a_setup_keeps_its_name
   old-line:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -241,60 +129,172 @@ jobs:
         run: |
           bash .github/scripts/start_cargo.sh cargo test --package kexat-store --locked --test short_memory --no-run
           if time bash .github/scripts/start_cargo.sh cargo test --package kexat-store --locked --test short_memory a_failed_check_at_the_last_open_of_a_setup_keeps_its_name; then echo "::error::The test does not see the old line."; exit 1; fi
-  program:
-    if: false # Green at 1c884a95.
-    runs-on: ubuntu-24.04
+  programs:
+    strategy:
+      fail-fast: false
+      matrix:
+        # As in the job `rust`; on Linux the last steps are left out.
+        include: [{"os":"macos-26","macos":26}]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    env:
+      CARGO_NET_OFFLINE: true
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHON_MIN: "3.11"
     steps:
-      - *check
-      - *checkout
-      - *toolchain
-      - run: rustup target add aarch64-apple-darwin
-      - *fetch
-      - name: Check the format of everything
-        if: ${{ !cancelled() }}
-        run: bash .github/scripts/start_cargo.sh cargo fmt --all --check
-      - name: Run clippy for Linux
-        if: ${{ !cancelled() }}
+      # Fail closed: a private repository, a start other than a pull request against main or a push to main, or a leg on another macOS major version, or on another Linux distribution or version, ends the job here.
+      - name: Check the machine and the start of the run
         env:
-          CARGO_NET_OFFLINE: true
-        run: bash .github/scripts/start_cargo.sh cargo clippy --package kexat --all-targets --locked --keep-going -- -D warnings
-      - name: Run clippy for the Mac
-        if: ${{ !cancelled() }}
-        env:
-          CARGO_NET_OFFLINE: true
-        run: bash .github/scripts/start_cargo.sh cargo clippy --package kexat --all-targets --locked --keep-going --target aarch64-apple-darwin -- -D warnings
-      - name: Run the tests that Linux can run
-        if: ${{ !cancelled() }}
-        env:
-          CARGO_NET_OFFLINE: true
-        run: bash .github/scripts/start_cargo.sh cargo test --package kexat --locked --no-fail-fast
-  mac:
-    if: false # Runs at 1c884a95.
-    runs-on: macos-26
-    timeout-minutes: 15
-    steps:
-      - *check
-      - run: sw_vers
-      - *checkout
-      - *toolchain
-      - *fetch
-      - name: Build everything
-        env:
-          CARGO_NET_OFFLINE: true
-        run: bash .github/scripts/start_cargo.sh cargo build --workspace --locked
-      - name: Run the tests of kexat
-        env:
-          CARGO_NET_OFFLINE: true
-        run: bash .github/scripts/start_cargo.sh cargo test --package kexat --locked --no-fail-fast
-      - name: Run the setup test that depends on timing 15 times more
-        if: ${{ !cancelled() }}
-        env:
-          CARGO_NET_OFFLINE: true
+          PRIVATE: ${{ github.event.repository.private }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+          REF: ${{ github.ref }}
+          MACOS: ${{ matrix.macos }}
+          LABEL: ${{ matrix.os }}
         run: |
-          failed=0
-          for round in $(seq 15); do
-            bash .github/scripts/start_cargo.sh cargo test --package kexat --locked --test setup a_setup_works_after_kexatd_was_killed_in_the_one_before > "$RUNNER_TEMP/round" 2>&1 || { failed=$((failed + 1)); cat "$RUNNER_TEMP/round"; }
+          [ "$PRIVATE" = false ] || { echo "::error::The repository is not public."; exit 1; }
+          if ! { [ "$EVENT" = pull_request ] && [ "$BASE" = main ]; } && ! { [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; }; then
+            echo "::error::The run starts neither from a pull request against main nor from main."
+            exit 1
+          fi
+          if [ "$RUNNER_OS" = macOS ]; then
+            version=$(sed -n '/<key>ProductVersion<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' /System/Library/CoreServices/SystemVersion.plist)
+            build=$(sed -n '/<key>ProductBuildVersion<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' /System/Library/CoreServices/SystemVersion.plist)
+            echo "macOS $version build $build"
+            [ -n "$MACOS" ] && [ "${version%%.*}" = "$MACOS" ] || { echo "::error::The macOS major version is not the one this leg names."; exit 1; }
+          else
+            found=$(sed -n 's/^ID=//p' /etc/os-release)-$(sed -n 's/^VERSION_ID="\(.*\)"$/\1/p' /etc/os-release)
+            echo "Linux $found"
+            [ "$found" = "$LABEL" ] || { echo "::error::The distribution and version are not the ones this leg names."; exit 1; }
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Assert the python3 version
+        run: |
+          python3 -I -c 'import os, re, sys
+          expected = re.fullmatch(r"([0-9]+)[.]([0-9]+)", os.environ.get("PYTHON_MIN", ""))
+          if expected is None:
+              print("::error::PYTHON_MIN is not a MAJOR.MINOR version.")
+              sys.exit(1)
+          major, minor = int(expected[1]), int(expected[2])
+          print("python3", sys.version.split()[0], "minimum", f"{major}.{minor}")
+          if sys.version_info[:2] < (major, minor):
+              print("::error::python3 is older than the minimum the harness scripts need.")
+              sys.exit(1)'
+      - name: Take the scripts of this job, from the base commit where it has them
+        env:
+          BASE: 4ae04be95706ba813aa006dae76906473a860311
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          mkdir "$RUNNER_TEMP/scripts"
+          for name in check_allowlist.py check_deps.py check_fetched.py check_programs.py check_sqlcipher_build.py log_text.py setup_vault.py start_cargo.sh; do
+            from=$BASE
+            git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
+            echo "Taking $name as the commit $from has it."
+            git cat-file blob "$from:.github/scripts/$name" > "$RUNNER_TEMP/scripts/$name"
           done
-          echo "$failed of 15 rounds failed"
-          [ "$failed" -eq 0 ]
+      - name: Install the pinned toolchain
+        run: rustup toolchain install --profile minimal --no-self-update
+      - name: Fetch the packages, before anything compiles
+        run: |
+          mkdir "$RUNNER_TEMP/cargo-home" # Cargo does not check again what is already there.
+          for manifest in Cargo.toml fuzz/Cargo.toml; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$manifest"
+          done
+      - name: Check the fetched packages
+        run: |
+          python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*
+          for manifest in Cargo.toml fuzz/Cargo.toml; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$manifest" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
+          done
+      # The graph of each program alone and without its tests, as the next step builds it.
+      - name: Compare what each program is built from with the list of packages
+        run: |
+          for program in kexat kexatd; do
+            bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo tree --package "$program" --locked --prefix none --edges no-dev --format "{p} [{f}]" | python3 -I "$RUNNER_TEMP/scripts/check_allowlist.py" build
+          done
+      - name: Refuse a program with a crate or a use of SQLite that is not recorded
+        run: python3 -I "$RUNNER_TEMP/scripts/check_deps.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+      # A build runs the build scripts and the procedural macros of our own packages, and so code of the pull request in front of the checks that follow it. The lists of packages are about packages from outside and do not refuse these. Cargo names a build script here even if the manifest does not. This step does not stop source that makes the compiler or the linker start a program, for example through the name of a library in an attribute: such source is left to review.
+      - name: Refuse a build script or a procedural macro in a package of Kexat
+        run: bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --no-deps --locked --format-version 1 | python3 -I -c 'import json, sys; found = {package["name"] for package in json.load(sys.stdin)["packages"] for target in package["targets"] if {"custom-build", "proc-macro"} & set(target["kind"])}; sys.exit(" ".join(["::error::A build would run code of these packages:", *sorted(found)]) if found else 0)'
+      # The option names one more folder in which the compiler looks for its default file, `clang.cfg`. The planted file defines a macro, and the compiler prints every macro that it knows. Without the variable the macro has to be there: a compiler that never reads the file proves nothing.
+      - name: Show that the compiler of macOS follows CLANG_NO_DEFAULT_CONFIG
+        if: runner.os == 'macOS'
+        run: |
+          mkdir "$RUNNER_TEMP/clang"
+          echo "-DPLANTED_BY_A_FILE" > "$RUNNER_TEMP/clang/clang.cfg"
+          macros() { env -i PATH=/usr/bin:/bin "$@" /usr/bin/cc --config-user-dir="$RUNNER_TEMP/clang" -x c -dM -E /dev/null; }
+          without=$(macros)
+          with=$(macros CLANG_NO_DEFAULT_CONFIG=1)
+          grep PLANTED_BY_A_FILE <<< "$without" || { echo "::error::The compiler does not read the planted file even without the variable, so this step cannot show what the variable does."; exit 1; }
+          grep __clang__ <<< "$with" || { echo "::error::With the variable the compiler does not print its macros."; exit 1; }
+          if grep PLANTED_BY_A_FILE <<< "$with"; then echo "::error::The compiler reads the planted file in spite of the variable."; exit 1; fi
+      # `-vv` shows what the build scripts print, the commands of the C compiler among it, and `link-args` the command of the linker.
+      - name: Build each program by a command of its own, in a new folder
+        if: runner.os == 'macOS'
+        run: |
+          mkdir target "$RUNNER_TEMP/kexat"
+          /usr/bin/cc --version
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo rustc --package kexatd --bin kexatd --release --locked -vv -- --print link-args 2>&1 | tee "$RUNNER_TEMP/build.txt"
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo build --package kexat --bin kexat --release --locked --target-dir "$RUNNER_TEMP/kexat"
+      - name: Compare the build of SQLCipher with its record
+        if: runner.os == 'macOS'
+        run: python3 -I "$RUNNER_TEMP/scripts/check_sqlcipher_build.py" "$RUNNER_TEMP/build.txt" "$RUNNER_TEMP/cargo-home" "$(rustc --print sysroot)"
+      # These are the files that Kexat gives out: this `kexatd` is the one whose build the step above compared, and the check behind this step builds another. Nothing here runs code of the pull request.
+      - name: Sign and pack the two programs
+        if: runner.os == 'macOS'
+        run: |
+          cp target/release/kexatd "$RUNNER_TEMP/kexat/release/"
+          codesign --force --sign - --options runtime "$RUNNER_TEMP/kexat/release/kexat" "$RUNNER_TEMP/kexat/release/kexatd"
+          archive=kexat-$(sed -n 's/^VERSION=//p' install.sh)-aarch64-apple-darwin.tar.gz
+          mkdir "$RUNNER_TEMP/archive"
+          cd "$RUNNER_TEMP/archive"
+          tar -czf "$archive" -C "$RUNNER_TEMP/kexat/release" kexat kexatd
+          shasum -a 256 "$archive" | tee "$archive.sha256"
+      # It builds both programs again, in the folder `target`, which holds SQLCipher already. It is the last check. The next step hands on the archive, and every step behind that one runs code of the pull request as a matter of course, which could change the archive, the scripts or the variables of the steps after it.
+      - name: Refuse a program that holds SQLCipher or test code it may not hold
+        if: runner.os == 'macOS'
+        run: |
+          python3 -I "$RUNNER_TEMP/scripts/check_programs.py" bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+          # The same rules for the two files in the archive, which come from other builds.
+          mkdir "$RUNNER_TEMP/packed"
+          tar -xzf "$RUNNER_TEMP/archive/"*.tar.gz -C "$RUNNER_TEMP/packed"
+          python3 -I - "$RUNNER_TEMP" <<'END'
+          import sys
+          sys.path.append(sys.argv[1] + "/scripts")
+          from check_programs import check_program
+          sys.exit("\n".join(line for name in ("kexat", "kexatd") for line in check_program(name, f"{sys.argv[1]}/packed/{name}")) or None)
+          END
+      # For the job `install` and, from a run on main, for the release workflow, which takes it only when the whole run has succeeded. A job that is repeated replaces the archive of the attempt before.
+      - name: Hand on the archive
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs
+          path: ${{ runner.temp }}/archive
+          if-no-files-found: error
+          overwrite: true
+          retention-days: ${{ github.event_name == 'push' && 7 || 1 }}
+      # `kexatd` reads the compile options of its SQLCipher whenever it opens the vault, and refuses one that is missing or forbidden (ADR 0013, amendment of 2026-12-24, item 5). The vault is empty, and the last line fails when no `kexatd` runs. Every Mac has the folder `Application Support`, so Kexat does not make it.
+      - name: Make a vault with the two release programs
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p "$RUNNER_TEMP/home/Library/Application Support"
+          # The script answers the prompts for a master password. It accepts a setup without a prompt only until the code that asks for one is on main.
+          python3 -I -B "$RUNNER_TEMP/scripts/setup_vault.py" env -i HOME="$RUNNER_TEMP/home" "$RUNNER_TEMP/kexat/release/kexat" setup
+          pkill -x kexatd
+      # The tests read programs with the tools of macOS here; the job script-tests runs them on Linux.
+      - name: Test the check of the built programs on macOS
+        if: runner.os == 'macOS'
+        run: python3 -I -B -m unittest discover -s .github/scripts -p test_check_programs.py
+      - name: Show that wrong programs are refused
+        if: runner.os == 'macOS'
+        run: python3 -I .github/scripts/try_wrong_programs.py bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo
+
+  # Installs Kexat as a person does: the real install.sh, with the real address of the release, and then `kexat setup` in a new shell (ADR 0059, amendment of 2027-01-01). The programs are those of the job `programs`. They were built on macOS 26; macOS 15 is the oldest version that the installer accepts, and macOS 27 the newest that there is. A settings file of curl sends the address to a server on this machine and trusts its certificate, so the installer needs no switch for a test. A pull request of documents alone waits for no Mac: on Linux the job does nothing.

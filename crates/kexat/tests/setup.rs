@@ -47,6 +47,7 @@ const OTHER_BUILD: &str = "The programs kexat and kexatd are not of the same ver
 const DAMAGED: &str = "Kexat cannot open the vault in ~/Library/Application Support/kexat: restart your Mac and run the command again, and only if this comes back, rename the folder vault in there to vault-old, keep it, restart your Mac and run kexat setup to start with an empty vault.";
 const NOT_SAVED: &str = "No vault was made: free some space on the disk, close other programs and run kexat setup again, and if this comes back, move vault.new out of ~/Library/Application Support/kexat, if it is there, and run kexat setup once more.";
 const ANSWER_LOST: &str = "The answer to this setup was lost, but there is a vault: run kexat list to see whether your master password opens it.";
+const UNKNOWN: &str = "The answer to this setup was lost, so it is not known whether there is a vault: run kexat setup again to find out.";
 const NOT_READY: &str = "The setup did not finish and there is no vault yet: run kexat setup again, and if this comes back, restart your Mac.";
 const NO_TERMINAL: &str = "Kexat asks for the master password in a terminal on macOS and has none here, so nothing was done: open a Terminal window and run the command there.";
 const BROKEN_ENTRY: &str = "A master password has 15 to 128 characters, and each one is an English letter without an accent, a digit, a space or a common sign such as ! or -. An entry did not keep to this, so no vault was made: run kexat setup again.";
@@ -513,6 +514,20 @@ fn a_setup_is_sent_as_typed_and_a_lost_answer_is_named() {
     }
 }
 
+/// After the questions `kexat` starts no program (ADR 0045, amendment of 2027-01-01 on the input of a
+/// password, point 2), so it cannot tell what became of the vault.
+#[test]
+fn a_setup_starts_no_kexatd_after_a_lost_answer() {
+    let home = Home::new("gone");
+    let socket = home.socket();
+    let none = iter::once(VaultState::Uninitialized);
+    made_up_kexatd(&home, none, move |_closed| {
+        fs::remove_file(&socket).unwrap()
+    });
+    assert_eq!(home.start_setup().end(), late_problem(UNKNOWN));
+    assert_eq!(home.pkill("bin/kexatd"), Some(1));
+}
+
 #[test]
 fn two_different_entries_make_no_vault() {
     let home = Home::new("entries");
@@ -607,11 +622,13 @@ fn a_setup_works_after_kexatd_was_killed_in_the_one_before() {
             thread::sleep(time.mul_f64(f64::from(moment) / 4.0));
             home.pkill("bin/kexatd");
             let end = setup.end();
-            let (mut ends, next) = if home.folder().join("vault").exists() {
-                let ends = vec![done(), late_problem(ANSWER_LOST)];
-                (ends, problem(VAULT_EXISTS))
+            // Nothing starts `kexatd` after the questions, so the state is not known then.
+            let mut ends = vec![late_problem(UNKNOWN)];
+            let next = if home.folder().join("vault").exists() {
+                ends.push(done());
+                problem(VAULT_EXISTS)
             } else {
-                (vec![late_problem(NOT_READY)], done())
+                done()
             };
             if !is_typed {
                 ends.push(problem(NOT_STARTED));
