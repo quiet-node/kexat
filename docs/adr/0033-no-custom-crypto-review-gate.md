@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-07 (project rule, F1 RT-8, F5 decision panel, F1 decision panel: external cryptography review is a release gate). Review itself pending (F5/SP-11). Amended 2026-12-08 (PD-45, see Amendment). External review gate superseded by ADR 0042 (2026-12-08, PD-46); the no-custom-cryptography rule stands. Amended 2026-12-09 (PD-50, PD-51, see Amendment): primitives come from the Rust set of ADR 0045 in the core.
+Accepted 2026-12-07 (project rule, F1 RT-8, F5 decision panel, F1 decision panel: external cryptography review is a release gate). Review itself pending (F5/SP-11). Amended 2026-12-08 (PD-45, see Amendment). External review gate superseded by ADR 0042 (2026-12-08, PD-46); the no-custom-cryptography rule stands. Amended 2026-12-09 (PD-50, PD-51, see Amendment): primitives come from the Rust set of ADR 0045 in the core. Amended 2027-01-01 (see Amendment; Proposed until the CTO session's approval comment, PRD PD-112): Argon2id also for the key file of 0.0.x.
 
 ## Date
 
@@ -70,3 +70,9 @@ The project has no budget for outside reviewers (PRD PD-46). ADR 0042 supersedes
 - **The rule is unchanged.** No custom cryptographic primitives, constructions or file formats; every composition in SEC 5.7 keeps its documented test vectors, checked against independent implementations (RFC 9180 HPKE and age among them), and the internal adversarial review of ADR 0042. A blocking internal finding blocks build and release. Swapping the library under a composition does not change the composition, but the vectors are re-run against the new library before build.
 - **Randomness and comparison.** "System CSPRNG only" is met through getrandom; constant-time comparison of MACs, tags and tokens is met through subtle. The Argon2id and PBKDF2 use for reading Bitwarden exports stays in the parser helper.
 - **Audit status.** Every audit claim about a crate in the set is UNVERIFIED unless ADR 0045 cites a fetched primary source. No claim that a crate is audited enters SEC 11 on the strength of this ADR.
+
+## Amendment (2027-01-01): Argon2id for the key file of 0.0.x
+
+**Status of this amendment.** An engineering matter, **Proposed** until the CTO session accepts it under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment.
+
+Two places of this ADR keep Argon2id to the reading of Bitwarden exports in the helper: the list under Security and operational implications, and the amendment of 2026-12-09. In 0.0.x `kexatd` also runs it, for the key file under the master password and for nothing else (ADR 0045, amendment "Argon2id for the master password"; ADR 0008, amendment "the key file under a master password"). PBKDF2 stays with the import. The rule against custom cryptography is unchanged, and so is the database, which still takes a raw key.

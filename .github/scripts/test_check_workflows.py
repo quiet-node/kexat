@@ -387,7 +387,7 @@ PROGRAMS_JOB = (
         include: ${{ fromJSON(needs.range.outputs.docs_only == 'true' && '[{"os":"ubuntu-24.04"}]' || '[{"os":"macos-26","macos":26}]') }}""", RUST_JOB)
     .split("      # Cargo merges the features")[0]
     .replace("Take the scripts of this job as the base commit has them", "Take the scripts of this job, from the base commit where it has them")
-    .replace("check_allowlist.py check_fetched.py log_text.py", "check_allowlist.py check_deps.py check_fetched.py check_programs.py check_sqlcipher_build.py log_text.py")
+    .replace("check_allowlist.py check_fetched.py log_text.py", "check_allowlist.py check_deps.py check_fetched.py check_programs.py check_sqlcipher_build.py log_text.py setup_vault.py")
     + """\
       # The graph of each program alone and without its tests, as the next step builds it.
       - name: Compare what each program is built from with the list of packages
@@ -463,7 +463,8 @@ PROGRAMS_JOB = (
         if: runner.os == 'macOS'
         run: |
           mkdir -p "$RUNNER_TEMP/home/Library/Application Support"
-          env -i HOME="$RUNNER_TEMP/home" "$RUNNER_TEMP/kexat/release/kexat" setup
+          # The script answers the prompts for a master password. It accepts a setup without a prompt only until the code that asks for one is on main.
+          python3 -I -B "$RUNNER_TEMP/scripts/setup_vault.py" env -i HOME="$RUNNER_TEMP/home" "$RUNNER_TEMP/kexat/release/kexat" setup
           pkill -x kexatd
       # The tests read programs with the tools of macOS here; the job script-tests runs them on Linux.
       - name: Test the check of the built programs on macOS
@@ -550,6 +551,21 @@ INSTALL_JOB = """\
       - uses: actions/checkout@PIN
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Take the script of this job, from the base commit where it has it
+        if: runner.os == 'macOS'
+        env:
+          BASE: ${{ needs.range.outputs.base }}
+          HEAD: ${{ needs.range.outputs.head }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" || ! git cat-file -e "$HEAD^{commit}"; then echo "::error::A compared commit is not in the checkout."; exit 2; fi
+          mkdir "$RUNNER_TEMP/scripts"
+          for name in setup_vault.py; do
+            from=$BASE
+            git cat-file -e "$BASE:.github/scripts/$name" 2>/dev/null || from=$HEAD # First introduction.
+            echo "Taking $name as the commit $from has it."
+            git cat-file blob "$from:.github/scripts/$name" > "$RUNNER_TEMP/scripts/$name"
+          done
       - name: Take the archive of the job programs
         if: runner.os == 'macOS'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -567,9 +583,11 @@ INSTALL_JOB = """\
           python3 -I -m http.server 8443 --bind 127.0.0.1 --directory www --tls-cert cert.pem --tls-key key.pem &
           trap 'kill %1' EXIT
           printf 'connect-to = "github.com:443:127.0.0.1:8443"\\ncacert = "%s"\\nretry = 5\\nretry-connrefused\\n' "$RUNNER_TEMP/cert.pem" > curl/.curlrc
+          python=$(command -v python3) # The shortened PATH below may not hold it.
           export PATH=/usr/bin:/bin:/usr/sbin:/sbin
           SHELL=/bin/zsh CURL_HOME=$RUNNER_TEMP/curl sh < "$GITHUB_WORKSPACE/install.sh" # The machine names bash as its shell.
-          zsh -ic 'kexat setup' # A new shell that reads ~/.zshrc, as a new Terminal window does.
+          # The script answers the prompts for a master password. It accepts a setup without a prompt only until the code that asks for one is on main.
+          "$python" -I -B "$RUNNER_TEMP/scripts/setup_vault.py" zsh -ic 'kexat setup' # A new shell that reads ~/.zshrc, as a new Terminal window does.
           pkill -x kexatd # Fails when none runs."""
 
 # The whole release workflow.
@@ -749,6 +767,8 @@ ROOT_SETTINGS = (
     {"lints": LINTS, "profile": None},
     # The settings of the release build (ADR 0044, the amendment of 2026-12-31 with that name).
     {"lints": LINTS, "profile": {"release": {"opt-level": 3, "debug-assertions": False, "overflow-checks": False, "panic": "abort", "codegen-units": 1}}},
+    # The same, with Argon2id optimised in development builds, because the tests start those (ADR 0044, the amendment of 2027-01-02 with that name).
+    {"lints": LINTS, "profile": {"release": {"opt-level": 3, "debug-assertions": False, "overflow-checks": False, "panic": "abort", "codegen-units": 1}, "dev": {"package": {"argon2": {"opt-level": 3}, "blake2": {"opt-level": 3}}}}},
 )
 # The one crate that may hold `unsafe` code (AGENTS.md section 7.1).
 UNSAFE_CRATE = "crates/kexat-sys/Cargo.toml"
@@ -885,9 +905,9 @@ BEFORE_THE_LAST_CHECK = {
 
 
 def steps_up_to_the_last_check(harness, job):
-    """Return the first line of each step of a job up to the last one that checks. A step checks when it uses the folder with the scripts of the base commit for more than the start of Cargo, or when it runs clippy or the format check."""
+    """Return the first line of each step of a job up to the last one that checks. A step checks when it uses the folder with the scripts of the base commit for more than the start of Cargo or of a setup, or when it runs clippy or the format check. The script of the setup starts the built program itself, so it can only come after these checks."""
     steps = job_text(harness, job).split("\n      - ")[1:]
-    checks = [place for place, step in enumerate(steps) if re.search(r"RUNNER_TEMP\W*scripts(?!/start_cargo\.sh)|cargo (?:clippy|fmt)", step)]
+    checks = [place for place, step in enumerate(steps) if re.search(r"RUNNER_TEMP\W*scripts(?!/(?:start_cargo\.sh|setup_vault\.py)\b)|cargo (?:clippy|fmt)", step)]
     return [step.split("\n")[0] for step in steps[: checks[-1] + 1]]
 
 
