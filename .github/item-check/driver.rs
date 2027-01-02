@@ -202,7 +202,7 @@ impl<'tcx> Uses<'tcx> {
         let functions: Vec<(Span, LocalDefId)> = tcx
             .hir_body_owners()
             .filter(|id| matches!(tcx.def_kind(*id), DefKind::Fn | DefKind::AssocFn))
-            .map(|id| (tcx.hir_span_with_body(tcx.local_def_id_to_hir_id(id)).source_callsite(), id))
+            .map(|id| (tcx.hir_span_with_body(tcx.local_def_id_to_hir_id(id)), id))
             .collect();
         let end = LocalExpnId::fresh_empty().as_u32();
         for number in 1..end {
@@ -218,11 +218,18 @@ impl<'tcx> Uses<'tcx> {
             if !self.outside(id) { continue; }
             let packages = BTreeSet::from([tcx.crate_name(id.krate).to_string()]);
             // The innermost function counts. One macro of Kexat can write several, and then all of them have the same place.
-            let around: Vec<_> = functions.iter().filter(|(span, _)| span.contains(call)).collect();
+            // A function that the macro itself writes, as a derive does, does not hold the call.
+            let started = LocalExpnId::from_u32(number).to_expn_id();
+            let around: Vec<_> = functions
+                .iter()
+                .filter(|(span, _)| !span.ctxt().outer_expn().is_descendant_of(started))
+                .map(|(span, function)| (span.source_callsite(), function))
+                .filter(|(span, _)| span.contains(call))
+                .collect();
             let size = |span: Span| span.hi() - span.lo();
             let least = around.iter().map(|(span, _)| size(*span)).min();
             for (_, function) in around.iter().filter(|(span, _)| Some(size(*span)) == least) {
-                self.add(*function, "macro", self.path(id), &packages);
+                self.add(**function, "macro", self.path(id), &packages);
             }
             if around.is_empty() { self.add(CRATE_DEF_ID, "loose macro", format!("{} at {line}", self.path(id)), &packages); }
         }

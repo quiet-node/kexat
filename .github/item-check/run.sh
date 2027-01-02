@@ -26,7 +26,7 @@ mkdir "$out/records"
 
 rustup toolchain install "$nightly" --profile minimal --component rustc-dev,llvm-tools --target "$target" --no-self-update
 root=$(rustc "+$nightly" --print sysroot)
-# The release check compares the version in the file with the one that ships, so the file has to be right (ADR 0054, the same amendment, item 4).
+# The mode `workspace` compares the version in the file with the one that ships, so the file has to be right (ADR 0054, the same amendment, item 4).
 if [[ $("$root/bin/rustc" --version) != "rustc $version-nightly "* ]]; then
   echo "::error::$nightly calls itself another version than nightly.txt says."
   exit 1
@@ -47,6 +47,13 @@ case "$mode" in
     python3 -I "$here/check_proof.py" "$here/list.toml" "$out/records" src
     ;;
   workspace)
+    # The check reads with the same minor version that ships (ADR 0054, the same amendment, item 4). A new toolchain comes first and the pin after it, so a pull request gets a warning. No release is built from a commit on main whose run is red.
+    stable=$(sed -n 's/^channel = "\([0-9]*\.[0-9]*\)\.[0-9]*"$/\1/p' rust-toolchain.toml)
+    if [ "$stable" != "${version%.*}" ]; then
+      if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then level=warning; else level=error; fi
+      echo "::$level::The item check reads with the compiler $version, and rust-toolchain.toml names ${stable:-no version}.x. Move the pin in nightly.txt."
+      if [ "$level" = error ]; then exit 1; fi
+    fi
     start_cargo metadata --filter-platform "$target" --format-version 1 --locked > "$out/metadata.json"
     python3 -I "$here/targets.py" "$out"
     own=$(cat "$out/own")
