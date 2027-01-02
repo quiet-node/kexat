@@ -2311,7 +2311,7 @@ Accepted by the maintainers (PRD PD-187). It takes effect when the pull request 
 
 ## Amendment (2027-01-02): `kexat change` and `kexat delete`
 
-**Status of this amendment.** Points 1 and 2 and the lines on the screen in point 4 are **accepted** by the maintainers' decision of 2027-01-02, recorded on ticket #678 and in PRD PD-189. Three details of them are not named there: that the usernames are shown also when only one login has the name, the two quotes for an empty username, and the limit of 100 logins. These details, points 3, 5 and 6, and the rest of point 4 are engineering matters and **Proposed** until the CTO session accepts them under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. This section holds for 0.0.1 and the builds that correct it, and takes effect with the merge of the two commands.
+**Status of this amendment.** Points 1 and 2 are **accepted** by the maintainers' decision of 2027-01-02, recorded on ticket #678 and in PRD PD-189. So is, in points 3 and 4, that both commands warn before the master password is asked, and what the two warnings say. Three details of points 1 and 2 are not named there: that the usernames are shown also when only one login has the name, the two quotes for an empty username, and the limit of 100 logins. These details, the exact wording of every line on the screen, the rest of points 3 and 4, and points 5 and 6 are engineering matters and **Proposed** until the CTO session accepts them under PRD PD-112, with an approval comment that names the head commit of the pull request that adds this section; accepted with that comment. This section holds for 0.0.1 and the builds that correct it, and takes effect with the merge of the two commands.
 
 **Context.** The amendment of 2026-12-31, item 1, gives 0.0.1 commands that change and delete a record and bring back an earlier version or a deleted record. The maintainers have moved the second half to 0.0.2. So in 0.0.1 a change or a delete is final, and the commands have to say so. The requests and their answers are in ADR 0060, "`set_value` and `delete_item` in 0.0.1".
 
@@ -2369,7 +2369,7 @@ Accepted by the maintainers (PRD PD-187). It takes effect when the pull request 
 
 - There is no undo. A typing mistake that is made twice in the new password is found only when the website refuses it, and the old password is then gone from the vault.
 - Older copies of the vault, such as a backup, still hold the old password or the deleted login, and each opens with the master password that it had.
-- When somebody puts an older copy in the place of the vault, Kexat does not notice it.
+- When somebody puts an older copy in the place of the vault, Kexat does not notice it. One older page of the database of the same vault can do the same to a single login: its old password, or the deleted login, is back. That takes the right to write the file, and no key.
 - The old sealed bytes can stay on the disk: in free parts of the database, in its log until a later save empties it, and in snapshots and freed blocks of the disk. The master password still opens them. So no sentence says that anything is erased.
 - A full disk can stop a delete too, because the database writes before it frees room.
 

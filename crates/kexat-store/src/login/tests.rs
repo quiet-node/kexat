@@ -1321,6 +1321,28 @@ fn a_damaged_login_ends_the_change_and_the_delete_that_meet_it() {
     }
     assert!(rows(&vault) == before);
 
+    // No random id comes after this one, so a login that is named with its username is found before it.
+    let place = Place::with_vault("login-edit-row-behind");
+    let mut vault = filled(&place, &[("made-up name", "first")]);
+    run(
+        &vault,
+        &format!(
+            "INSERT INTO login SELECT x'{}', version_id, sealed FROM login",
+            "FF".repeat(16)
+        ),
+    );
+    let behind = rows(&vault).split_off(1);
+    assert_eq!(behind.len(), 1);
+    let asked = Some("first");
+    let changed = change(&mut vault, "made-up name", asked, b"made-up new");
+    assert_eq!(changed, Ok(Edited::Done));
+    assert!(rows(&vault).split_off(1) == behind);
+    let found = search(&vault, "made-up name", asked);
+    assert_eq!(found, one("first", b"made-up new"));
+    let deleted = delete(&mut vault, "made-up name", asked);
+    assert_eq!(deleted, Ok(Edited::Done));
+    assert!(rows(&vault) == behind);
+
     let place = Place::with_vault("login-edit-page");
     let whole = save_long(&place);
     let file = place.vault().join(DATABASE);
