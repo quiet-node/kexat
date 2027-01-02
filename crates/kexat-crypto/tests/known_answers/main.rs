@@ -95,6 +95,7 @@ fn check_sha256_chain(text: &str) -> usize {
 fn check_argon2id(text: &str) -> usize {
     let lines: Vec<Vec<&str>> = text
         .lines()
+        .filter(|line| !line.starts_with('#'))
         .map(|line| line.split('\t').collect())
         .filter(|cells: &Vec<&str>| cells[..2] == ["ok", "-"])
         .collect();

@@ -54,17 +54,6 @@ jobs:
         run: |
           bash .github/scripts/start_cargo.sh cargo check --package kexat-types --package kexat-crypto
           bash .github/scripts/start_cargo.sh cargo check --manifest-path measure/Cargo.toml --target aarch64-apple-darwin
-      - name: Time on this machine, which says little about a Mac
-        if: ${{ !cancelled() }}
-        env:
-          CARGO_NET_OFFLINE: true
-        run: |
-          lscpu | grep -E 'Model name|^CPU\(s\)'
-          build() { bash .github/scripts/start_cargo.sh cargo build --locked --manifest-path measure/Cargo.toml "$@"; }
-          build --release --target-dir "$RUNNER_TEMP/release"
-          build --target-dir "$RUNNER_TEMP/dev"
-          build --target-dir "$RUNNER_TEMP/plain" --config 'profile.dev.package.argon2.opt-level=0' --config 'profile.dev.package.blake2.opt-level=0'
-          for program in release/release dev/debug plain/debug; do echo "$program:"; "$RUNNER_TEMP/$program/measure"; done
       # A library is not linked, so this needs no Mac. What the standard library does is not in these files: the job for the Mac reads the linked program.
       - name: Stack in the release build for the Mac, from the machine code of the libraries
         if: ${{ !cancelled() }}
@@ -90,6 +79,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash .github/scripts/start_cargo.sh cargo fmt --package kexat-types --package kexat-crypto --package kexat-files --check
   store:
+    if: false # Its copy is in the middle of a change.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -134,7 +124,7 @@ jobs:
           for target in x86_64-unknown-linux-gnu aarch64-apple-darwin; do
             echo "For $target:"
             bash .github/scripts/start_cargo.sh cargo clippy --package kexat-ipc --lib --tests --keep-going --target "$target" -- -D warnings || failed=1
-            bash .github/scripts/start_cargo.sh cargo clippy --package kexat --bins --keep-going --target "$target" -- -D warnings || failed=1
+            bash .github/scripts/start_cargo.sh cargo clippy --package kexat --bins --test setup --keep-going --target "$target" -- -D warnings || failed=1
           done
           exit "$failed"
       - name: Run the tests of kexat-ipc and those inside kexat

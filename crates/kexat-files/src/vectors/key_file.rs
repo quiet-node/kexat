@@ -87,7 +87,10 @@ fn the_vectors_of_the_key_file_hold() {
              associated_data\tcase"
         )
     );
-    let kinds: Vec<Kind> = lines.map(check).collect();
+    let kinds: Vec<Kind> = lines
+        .filter(|line| !line.starts_with('#'))
+        .map(check)
+        .collect();
     let count = |kind| kinds.iter().filter(|it| **it == kind).count();
     // A case that is lost changes one of the numbers.
     assert_eq!(count(Kind::Argon2id), 2);
@@ -98,7 +101,7 @@ fn the_vectors_of_the_key_file_hold() {
 
 #[test]
 fn a_damaged_cell_fails_in_every_line() {
-    for line in VECTORS.lines().skip(1) {
+    for line in VECTORS.lines().filter(|line| !line.starts_with('#')) {
         // The cells that `check` reads in such a line, apart from the name of the case.
         let cells: &[usize] = match check(line) {
             Kind::Argon2id | Kind::NotOpened => &[0, 1],

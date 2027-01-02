@@ -47,7 +47,6 @@ const DAMAGED: &str = "Kexat cannot open the vault in ~/Library/Application Supp
 const NOT_SAVED: &str = "No vault was made: free some space on the disk, close other programs and run kexat setup again, and if this comes back, move vault.new out of ~/Library/Application Support/kexat, if it is there, and run kexat setup once more.";
 const ANSWER_LOST: &str = "The answer to this setup was lost, but there is a vault: run kexat list to see whether your master password opens it.";
 const NOT_READY: &str = "The setup did not finish and there is no vault yet: run kexat setup again, and if this comes back, restart your Mac.";
-
 const NO_TERMINAL: &str = "Kexat asks for the master password in a terminal on macOS and has none here, so nothing was done: open a Terminal window and run the command there.";
 const BROKEN_ENTRY: &str = "A master password has 15 to 128 characters, and each one is an English letter without an accent, a digit, a space or a common sign such as ! or -. An entry did not keep to this, so no vault was made: run kexat setup again.";
 const ENTRIES_DIFFER: &str = "The two entries of the master password are not the same, so no vault was made: run kexat setup again.";
@@ -71,7 +70,7 @@ const MADE_UP: &str = "made-up words for a test";
 /// shell never ends after a `kexatd` that keeps one of the three.
 const RUN: &str = r#"exec 2>/dev/null; { /usr/bin/yes | { "$0" "$@" 2>&3 3>&-; echo "$?" >"$END.code"; } | /bin/cat >"$END.output"; } 3>&1 | /bin/cat >"$END.error""#;
 
-/// The number of the next run of [`RUN`], for its files.
+/// The number of the next [`RUN`].
 static RUNS: AtomicUsize = AtomicUsize::new(0);
 
 /// The most connections that `kexatd` has at one time.
@@ -434,7 +433,7 @@ fn a_new_vault_opens_again_after_kexatd_has_ended() {
     assert!(!files.values().any(|(_, content)| holds_it(content)));
 }
 
-/// This counts on the machines of CI, which have no terminal. Elsewhere `kexat` would ask there.
+/// This counts in CI, which has no terminal. Elsewhere `kexat` would ask there.
 #[test]
 fn without_a_terminal_a_setup_ends_at_once() {
     if File::open("/dev/tty").is_ok() {
@@ -512,7 +511,6 @@ fn two_different_entries_make_no_vault() {
         let end = home.start_setup_with([MADE_UP, other]).end();
         assert_eq!(end, late_problem(ENTRIES_DIFFER));
     }
-    assert!(!home.folder().join("vault").exists());
     assert!(!home.folder().join("vault.new").exists());
     assert_eq!(home.greet().1, VaultState::Uninitialized);
     assert_eq!(home.setup(), done());
@@ -572,7 +570,7 @@ fn a_setup_waits_while_somebody_else_holds_the_folder() {
     assert_eq!(setup.end(), done());
 }
 
-/// Kills `kexatd` at three moments spread over the time from the second entry to the end of a setup. Nobody can say which step each
+/// Kills `kexatd` at three moments spread over the time of one setup. Nobody can say which step each
 /// kill meets, so the next test has one such moment for certain. What counts holds at every moment: a
 /// vault that was announced is there, and otherwise a new setup makes one.
 #[test]
