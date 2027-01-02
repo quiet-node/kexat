@@ -8,6 +8,40 @@ defaults:
   run:
     shell: bash
 jobs:
+  trial:
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      CARGO_NET_OFFLINE: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install --profile minimal --no-self-update
+      - name: Scripts
+        run: |
+          mkdir "$RUNNER_TEMP/scripts"
+          cp .github/scripts/*.py .github/scripts/start_cargo.sh "$RUNNER_TEMP/scripts"
+          git archive HEAD .github/item-check | tar -x -C "$RUNNER_TEMP/scripts" --strip-components 1
+      - name: Fetch the packages, before anything compiles
+        run: |
+          mkdir "$RUNNER_TEMP/cargo-home" # Cargo does not check again what is already there.
+          for manifest in Cargo.toml fuzz/Cargo.toml; do
+            if [ ! -e "$manifest" ]; then continue; fi
+            CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$manifest"
+          done
+      - name: Fetch and check the packages of the test programs of the item check
+        if: runner.os == 'macOS'
+        run: |
+          bash "$RUNNER_TEMP/scripts/item-check/run.sh" unpack "$RUNNER_TEMP/proof"
+          CARGO_NET_OFFLINE=false bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo fetch --locked --manifest-path "$RUNNER_TEMP/proof/Cargo.toml"
+          (cd "$RUNNER_TEMP/proof" && python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" "$RUNNER_TEMP"/cargo-home/registry/src/*)
+          bash "$RUNNER_TEMP/scripts/start_cargo.sh" cargo metadata --locked --all-features --format-version 1 --manifest-path "$RUNNER_TEMP/proof/Cargo.toml" | python3 -I "$RUNNER_TEMP/scripts/check_fetched.py" graph "$RUNNER_TEMP"/cargo-home/registry/src/*
+      - name: Refuse a use that is not recorded
+        run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash "$RUNNER_TEMP/scripts/item-check/run.sh" workspace "$RUNNER_TEMP/item-check"
+      - name: Show that the item check refuses what it has to refuse
+        if: always()
+        run: CARGO_HOME="$RUNNER_TEMP/cargo-home" bash .github/item-check/run.sh proof "$RUNNER_TEMP/proof-records" "$RUNNER_TEMP/proof"
   packages:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

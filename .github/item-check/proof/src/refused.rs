@@ -506,7 +506,7 @@ mod macro_hidden_in_a_second_function {
     pub fn g() { own!(); }
 }
 
-// macro of f | macro typenum::assert_type_eq in .*::f::g$
+// macro of f | macro typenum::assert_type_eq in .*::f::g \(inside other code\)$
 mod macro_in_an_inner_function {
     use chacha20poly1305::aead::array::typenum;
     pub fn f() { fn g() { typenum::assert_type_eq!(typenum::U1, typenum::U1); } g(); typenum::assert_type_eq!(typenum::U1, typenum::U1); }
