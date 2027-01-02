@@ -11,8 +11,8 @@ mod made_up;
 
 const CASE: &str = "KEXAT_TEST_START_RESULT";
 
-/// Look for a vault in the folder, which is none, open it, and make a new one in it. None of them looks at the
-/// folder or puts anything into it before SQLCipher has started.
+/// Look for a vault in the folder, which is none, open it, and make a new one in it. None of them
+/// looks at the folder or puts anything into it before SQLCipher has started.
 fn request(folder: &Path) -> [Option<StoreError>; 3] {
     [
         kexat_store::look(folder).err(),

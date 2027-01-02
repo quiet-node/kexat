@@ -79,7 +79,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash .github/scripts/start_cargo.sh cargo fmt --package kexat-types --package kexat-crypto --package kexat-files --check
   store:
-    if: false # Its copy is in the middle of a change.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

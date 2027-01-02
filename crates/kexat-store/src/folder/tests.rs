@@ -276,7 +276,7 @@ fn a_wrong_password_changes_nothing_and_the_right_one_opens_afterwards() {
     // One more character, another case, and one character less of the buffer.
     for (wrong, length) in [
         (&b"made-up master password "[..], 24),
-        (b"made-up Master password", 23),
+        (&b"made-up Master password"[..], 23),
         (PASSWORD, 22),
     ] {
         let refused = super::open(&place.vault(), typed(wrong), length).err();
@@ -573,7 +573,7 @@ fn a_missing_or_damaged_file_is_refused() {
     let longer = [&key_file[..], &[0]].concat();
     let without_id = [&key_file[..9], &[0; 16], &key_file[25..]].concat();
     // Version 1 had the master key in the clear, here a made-up one. No code reads it any more.
-    let version_1 = [b"KEXATKEY", &[1][..], &[0x11; 16], &[0x22; 32]].concat();
+    let version_1 = [&b"KEXATKEY"[..], &[1], &[0x11; 16], &[0x22; 32]].concat();
     // `None` stands for no file.
     let mut cases = vec![
         (KEY_FILE, None, DataMissing(0)),

@@ -176,10 +176,10 @@ pub fn look(folder: &Path) -> Result<(), StoreError> {
     check_database(&folder)
 }
 
-/// Opens the vault in `folder`, an absolute path as in [`create`], with a password as there. It never makes a missing or
-/// damaged file good. The changes that a killed process left in the write-ahead log stay there until the
-/// next save or [`Store::close`], and a vault that is refused keeps its log and its database as they
-/// are.
+/// Opens the vault in `folder`, an absolute path as in [`create`], with a password as there. It never
+/// makes a missing or damaged file good. The changes that a killed process left in the write-ahead log
+/// stay there until the next save or [`Store::close`], and a vault that is refused keeps its log and
+/// its database as they are.
 ///
 /// A process opens a vault once at a time: SQLite loses its locks on a file when another handle to
 /// that file closes, and every open makes such a handle for its checks.
@@ -192,8 +192,8 @@ pub fn look(folder: &Path) -> Result<(), StoreError> {
 /// 11 for the check that the key file fails, and 12 when the two files name different vaults.
 /// [`StoreError::KeyNotOpened`] when the key file does not open with the password, before any look at
 /// the database. [`StoreError::Storage`] when `folder` is not absolute, has no name at its end or a
-/// name that ends in `.new`, the password is none, and when the system refuses a step. Else the error of the database, of which
-/// [`StoreError::Damaged`] stands for a damaged one and for a wrong key.
+/// name that ends in `.new`, the password is none, and when the system refuses a step. Else the error
+/// of the database, of which [`StoreError::Damaged`] stands for a damaged one and for a wrong key.
 pub fn open(folder: &Path, password: SecretBuf, length: usize) -> Result<OpenVault, StoreError> {
     let (parent, folder) = find(folder)?;
     // The vault got its name by a rename, and only the flush of the folder around it keeps that
