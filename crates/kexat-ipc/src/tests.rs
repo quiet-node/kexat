@@ -653,12 +653,12 @@ fn valid(reader: Reader) -> Vec<(Vec<u8>, Outcome)> {
 #[test]
 fn one_example_of_each_message_has_the_bytes_of_the_record() {
     let is = |bytes: Vec<u8>, expected: &str| assert_eq!(bytes, hex(expected), "{expected}");
-    let expected = "00000012 0001 0001 0000000000000001 0010 00000004 00000001 0011 00000002 0001";
+    let expected = "00000012 0001 0001 0000000000000001 0010 00000004 00000002 0011 00000002 0001";
     is(written(write_hello), expected);
     let state = VaultState::Degraded(Fault::new(4, 12).unwrap());
     let expected = "00000050 0001 8001 0000000000000001 0001 00000002 0000 0004 00000001 00
         0005 00000001 00 0006 00000002 0002 0007 00000002 0004 0008 00000004 0000000c
-        0009 00000002 0000 000a 00000001 00 000b 00000001 00 0010 00000004 00000001";
+        0009 00000002 0000 000a 00000001 00 000b 00000001 00 0010 00000004 00000002";
     is(written(|to| write_hello_reply(to, state)), expected);
     let expected = "00000038 0001 0060 0000000000000002
         0020 00000017 6d6164652d7570206d61737465722070617373776f7264
