@@ -24,10 +24,10 @@ class Use(unittest.TestCase):
         found = use_vault.at_terminal(["/bin/sh", "-c", "echo waiting; sleep 60"], [], 0.5)
         self.assertEqual(found, (None, b"waiting\r\n"))
 
-    def test_a_step_passes_only_with_exit_code_0_and_the_expected_end(self):
+    def test_a_step_passes_only_with_exit_code_0_and_exactly_the_expected_output(self):
         with mock.patch.object(use_vault, "SHELL", ("/bin/sh", "-c")), contextlib.redirect_stdout(io.StringIO()):
-            use_vault.use("a step", "echo more; echo done", [], b"done\r\n")
-            for script in ("echo done; exit 3", "echo done; echo more"):
+            use_vault.use("a step", "echo done", [], b"done\r\n")
+            for script in ("echo done; exit 3", "echo more; echo done", "echo done; echo more"):
                 with self.subTest(script), self.assertRaisesRegex(SystemExit, "Step 'a step' failed"):
                     use_vault.use("a step", script, [], b"done\r\n")
 

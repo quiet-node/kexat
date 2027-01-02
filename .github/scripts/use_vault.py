@@ -18,7 +18,7 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I leaves out the folder of the script.
+sys.path.append(str(Path(__file__).resolve().parent))  # -I leaves out the folder of the script. At the end, no file there can stand in for the standard library.
 
 import setup_vault  # noqa: E402
 
@@ -82,11 +82,11 @@ def fail(step, what):
 
 
 def use(step, command, answers, expected):
-    """Run one command of Kexat. It must end with 0, and what the terminal shows must end with `expected`: the shell may print something of its own before."""
+    """Run one command of Kexat. It must end with 0, and the terminal must show `expected` and nothing else."""
     code, shown = at_terminal([*SHELL, command], answers)
-    if code != 0 or not shown.endswith(expected):
+    if code != 0 or shown != expected:
         ended = f"no end within {SECONDS} seconds" if code is None else f"exit code {code}"
-        fail(step, f"{ended}, and the terminal showed {shown!r}. Expected exit code 0 and this at the end: {expected!r}")
+        fail(step, f"{ended}, and the terminal showed {shown!r}. Expected exit code 0 and: {expected!r}")
     print(f"Step '{step}' passed.", flush=True)
 
 
