@@ -31,6 +31,8 @@ OLD, NEW = b"made-up password of a test", b"made-up new password of a test"
 # What the terminal shows once the master password is typed, and for a login that `kexat get` finds.
 ASKED = MASTER[0] + b"\r\n"
 LOGIN = ASKED + b"Username: " + USERNAME + b"\r\nPassword: "
+# The lines by which `kexat change` and `kexat delete` name the login before their first question.
+TARGET = b"Name: " + NAME + b"\r\nUsername: " + USERNAME + b"\r\n"
 
 
 def at_terminal(command, answers, seconds=SECONDS):
@@ -118,10 +120,10 @@ def main():
         "change",
         f"kexat change {both}",
         [(b"New password (not shown): ", NEW), (b"The same password again: ", NEW), MASTER],
-        b"New password (not shown): \r\nThe same password again: \r\n" + ASKED + b"Changed: " + NAME + b", " + USERNAME + b"\r\n",
+        TARGET + b"Change it on the website first. Kexat cannot undo this.\r\nNew password (not shown): \r\nThe same password again: \r\n" + ASKED + b"Changed: " + NAME + b", " + USERNAME + b"\r\n",
     )
     use("get shows the new password", f"kexat get {name}", [MASTER], LOGIN + NEW + b"\r\n")
-    use("delete", f"kexat delete {both}", [MASTER], ASKED + b"Deleted: " + NAME + b", " + USERNAME + b"\r\n")
+    use("delete", f"kexat delete {both}", [MASTER], TARGET + b"Kexat cannot undo this.\r\n" + ASKED + b"Deleted: " + NAME + b", " + USERNAME + b"\r\n")
     use("list after the delete", "kexat list", [MASTER], ASKED + b"No secrets saved yet.\r\n")
     end_kexatd("end kexatd at the end")
 
