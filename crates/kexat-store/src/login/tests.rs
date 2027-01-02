@@ -1320,6 +1320,7 @@ fn a_damaged_login_ends_the_change_and_the_delete_that_meet_it() {
         assert_eq!(deleted, Err(StoreError::Damaged));
     }
     assert!(rows(&vault) == before);
+    drop(vault);
 
     // No random id comes after this one, so a login that is named with its username is found before it.
     let place = Place::with_vault("login-edit-row-behind");
@@ -1342,6 +1343,7 @@ fn a_damaged_login_ends_the_change_and_the_delete_that_meet_it() {
     let deleted = delete(&mut vault, "made-up name", asked);
     assert_eq!(deleted, Ok(Edited::Done));
     assert!(rows(&vault) == behind);
+    drop(vault);
 
     let place = Place::with_vault("login-edit-page");
     let whole = save_long(&place);
