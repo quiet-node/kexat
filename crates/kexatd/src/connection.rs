@@ -557,21 +557,23 @@ mod tests {
     }
 
     /// Between two parts somebody deletes the vault and sets up a new one. The rest of the list is refused,
-    /// and a new list is the one of the new vault. A request can name any item id, so two logins are enough.
+    /// and a new list is the one of the new vault.
     #[test]
     fn the_parts_of_a_list_are_from_one_vault() {
         beside_a_vault("list-two-vaults", vault::run, |folder, connect| {
             set_up(&connect());
-            fill(folder, &["a", "b"].map(str::to_owned), "", CANARY);
+            let names: Vec<String> = (0..101).map(|number| format!("made up {number}")).collect();
+            fill(folder, &names, "", CANARY);
             let stream = connect();
             let (part, _) = list(&stream, 2, None);
-            let first = part.unwrap().logins.first().map(|login| login.id);
-            assert!(first.is_some());
+            let part = part.unwrap();
+            assert!(part.more);
+            let last = part.logins.last().map(|login| login.id);
             fs::remove_dir_all(folder).unwrap();
             set_up(&connect());
             let refused = (Err(ListError::StorageError), VaultState::Locked);
             for op_id in [3, 4] {
-                assert_eq!(list(&stream, op_id, first), refused);
+                assert_eq!(list(&stream, op_id, last), refused);
             }
             let empty = ListPart {
                 logins: vec![],

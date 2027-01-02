@@ -692,7 +692,7 @@ pub(crate) mod tests {
             Err(StoreError::Exists)
         };
         let (no_open, open): (Open, Open) = (NO_STEP.open, kexat_store::open);
-        let cases: [(Create, Open, &[u8], _, _); 8] = [
+        let cases: [(Create, Open, &[u8], _, _); 10] = [
             (taken, no_open, MASTER, exists, there),
             (blocked, no_open, MASTER, locked, degraded(4, 0)),
             // Free again at the look, and never taken.
@@ -709,6 +709,25 @@ pub(crate) mod tests {
                 MASTER,
                 storage,
                 none,
+            ),
+            // The store checks the password too, before it makes anything.
+            (
+                kexat_store::create,
+                no_open,
+                b"made-up short",
+                storage,
+                none,
+            ),
+            // Something without the files of a vault is there after another error than `Exists`.
+            (
+                |folder, _, _| {
+                    fs::DirBuilder::new().mode(0o700).create(folder).unwrap();
+                    Err(StoreError::NotPrivate)
+                },
+                no_open,
+                MASTER,
+                storage,
+                degraded(4, 0),
             ),
             (flush, open, MASTER, Ok(()), there),
             // Somebody else has made that vault.
@@ -1130,6 +1149,33 @@ pub(crate) mod tests {
         }
     }
 
+    /// The vault that comes instead is a whole one with the same password, so only its place tells it apart.
+    #[test]
+    fn the_list_of_a_replaced_vault_is_an_error() {
+        let home = Home::new("list-replaced");
+        let folder = place(&home);
+        let other = folder.with_file_name("other");
+        new_vault(&other);
+        let mut vault = new_vault(&folder);
+        assert!(save(&mut vault, &folder, "made up", "").0.is_ok());
+        for point in ["before the open", "after the open", "after the call"] {
+            change_at(point, &folder, |folder| {
+                let (other, moved) = (
+                    folder.with_file_name("other"),
+                    folder.with_file_name("moved"),
+                );
+                fs::rename(folder, &moved).unwrap();
+                fs::rename(&other, folder).unwrap();
+                fs::rename(moved, other).unwrap();
+            });
+            let refused = (Err(ListError::StorageError), VaultState::Locked);
+            assert_eq!(list(&mut vault, &folder), refused, "{point}");
+        }
+        // Three changes have put the other vault there, which has no login.
+        assert_eq!(list(&mut vault, &folder).0, Ok(vec![]));
+        assert_eq!(list(&mut vault, &other).0.unwrap().len(), 1);
+    }
+
     #[test]
     fn a_vault_that_goes_at_another_point_of_a_request_makes_it_an_error() {
         let home = Home::new("points");
@@ -1219,18 +1265,27 @@ pub(crate) mod tests {
         let mut vault = new_vault(&folder);
         let key = folder.join(KEY_FILE);
         let whole = fs::read(&key).unwrap();
-        // In the tag, which only the open checks, and in the magic.
+        // In the tag, which only the open checks, in the magic and in the version.
         let last = whole.len().checked_sub(1).unwrap();
+        let (not_opened, locked) = (CreateError::KeyNotOpened, CreateError::VaultLocked);
         let cases = [
-            (last, CreateError::KeyNotOpened, VaultState::Locked),
-            (0, CreateError::VaultLocked, degraded(4, 8)),
+            (
+                last,
+                not_opened,
+                ListError::KeyNotOpened,
+                VaultState::Locked,
+            ),
+            (0, locked, ListError::VaultLocked, degraded(4, 8)),
+            (8, locked, ListError::VaultLocked, degraded(4, 9)),
         ];
-        for (place, error, state) in cases {
+        for (place, error, list_error, state) in cases {
             let mut damaged = whole.clone();
             damaged[place] ^= 1;
             fs::write(&key, damaged).unwrap();
             let answer = save(&mut vault, &folder, "made up", "");
             assert_eq!(answer, (Err(error), state), "{place}");
+            let answer = list(&mut vault, &folder);
+            assert_eq!(answer, (Err(list_error), state), "{place}");
         }
     }
 
