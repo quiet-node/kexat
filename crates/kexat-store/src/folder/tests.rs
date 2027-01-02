@@ -135,7 +135,7 @@ impl Place {
     }
 
     /// An open is refused with this error, and a look too if it can see the cause. Neither changes
-    /// anything.
+    /// anything. Where the cause comes before the database, this is the real open.
     #[track_caller]
     pub(crate) fn refuses(&self, error: StoreError, case: &str) {
         use StoreError::{Damaged, DataMissing, KeyNotOpened};
@@ -145,7 +145,7 @@ impl Place {
             && !self.vault().join(JOURNAL).exists();
         let seen = (!only_by_open).then_some(error);
         assert_eq!(look(&self.vault()).err(), seen, "{case}");
-        if error == KeyNotOpened {
+        if matches!(error, KeyNotOpened | DataMissing(0..=11)) {
             assert_eq!(self.refusal(), Some(error), "{case}");
         } else {
             let refusal = open_known(&self.vault()).err();

@@ -13,6 +13,7 @@ use std::{
 };
 
 use kexat_store::StoreError;
+use kexat_sys::SecretBuf;
 use rusqlite::Connection;
 
 mod made_up;
@@ -30,7 +31,8 @@ fn log_of(process: u32) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-/// A new database, an existing one and one with a wrong key, in a process of its own.
+/// A new database, an existing one, one with a wrong password and one with a wrong key, in a process of
+/// its own.
 #[test]
 fn the_opens_of_one_process() {
     let Ok(folder) = env::var(FOLDER) else {
@@ -40,6 +42,10 @@ fn the_opens_of_one_process() {
     made_up::create(&first).unwrap();
     made_up::create(&second).unwrap();
     drop(made_up::open(&first).unwrap());
+    let mut wrong = SecretBuf::new(20).unwrap();
+    wrong.expose_mut().fill(b'x');
+    let refused = kexat_store::open(&first, wrong, 20).err();
+    assert_eq!(refused, Some(StoreError::KeyNotOpened));
     fs::copy(second.join("vault.key"), first.join("vault.key")).unwrap();
     assert_eq!(made_up::open(&first).err(), Some(StoreError::Damaged));
 }

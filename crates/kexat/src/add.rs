@@ -162,6 +162,8 @@ fn add_from_terminal(
     if !same_password(password, filled(&again, again_length)?) {
         return Err(Problem::PasswordsDiffer);
     }
+    // Only the comparison needed it, and the next question can wait long (AGENTS.md section 7.2).
+    drop(again);
     ask_and_save(stream, &login, password)
 }
 

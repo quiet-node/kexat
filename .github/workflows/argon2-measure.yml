@@ -14,6 +14,7 @@ defaults:
     shell: bash # With pipefail.
 jobs:
   compile:
+    if: false # Passed at d7689ee1; the job workspace covers it now.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -79,6 +80,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash .github/scripts/start_cargo.sh cargo fmt --package kexat-types --package kexat-crypto --package kexat-files --check
   store:
+    if: false # Passed at d7689ee1; the job workspace covers it now.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -101,6 +103,7 @@ jobs:
           bash .github/scripts/start_cargo.sh cargo test --package kexat-files --package kexat-store --no-run
           time bash .github/scripts/start_cargo.sh cargo test --package kexat-files --package kexat-store --no-fail-fast
   kexat:
+    if: false # Passed at d7689ee1; the job workspace covers it now.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -136,3 +139,42 @@ jobs:
       - name: Check their format
         if: ${{ !cancelled() }}
         run: bash .github/scripts/start_cargo.sh cargo fmt --package kexat-ipc --package kexat --check
+  workspace:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - *check
+      - name: Name the machine
+        run: if [ "$RUNNER_OS" = macOS ]; then sw_vers; fi; uname -m
+      - *checkout
+      - *toolchain
+      - *fetch
+      - name: Build everything
+        env:
+          CARGO_NET_OFFLINE: true
+        run: bash .github/scripts/start_cargo.sh cargo build --workspace --locked --keep-going
+      - name: Run clippy
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: bash .github/scripts/start_cargo.sh cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
+      - name: Run all tests
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: bash .github/scripts/start_cargo.sh cargo test --workspace --locked --no-fail-fast
+      - name: Check the format
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/start_cargo.sh cargo fmt --all --check
+      - name: Stack of the finished kexatd, from its machine code
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        env:
+          CARGO_NET_OFFLINE: true
+        run: |
+          bash .github/scripts/start_cargo.sh cargo build --release --locked --package kexatd
+          xcrun otool -tvV target/release/kexatd > "$RUNNER_TEMP/kexatd.txt"
+          python3 -I measure/stack_depth.py < "$RUNNER_TEMP/kexatd.txt"
